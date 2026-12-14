@@ -94,7 +94,7 @@ Last reviewed December 14, 2026. A check covers the action in the last column. F
 
 ## Early work
 
-**[DOOM Eternal](doom-eternal-wasm/README.md)** enters id Tech 7 in Chrome, reads game data on demand and reaches WebGPU device setup. The menu and campaign remain unverified.
+**[DOOM Eternal](doom-eternal-wasm/README.md)** runs id Tech 7 startup in Chrome and streams data on demand. The engine starts loading the original intro video. A visible frame, menu and campaign remain unverified.
 
 **Soldier of Fortune: Platinum Edition** is a separate openMERC experiment. Its WebAssembly module has run under Node.js. Loading game data and entering a map in Chrome are still pending.
 

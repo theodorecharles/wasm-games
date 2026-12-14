@@ -1,6 +1,6 @@
 # DOOM Eternal · WebAssembly experiments
 
-**Engine startup in progress.** A local Wasm64 build entered id Tech 7, read its asset manifest and initialized a WebGPU device in Chrome on Linux. The renderer still needs additional Vulkan commands and shader support before it can display a game frame. The menu and campaign remain unverified.
+**Engine startup in progress.** A local Wasm64 build entered id Tech 7 in Chrome on Linux, initialized WebGPU and began loading the original intro video. The video can stall during buffering. Graphics work continues on shader translation and presentation. The build has yet to display a game frame or reach the menu.
 
 This directory contains the platform checks and the [on-demand file reader](stream/files.mjs). The local engine experiment uses separately prepared game inputs. Game files, translated code and compiled game modules stay outside this repository. The commands below exercise the platform and file reader.
 
@@ -23,7 +23,9 @@ In one cold Chrome run on December 14, 2026, the engine reached graphics initial
 | Game assets in 75 requests | 93.81 MB |
 | Catalog and checksums | 0.05 MB |
 
-The total was about 189.5 MB through that point. Later levels will require additional reads. Menu startup, level downloads and frame rate have yet to be measured. A separate synthetic check read 144 MiB sequentially with the cache capped at 64 MiB.
+The total was about 189.5 MB through graphics initialization. A later cold run reached intro video loading and the start of shader compilation. The server counted **297.34 MB** through the end of that run, including 201.66 MB of game data across 279 partial responses. The largest data response was 4 MiB. These figures include in-flight reads and exclude HTTP headers. Menu startup, level downloads and frame rate have yet to be measured.
+
+The file-system worker and its I/O worker exchange requests and replies in shared memory after a startup handshake. The tests exercise repeated cold starts, a server that ignores the first range request, recovery, cache hits, high offsets and shutdown. A separate synthetic check read 144 MiB sequentially with the cache capped at 64 MiB.
 
 ## Setup
 

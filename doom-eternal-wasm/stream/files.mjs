@@ -5,6 +5,13 @@ import {createReader, MAX_REPLY} from './ranges.mjs';
 export async function openFiles(entries, resolve) {
   if (typeof document !== 'undefined' || !self.crossOriginIsolated)
     throw new Error('Asset streaming requires an isolated worker');
+  const urls = entries.map((_, file) => {
+    const url = new URL(resolve(file), self.location.href);
+    if (url.origin !== self.location.origin) throw new Error('Unexpected asset origin');
+    return url.href;
+  });
+  const cache = createReader(entries, pull);
+  const request = new Float64Array(new SharedArrayBuffer(32));
   const io = new Worker(new URL('./io-worker.mjs', import.meta.url), {type: 'module'});
   const state = new Int32Array(new SharedArrayBuffer(4));
   const output = new Uint8Array(new SharedArrayBuffer(MAX_REPLY));
@@ -16,12 +23,11 @@ export async function openFiles(entries, resolve) {
   }
   function pull(file, start, end, size) {
     if (closed) throw new Error('Asset stream is closed');
-    const url = new URL(resolve(file), self.location.href);
-    if (url.origin !== self.location.origin) throw new Error('Unexpected asset origin');
     const before = performance.now();
-    Atomics.store(state, 0, 0);
-    io.postMessage({url: url.href, start, end, size, output, state});
-    if (Atomics.wait(state, 0, 0, 35000) === 'timed-out') {
+    request.set([file, start, end, size]);
+    Atomics.store(state, 0, -1);
+    Atomics.notify(state, 0);
+    if (Atomics.wait(state, 0, -1, 35000) === 'timed-out') {
       close(); // Never reuse the buffer while an old fetch may still write it.
       throw new Error('Asset read timed out');
     }
@@ -37,18 +43,22 @@ export async function openFiles(entries, resolve) {
       const timeout = setTimeout(() => reject(new Error('Asset worker did not start')), 8000);
       io.onmessage = ({data}) => {
         clearTimeout(timeout);
-        if (data === 'ready') setTimeout(resolve, 0);
+        if (data === 'ready') resolve();
         else reject(new Error('Invalid asset worker response'));
       };
       io.onerror = e => {
         clearTimeout(timeout);
         reject(new Error(e.message || 'Cannot load asset worker'));
       };
+      io.postMessage({urls, output, state, request});
     });
   } catch (error) {
     close();
     throw error;
   }
-  const cache = createReader(entries, pull);
-  return {read: cache.read, close, stats: () => ({...cache.stats(), fetchMs: Math.round(fetchMs)})};
+  function read(file, output, offset, length, position) {
+    if (closed) throw new Error('Asset stream is closed');
+    return cache.read(file, output, offset, length, position);
+  }
+  return {read, close, stats: () => ({...cache.stats(), fetchMs: Math.round(fetchMs)})};
 }
