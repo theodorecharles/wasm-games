@@ -1,6 +1,6 @@
 # DOOM (2016) · Chrome port
 
-**Private startup build, December 13, 2026.** The game code runs in a Chrome worker on Linux. A playable menu and first level are still outstanding. The public project contains a standalone platform test and a record of the private work.
+**Private campaign test, December 14, 2026.** The UAC reached player control in Chrome on Linux. Keyboard movement, pause, resume and stereo audio worked in the first room. The game still runs too slowly for release. This public directory contains the standalone platform test and development notes.
 
 ## Starting point
 
@@ -8,7 +8,22 @@ Use [DOOM-Recomp at 89546e9](https://github.com/NightSightProductions/DOOM-Recom
 
 Steam completed the installation. The private build linked 148,643 translated functions across the main program, script engine and video library. The browser mapped 23 sections and entered the game on its own thread. The worker checks include a read across 4 GiB of the installed archive, repeat reads from cache, event reset, timer cancellation and 32 fiber round trips.
 
-The engine requested a 1280×720 surface, initialized input and XAudio2, opened the sound banks and loaded four startup shaders. All four converted to WGSL. Chrome then displayed the opening logos and notice at 1280×720 with stereo audio. Startup stopped during a later shader conversion. The private server reads the installed files on demand over loopback. Early runs fetched about 10 GB of local data before the first graphics pipeline, largely during the engine's background file checks. Remote performance is still unknown.
+## Campaign progress
+
+The studio video plays while the game starts. A loading indicator appears before the game's own menu. The test used 1280×720 and a private offline profile. The video, menu and campaign produced stereo sound. The campaign uses a shared 48 kHz audio endpoint alongside XAudio2.
+
+| Test | Result in Chrome on Linux |
+| --- | --- |
+| Start Campaign | A new slot on Hurt Me Plenty loaded The UAC. Space started the opening sequence. |
+| First room | The game showed the checkpoint indicator. Keyboard movement, Escape and Resume worked. |
+| Reload the page and select Continue | The same slot returned directly to the first room after Space. The opening sequence did not replay. |
+| Resume from the restored checkpoint | Right, left, forward and backward movement worked. Escape paused again. The median frame rate over seven short samples was 4 fps. |
+
+The first level used 33 simultaneous fibers and 2,218 MiB of graphics reservations. The worker now releases retired thread stacks, and separate budgets cover device resources and host memory.
+
+Combining adjacent reads cut the requests needed to reach the menu from roughly 10,700 to 2,800. Menu startup fell from 65 seconds to 54 seconds on this machine. The game still read 11.1 GB of assets over loopback by the menu and 12.3 GB by the restored room. Those figures exclude the Wasm module and video. The last Continue test took about eight minutes from selection to the room.
+
+The next checks are mouse look, checkpoint persistence across a full Chrome restart and recovery from an interrupted asset read. Remote performance and later campaign areas remain untested.
 
 ## Standalone test in Chrome on Linux
 

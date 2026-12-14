@@ -53,7 +53,7 @@ The [GTA III tool](scripts/gta-browser.py) and [Vice City source build](scripts/
 
 ### DOOM (2016) in Chrome
 
-[The private build notes and standalone test](doom-2016-wasm/README.md) cover shared Memory64, WebGPU and on-demand reads. The translated game plays its opening video with audio in a Chrome worker on Linux. The menu and first level still need verification. Game files and generated code stay private.
+[The private build notes and standalone test](doom-2016-wasm/README.md) cover shared Memory64, WebGPU and on-demand reads. The private Chrome build on Linux starts The UAC and restores its first checkpoint after a page reload. Movement, pause, resume and stereo audio work in the opening room. Movement ran at a median of 4 fps. Game files and generated code stay private.
 
 ## Games and current progress
 
