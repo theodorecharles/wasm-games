@@ -1,6 +1,6 @@
 # DOOM (2016) · Chrome port
 
-**Campaign test, December 14, 2026.** The first room of The UAC cleared the local 30 fps target in Chrome on Linux. Keyboard movement, pause, resume and stereo audio worked. This directory contains the standalone platform test and development notes.
+**Campaign benchmark, December 14, 2026.** The current target is 45–60 fps at 1280×720. Chrome on Linux reached the first room of The UAC and loaded Kadingir Sanctum. The benchmark distinguishes camera motion from player input and reports frame pacing separately from average speed.
 
 ## Starting point
 
@@ -25,7 +25,33 @@ Combining adjacent reads cut the requests needed to reach the menu from roughly 
 
 ## Campaign performance
 
-The target is **sustained 30 fps at 1280×720** in the opening room. Run Chrome in the foreground with the Low preset at 100% resolution scale, anti-aliasing off and motion blur off. Walk in four directions from the first checkpoint on Hurt Me Plenty. Count game submissions in complete two-second windows while moving. Exclude menus, loading and pauses. Keep the recorded run separate. Compare the 95th percentile frame time in each window with the 33.3 ms budget.
+### Repeating a benchmark
+
+1. Keep the game in the foreground. Pick a mission and select **Fly-through** to measure a time-based camera path. The camera moves independently of the player. Areas that depend on triggers can remain empty.
+2. Select **Gameplay** to measure the campaign simulation with normal input and the engine’s single-player god mode. Benchmark runs use temporary saves. Only compare the same mission and mode.
+3. If audio preloading is available, compare on-demand and preloaded runs from the same starting point. Keep video capture off for comparisons. Run a second pass to check for warm-cache effects.
+4. Save the JSON results. Record the operating system, GPU and Chrome version alongside them. Compare the 22.22 ms budget at 45 fps and 16.67 ms at 60 fps. Count only complete frame intervals inside the timed route. The meter measures engine submissions. Monitor refresh rates may differ.
+
+The benchmark counts frames of at least 50 ms and how many overlap synchronous reads. Overlap alone cannot establish the cause. GPU pass times, query readback and command replay may overlap one another. The loading counters include repeated file reads and distinguish installed data from streamed responses when the source is known.
+
+Run `node --test benchmark/benchmark.test.mjs` for the camera interpolation and timing tests. The test suite uses synthetic inputs.
+
+### Local observations
+
+| Test at 720p | Mean fps | p95 | Frames ≥ 50 ms | With blocking reads |
+| --- | ---: | ---: | ---: | ---: |
+| The UAC, 45.6 s flight with capture | 29.9 | 42.55 ms | 7 | 0 |
+| Kadingir Sanctum, 54.5 s flight with capture | 26.0 | 50.74 ms | 85 | 3 |
+| Kadingir Sanctum, 54.5 s repeat without capture | 30.3 | 42.54 ms | 7 | 1 |
+| The UAC, 16.5 s encounter with capture | 24.7 | 49.60 ms | 20 | 4 |
+
+These early routes used different capture and cache conditions. The longer flights missed the target on the test system. One earlier gameplay frame took 89.18 ms, including 72.94 ms in five sound-bank reads. Several stalls on the longer flight involved no reads at all.
+
+**Open issues.** Enemies can appear suspended after death. Verify the transition from stagger to kill and the final resting pose. Check dark patches during camera movement against a stationary view from the same location. A player who misses a ledge with god mode active can fall below a level. Reject invalid runs when comparing performance.
+
+### Earlier walking tests
+
+These short tests used the Low preset at 100% resolution scale, with anti-aliasing and motion blur off. Each walk started at the first checkpoint on Hurt Me Plenty and measured four two-second windows of movement. The original target was 30 fps.
 
 | Walk | Mean fps | Four windows, fps | Worst window p95 |
 | --- | ---: | --- | ---: |
@@ -33,7 +59,7 @@ The target is **sustained 30 fps at 1280×720** in the opening room. Run Chrome 
 | Load Checkpoint | 46.0 | 37.4, 46.3, 48.5, 51.6 | 31.1 ms |
 | Load Checkpoint with video capture | 44.0 | 36.8, 42.2, 42.6, 54.4 | 30.6 ms |
 
-All 12 windows cleared the rate target and frame-time budget. These are short local walks. Individual frames can still run long. The menu appeared in 51.0 seconds. The engine timed its first map load at 20.4 seconds and two reloads at 7.4 seconds each. Map times exclude the wait at the Space prompt.
+All 12 windows cleared the earlier 30 fps target and 33.3 ms budget. These are short local walks. Individual frames can still run long. The menu appeared in 51.0 seconds. The engine timed its first map load at 20.4 seconds and two reloads at 7.4 seconds each. Map times exclude the wait at the Space prompt.
 
 The first playable build ran at a median of 4 fps and took 462.3 seconds on the engine map timer. Batching commands, transferring changed buffer contents and reading GPU visibility results earlier helped. Repeated copies of a 4096×4096 shadow atlas still caused stalls. The renderer now makes a full snapshot and updates the regions touched by intervening draws. It takes a new snapshot after a clear, an upload or a large change.
 
