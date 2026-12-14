@@ -108,6 +108,7 @@ setInterval(() => {
 
 async function get(url) {
   const response = await fetch(url);
+  if (response.status === 409) throw Error('Game files changed or unavailable. Restart the server.');
   if (!response.ok) throw Error('Unable to load ' + url + ' (' + response.status + ')');
   return response;
 }
@@ -132,14 +133,16 @@ async function makeReader() {
     else {
       const length = Math.min(block, size - start);
       Atomics.store(state, 0, 0);
-      worker.postMessage({id, start, length});
+      worker.postMessage({id, size, start, length});
       // The main browser thread cannot use Atomics.wait. Only a cache miss
       // waits here, with a hard deadline for a lost local server or worker.
       const end = performance.now() + 4000;
       while (!Atomics.load(state, 0)) {
         if (performance.now() >= end) throw Error('Local archive server timed out');
       }
-      if (Atomics.load(state, 0) < 0) throw Error('Failed to read archive ' + id + ' at ' + start);
+      const result = Atomics.load(state, 0);
+      if (result === -2) throw Error('Game files changed or unavailable. Restart the server.');
+      if (result < 0) throw Error('Failed to read archive ' + id + ' at ' + start);
       data = bytes.slice(0, length);
       reads += length;
       if (cache.size >= 128) cache.delete(cache.keys().next().value);

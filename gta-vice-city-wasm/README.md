@@ -22,7 +22,9 @@ The [engine patch](patches/engine.patch) increases the relevant world object poo
 
 The 1280×720 Chrome run reached the opening cinematic with audio, then gave control outside Ken's office. The test covered entering the Admiral, driving onto the street, pausing, starting another campaign and running into the street again. Reusing the same engine instance for a new campaign stalled at the hotel. The clean restart passed the same sequence. A fresh Chrome launch also reached the street.
 
-At the Ocean View Hotel, save at the cassette icon. To resume, choose **Start Game → Load Game**. The test used an empty slot, closed Chrome, rebuilt without the temporary tracing, then loaded the same slot from the title screen and again from the pause menu. Walking into the pink marker started *An Old Friend*. The phone call finished and control returned with the lawyer's office marked on the radar.
+At the Ocean View Hotel, save at the cassette icon. To resume, choose **Start Game → Load Game**. The test used an empty slot, closed Chrome, rebuilt without the temporary tracing, then loaded the same slot from the title screen and again from the pause menu. Walking into the pink marker started *An Old Friend*. The phone call finished and control returned with the lawyer's office marked on the radar. The same session continued by car from Ocean Beach into Washington Beach. After entering the lawyer's office and watching the scene in *The Party*, the player could move again with the objective to visit Rafael's clothes shop.
+
+Keep the game folder unchanged while playing. The launcher checks each streamed range and rejects files whose metadata no longer matches the initial inventory. Restart the server and reload the page after an installation change. The hotel save also loaded on a fresh launch with these checks enabled.
 
 Save writes run one at a time. If Chrome cannot store a change, leave the tab open and use **Retry**. A new campaign waits for pending writes before restarting. Closing the tab mid-write or clearing site data can still lose progress.
 

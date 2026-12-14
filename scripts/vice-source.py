@@ -66,6 +66,21 @@ def inventory(assets, extras=None):
     return files, entries
 
 
+def version(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def read_asset(file, expected, start=0, length=None):
+    if length is None:
+        length = expected[2]
+    with file.open('rb') as stream:
+        stream.seek(start)
+        data = stream.read(length)
+        if len(data) != length or version(os.fstat(stream.fileno())) != expected:
+            raise OSError('Game file changed during play')
+        return data
+
+
 class Client(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
 
@@ -109,10 +124,21 @@ class Client(BaseHTTPRequestHandler):
             self.headers_for('application/json', len(server.manifest))
             self.wfile.write(server.manifest)
         elif path == '/small.bin':
+            # Packed offsets belong to the inventory used to launch this server.
+            try:
+                if any(version(f.stat()) != server.versions[f] for f in server.small_files):
+                    return self.send_error(409, 'Game files changed. Restart the server.')
+            except OSError:
+                return self.send_error(409, 'Game files unavailable. Restart the server.')
             self.headers_for('application/octet-stream', server.small_bytes)
             for file in server.small_files:
-                with file.open('rb') as f:
-                    shutil.copyfileobj(f, self.wfile)
+                try:
+                    data = read_asset(file, server.versions[file])
+                except OSError:
+                    # Headers are already on the wire. End the incomplete pack.
+                    self.close_connection = True
+                    return
+                self.wfile.write(data)
         elif match := re.fullmatch(r'/file/([0-9]{1,6})', path):
             index = int(match[1])
             if index >= len(server.files) or server.entries[index]['size'] < SMALL:
@@ -124,9 +150,11 @@ class Client(BaseHTTPRequestHandler):
             size = server.entries[index]['size']
             if not (0 <= start <= end < size and end - start < SMALL):
                 return self.send_error(416)
-            with server.files[index].open('rb') as f:
-                f.seek(start)
-                data = f.read(end - start + 1)
+            file = server.files[index]
+            try:
+                data = read_asset(file, server.versions[file], start, end - start + 1)
+            except OSError:
+                return self.send_error(409, 'Game files unavailable. Restart the server.')
             self.headers_for('application/octet-stream', len(data), f'bytes {start}-{end}/{size}')
             self.wfile.write(data)
         else:
@@ -152,6 +180,9 @@ def make_server(output, assets, verbose, port):
     try:
         server.verbose = verbose
         server.files, server.entries = files, entries
+        server.versions = {f: version(f.stat()) for f in files}
+        if any(server.versions[f][2] != e['size'] for f, e in zip(files, entries)):
+            raise SystemExit('Game files changed during startup. Restart the server.')
         server.static = {'/': (page / 'index.html', 'text/html; charset=utf-8'),
                          '/client.js': (page / 'client.js', 'text/javascript'),
                          '/saves.mjs': (page / 'saves.mjs', 'text/javascript'),

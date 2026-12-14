@@ -79,6 +79,24 @@ class Files(unittest.TestCase):
         self.get(url, 416)
         self.get('/file/9999', 404)
 
+    def test_changed_game_files(self):
+        self.open_server()
+        index = self.server.files.index(self.img)
+        url = f'/file/{index}'
+        self.get(url, 206, Range='bytes=0-3')
+        replacement = self.img.with_suffix('.new')
+        with replacement.open('wb') as f:
+            f.truncate(self.img.stat().st_size)
+        replacement.replace(self.img)
+        self.get(url, 409, Range='bytes=0-3')
+        self.img.unlink()
+        self.get(url, 409, Range='bytes=0-3')
+        small = self.server.small_files[0]
+        small.write_bytes(b'changed')
+        self.get('/small.bin', 409)
+        small.unlink()
+        self.get('/small.bin', 409)
+
     def test_local_paths(self):
         self.open_server()
         self.get('/manifest.json', 403, Host='other.invalid')
