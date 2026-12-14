@@ -1,0 +1,17 @@
+# Allow only the platform checks and source documentation.
+/*
+!/.gitignore
+!/README.md
+!/Makefile
+!/upstream.json
+!/preflight.py
+!/probe/
+!/tests/
+/probe/*
+!/probe/*.c
+!/probe/*.py
+!/probe/*.html
+!/probe/*.mjs
+/tests/*
+!/tests/test_*.py
+!/tests/*.mjs
