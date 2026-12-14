@@ -1,32 +1,6 @@
 # Counter-Strike multiplayer host
 
-## Current Game Lab / Trashcan deployment — 2026-09-07
-
-The maintained Game Lab now uses the verified
-`local/windows96:counter-strike-host-20260907` image and the GoldSrc signaling
-gateway, not a direct browser connection to the host's HTTP port. Open
-`http://127.0.0.1:8017/?game=counter-strike`; no `server=` override is needed.
-The old direct4192/admin port is no longer published. Local RTC transport keeps
-4191/TCP+UDP. Trashcan's private `/counter-strike/` route uses the same gateway,
-with RTC transport bound to4.20.69.67:28140/TCP+UDP. Public TLS/ICE/NAT acceptance
-and a real browser join remain pending; an HTTP or signaling offer is not proof
-of gameplay.
-
-Both hosts preserve the accepted native engine, YaPB library and graph, run
-nine bots on de_dust2, and use uid1000, read-only roots, dropped capabilities,
-one CPU and768MiB. Only bot configuration/log/training directories are writable
-bounded tmpfs. These remain always-on hosts, not idle-managed servers; disposable
-bot learning resets on recreation. The old normal-lab runtime is retained
-privately under the workstation migration directory's `goldsource-local-before`.
-No owner game data was deleted or packaged into a new layer.
-
-`server/supervisor.cjs` exposes only game signaling, rejects wrong origins and
-wrong variants, honors the framework password session, limits payloads/peers,
-and never forwards native admin/config/console routes. See the portfolio's
-`VM-RETIREMENT-RUNBOOK.md` and Game Lab `deploy/steam/goldsource-release.json`.
-For local gateway tests, install its pinned dependency with
-`npm ci --prefix server --ignore-scripts` from the GoldSrc root, then run
-`npm run test:gateway` and `npm run test:cs-cleanup`.
+The browser client uses a GoldSrc signaling gateway. Check a full join and movement in a running match to verify multiplayer.
 
 ## Legacy standalone launcher
 

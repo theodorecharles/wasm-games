@@ -1,8 +1,4 @@
-# Wolf3D / Spear config-persistence and prefix release
-
-The rebuilt images are deployed at normal Game Lab8011/8012 and private Trashcan
-`/wolf3d/`28127 and `/spear/`28128. Browser acceptance is still pending; there is
-no connected supported browser. The old WIP patch remains unchanged as evidence.
+# Wolfenstein 3D and Spear of Destiny configuration tests
 
 ## Repairs
 
@@ -54,18 +50,3 @@ These tests do **not** prove browser IndexedDB durability, save/reload/load,
 rendering, audible mix, real input capture/fullscreen or physical controllers.
 Prior capture/fullscreen limitations remain open; no browser state was cleared
 or user saves edited. Steam ready records remain disabled.
-
-## Artifacts and continuation
-
-Exact images/config IDs and hashes are in sibling Game Lab
-`deploy/steam/wolf4sdl-release.json`. Additional receipts:
-`wolf4sdl-build-receipt.json`, `verification-wolf4sdl-config-native-20260907.json`,
-`verification-wolf3d-image-20260907.json`, `verification-spear-image-20260907.json`,
-`verification-wolf4sdl-local-20260907.json`, `verification-wolf4sdl-20260907.json`
-and `verification-steam-wolf4sdl-stage-20260907.json`.
-
-Build work is retained in `/tmp/windows96-wolf4sdl-current.MNQ9qy`: source,
-task-owned SDK cache, old/new distributions, logs, package receipts, exported
-images and final `context-current`. The earlier `context` is incomplete; do not
-use it. The compiler and all temporary image/HTTP test containers are removed.
-Only the lightweight static services remain running.

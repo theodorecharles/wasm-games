@@ -16,14 +16,14 @@ Keep the candidate receipt, file hashes and image inspection alongside the priva
 Build and run with the owned, complete Steam legacy tree mounted separately:
 
 ```sh
-docker build -t local/windows96-source-hl2:20260907-r1 /absolute/private/runtime-context
-docker run -d --name windows96-source-hl2 --init --read-only \
+docker build -t local/source-hl2:20260907-r1 /absolute/private/runtime-context
+docker run -d --name source-hl2 --init --read-only \
   --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges \
   --memory 1g --cpus 2 --pids-limit 128 \
   --publish 127.0.0.1:28141:8088 \
   --mount type=bind,source=/absolute/owned/hl2-steam-legacy-complete,target=/data/owner,readonly \
   --tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m \
-  local/windows96-source-hl2:20260907-r1
+  local/source-hl2:20260907-r1
 ```
 
 The health check verifies the game server responds. Deployment acceptance additionally checks all 27 native hashes, the `steam-legacy-loose-v1` owner index containing 31,001 files, raw and base64 ranges, ready provisioning status, and COOP/COEP headers. Those HTTP checks establish packaging and data availability; they do not establish gameplay or visual acceptance.

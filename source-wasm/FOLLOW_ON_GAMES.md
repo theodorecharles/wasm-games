@@ -1,6 +1,6 @@
 # Follow-on Source games: local data audit
 
-Audited **2026-09-07, America/New_York**. Base Half-Life 2 remains the active task in [HL2_RUNBOOK.md](HL2_RUNBOOK.md); Portal and the HL2 follow-ons are queued. This audit did not download, change branches, extract data, build another game, or change any preview.
+Local installation inventory from September 7, 2026.
 
 Steam records one library: `/home/ted/.steam/debian-installation`. Below, `common/` means that library's `steamapps/common/`; manifests are `steamapps/appmanifest_<AppID>.acf`. A manifest or directory by itself is not proof of a complete, compatible install.
 

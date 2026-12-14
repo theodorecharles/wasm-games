@@ -24,4 +24,4 @@ The patched build was `916f4da-cf1ca05a582a`. Across the format, course, physics
 
 **Terrain and preview fix.** Claymore Hills and Airborne Delivery use smaller textures outside the course. The [patch](patches/terrain.patch) fills the missing higher-resolution mip levels on every referenced terrain layer and reads the original track's loose TGA preview. Both previews appeared in Chrome. Both rides retained textured ground outside the course and on return. The mixed-size regression checks every mip and preserves the source colors.
 
-Complete races, progression and multiplayer remain unverified. See the [Windows 96 packaging notes](../scripts/trashcan/racing/README.md) for both editions.
+Complete races, progression and multiplayer remain unverified.

@@ -1,4 +1,4 @@
-# GTA Vice City · local browser project
+# GTA Vice City · browser port
 
 **Playable locally in Chrome on Linux.** The recommended build compiles [reVC for the web by Erasmo Bellumat / Origami](https://github.com/origami-ltd/wasm-revc) and its [librw renderer](https://github.com/origami-ltd/librw) from the revisions in [engine-lock.json](engine-lock.json). The launcher mounts your installed PC files directly. Keep game files, generated modules, captures and saves out of the repository.
 
@@ -28,7 +28,7 @@ Keep the game folder unchanged while playing. The launcher checks each streamed 
 
 Save writes run one at a time. If Chrome cannot store a change, leave the tab open and use **Retry**. A new campaign waits for pending writes before restarting. Closing the tab mid-write or clearing site data can still lose progress.
 
-The test installation has modified content. Of 1,383 PC files the launcher mounted 1,379 supported files plus five engine support files, with 133.2 MiB loaded at startup. The browser audio loop now defers work when the stereo channels disagree. Monitor the F8 counter on longer drives. Earlier runs stalled during audio processing, and the cause has yet to be confirmed. Test sustained driving, later missions and controller input before release. The game is local only.
+The test installation has modified content. Of 1,383 PC files the launcher mounted 1,379 supported files plus five engine support files, with 133.2 MiB loaded at startup. The browser audio loop now defers work when the stereo channels disagree. Monitor the F8 counter on longer drives. Earlier runs stalled during audio processing, and the cause has yet to be confirmed. Test sustained driving, later missions and controller input before release.
 
 Run these checks from the repository root. The audio check compiles the patched counter loop after building the game. Pass the same `--workspace` if you chose a custom build location.
 

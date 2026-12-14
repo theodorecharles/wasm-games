@@ -1,6 +1,6 @@
-# GTA III · local browser project
+# GTA III · browser port
 
-[Upstream GTA3-WASM](https://github.com/Antriksh1984/GTA3-WASM) is pinned in [source-lock.json](source-lock.json). A local Linux Chrome run reached **Give Me Liberty** and drove from Callahan Bridge into Trenton. This is a local preview. The Windows 96 catalog still excludes it.
+[Upstream GTA3-WASM](https://github.com/Antriksh1984/GTA3-WASM) is pinned in [source-lock.json](source-lock.json). A local Linux Chrome run reached **Give Me Liberty** and drove from Callahan Bridge into Trenton. The check covered entering a car, steering and game audio.
 
 ## Run a local check
 

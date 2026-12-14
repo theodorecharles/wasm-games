@@ -22,4 +22,4 @@ The ISO files contain the 2,048-byte data payload of each sector of track 1. Kee
 
 ## Local check on December 13, 2026
 
-Both combinations reached controllable driving in Chrome. Farm Road 29 covered a railway crossing, steering, a jump and pause. Wildfoot rolled after missing a turn and the game still paused normally. The upstream suite reported 1,429 passed, 121 skipped and zero failures. The first game's original menus, a full race, drag racing, progression and multiplayer remain unverified. See the [Windows 96 packaging notes](../scripts/trashcan/racing/README.md) for both editions.
+Both combinations reached controllable driving in Chrome. Farm Road 29 covered a railway crossing, steering, a jump and pause. Wildfoot rolled after missing a turn and the game still paused normally. The upstream suite reported 1,429 passed, 121 skipped and zero failures. The first game's original menus, a full race, drag racing, progression and multiplayer remain unverified.

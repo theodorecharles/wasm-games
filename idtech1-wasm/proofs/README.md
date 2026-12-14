@@ -1,9 +1,7 @@
 # id Tech 1 proof checkpoints
 
 The [2026-09-07 read-only native runtime repair](READ-ONLY-NATIVE-2026-09-07.md)
-is the latest deployment checkpoint. Both native multiplayer engines start for
-all seven games on the normal suite and private Trashcan containers; all sessions
-are asleep again. Engine bytes are unchanged. This is not fresh browser acceptance.
+covered both native multiplayer engines for all seven games. It checked startup separately from browser play.
 
 The [2026-09-05 managed Classic bot service](CLASSIC-MANAGED-2026-09-05.md)
 is the preceding managed-service deployment. Original/Smooth now launch with two native bots,
