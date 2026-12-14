@@ -47,9 +47,9 @@ Both original Madness games use the sequel engine and need both games' data. The
 
 ### Grand Theft Auto · local Chrome tests
 
-[GTA III](gta-iii-wasm/README.md) reached the opening mission. The recorded drives cover vehicle entry, a mission restart and travel from Callahan Bridge to Trenton with audio. [Vice City](gta-vice-city-wasm/README.md) imported the PC files and reached the menu. It still stops after player creation. Neither title is in Windows 96 Steam.
+[GTA III](gta-iii-wasm/README.md) reached the opening mission. The recorded drives cover vehicle entry, a mission restart and travel from Callahan Bridge to Trenton with audio. [Vice City](gta-vice-city-wasm/README.md) now runs from source in Chrome. Local checks covered the opening scene with audio, driving the Admiral and walking after a new game from the pause menu. Neither title is in Windows 96 Steam.
 
-The [local build and validation tool](scripts/gta-browser.py) keeps installed files and build products outside this repository.
+The [GTA III tool](scripts/gta-browser.py) and [Vice City source build](scripts/vice-source.py) keep installed files and build products outside this repository.
 
 ### DOOM (2016) feasibility
 

@@ -1,0 +1,154 @@
+diff --git a/src/core/FileLoader.cpp b/src/core/FileLoader.cpp
+index dbf2cad..29d3105 100644
+--- a/src/core/FileLoader.cpp
++++ b/src/core/FileLoader.cpp
+@@ -174,6 +174,9 @@ struct ColHeader
+ 	uint32 size;
+ };
+ 
++// Larger collision records can exceed the shared 55 KB save-game scratch area.
++static uint8 collisionBuffer[128 * 1024];
++
+ void
+ CFileLoader::LoadCollisionFile(const char *filename, uint8 colSlot)
+ {
+@@ -188,19 +191,21 @@ CFileLoader::LoadCollisionFile(const char *filename, uint8 colSlot)
+ 	fd = CFileMgr::OpenFile(filename, "rb");
+ 	assert(fd > 0);
+ 
+-	while(CFileMgr::Read(fd, (char*)&header, sizeof(header))){
++	while(CFileMgr::Read(fd, (char*)&header, sizeof(header)) == sizeof(header)){
+ 		assert(header.ident == 'LLOC');
+-		CFileMgr::Read(fd, (char*)work_buff, header.size);
+-		memcpy(modelname, work_buff, 24);
++		if(header.size < 24 || header.size > sizeof(collisionBuffer) ||
++		   CFileMgr::Read(fd, (char*)collisionBuffer, header.size) != header.size)
++			break;
++		memcpy(modelname, collisionBuffer, 24);
+ 
+ 		mi = CModelInfo::GetModelInfo(modelname, nil);
+ 		if(mi){
+ 			if(mi->GetColModel() && mi->DoesOwnColModel()){
+-				LoadCollisionModel(work_buff+24, *mi->GetColModel(), modelname);
++				LoadCollisionModel(collisionBuffer+24, *mi->GetColModel(), modelname);
+ 			}else{
+ 				CColModel *model = new CColModel;
+ 				model->level = colSlot;
+-				LoadCollisionModel(work_buff+24, *model, modelname);
++				LoadCollisionModel(collisionBuffer+24, *model, modelname);
+ 				mi->SetColModel(model, true);
+ 			}
+ 		}else{
+@@ -228,8 +233,10 @@ CFileLoader::LoadCollisionFileFirstTime(uint8 *buffer, uint32 size, uint8 colSlo
+ 		modelsize = header->size;
+ 		if(header->ident != 'LLOC')
+ 			return size-8 < CDSTREAM_SECTOR_SIZE;
++		if(modelsize < 24 || modelsize > size-8 || modelsize-24 > sizeof(collisionBuffer))
++			return false;
+ 		memcpy(modelname, buffer+8, 24);
+-		memcpy(work_buff, buffer+32, modelsize-24);
++		memcpy(collisionBuffer, buffer+32, modelsize-24);
+ 		size -= 32 + (modelsize-24);
+ 		buffer += 32 + (modelsize-24);
+ 		if(modelsize > 15*1024)
+@@ -240,7 +247,7 @@ CFileLoader::LoadCollisionFileFirstTime(uint8 *buffer, uint32 size, uint8 colSlo
+ 			CColStore::IncludeModelIndex(colSlot, modelIndex);
+ 			CColModel *model = new CColModel;
+ 			model->level = colSlot;
+-			LoadCollisionModel(work_buff, *model, modelname);
++			LoadCollisionModel(collisionBuffer, *model, modelname);
+ 			mi->SetColModel(model, true);
+ 		}else{
+ 			debug("colmodel %s can't find a modelinfo\n", modelname);
+@@ -262,8 +269,10 @@ CFileLoader::LoadCollisionFile(uint8 *buffer, uint32 size, uint8 colSlot)
+ 		modelsize = header->size;
+ 		if(header->ident != 'LLOC')
+ 			return size-8 < CDSTREAM_SECTOR_SIZE;
++		if(modelsize < 24 || modelsize > size-8 || modelsize-24 > sizeof(collisionBuffer))
++			return false;
+ 		memcpy(modelname, buffer+8, 24);
+-		memcpy(work_buff, buffer+32, modelsize-24);
++		memcpy(collisionBuffer, buffer+32, modelsize-24);
+ 		size -= 32 + (modelsize-24);
+ 		buffer += 32 + (modelsize-24);
+ 		if(modelsize > 15*1024)
+@@ -272,11 +281,11 @@ CFileLoader::LoadCollisionFile(uint8 *buffer, uint32 size, uint8 colSlot)
+ 		mi = CModelInfo::GetModelInfo(modelname, CColStore::GetSlot(colSlot)->minIndex, CColStore::GetSlot(colSlot)->maxIndex);
+ 		if(mi){
+ 			if(mi->GetColModel()){
+-				LoadCollisionModel(work_buff, *mi->GetColModel(), modelname);
++				LoadCollisionModel(collisionBuffer, *mi->GetColModel(), modelname);
+ 			}else{
+ 				CColModel *model = new CColModel;
+ 				model->level = colSlot;
+-				LoadCollisionModel(work_buff, *model, modelname);
++				LoadCollisionModel(collisionBuffer, *model, modelname);
+ 				mi->SetColModel(model, true);
+ 			}
+ 		}else{
+diff --git a/src/core/config.h b/src/core/config.h
+index 8b04673..f9fad80 100644
+--- a/src/core/config.h
++++ b/src/core/config.h
+@@ -31,19 +31,19 @@ enum Config {
+ #else
+     MAXVEHICLESLOADED = 50, // 70 on mobile
+ #endif
+-	NUMOBJECTINFO = 210,
++	NUMOBJECTINFO = 384,
+ 
+ 	// Pool sizes
+-	NUMPTRNODES = 50000,
++	NUMPTRNODES = 98304,
+ 	NUMENTRYINFOS = 3200,
+ 	NUMPEDS = 140,
+ 	NUMVEHICLES = 110,
+-	NUMBUILDINGS = 7000,
++	NUMBUILDINGS = 8192,
+ 	NUMTREADABLES = 1,
+ 	NUMOBJECTS = 460,
+-	NUMDUMMIES = 2340,
++	NUMDUMMIES = 3072,
+ 	NUMAUDIOSCRIPTOBJECTS = 192,
+-	NUMCOLMODELS = 4400,
++	NUMCOLMODELS = 5120,
+ 	NUMCUTSCENEOBJECTS = 50,	// not a pool in VC
+ 
+ 	NUMANIMBLOCKS = 35,
+diff --git a/src/skel/sdl2/sdl2.cpp b/src/skel/sdl2/sdl2.cpp
+index 57ea51f..20f037c 100644
+--- a/src/skel/sdl2/sdl2.cpp
++++ b/src/skel/sdl2/sdl2.cpp
+@@ -2132,6 +2132,14 @@ main(int argc, char *argv[])
+                     {
+                         if(!WindowIconified)
+                             RsEventHandler(rsFRONTENDIDLE, nil);
++#ifdef __EMSCRIPTEN__
++                        if (FrontEndMenuManager.m_bMenuActive && EM_ASM_INT({
++                            if (!Module["startNewGame"]) return 0;
++                            Module["startNewGame"] = false;
++                            return 1;
++                        }))
++                            ViceStartGame();
++#endif
+ 
+ #ifdef PS2_MENU
+                         if ( !FrontEndMenuManager.m_bMenuActive || TheMemoryCard.m_bWantToLoad )
+@@ -2231,6 +2239,17 @@ main(int argc, char *argv[])
+             break;
+ #endif
+ 
++#ifdef __EMSCRIPTEN__
++        // A second campaign in this same instance can stall in the first street scene.
++        // Let the browser flush the mounted saves and start a clean module on confirmation.
++        if (gGameState == GS_PLAYING_GAME && !FrontEndMenuManager.m_bWantToLoad &&
++            !FrontEndMenuManager.m_bFirstTime && EM_ASM_INT({
++                if (!Module["onNewGame"]) return 0;
++                Module["onNewGame"]();
++                return 1;
++            }))
++            return 0;
++#endif
+         CPad::ResetCheats();
+         CPad::StopPadsShaking();
+ 
