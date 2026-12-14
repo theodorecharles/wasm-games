@@ -23,6 +23,7 @@ verify:
 	  -o $@ $<
 
 check: .work/stream.wasm
+	$(NODE) --test tests/ranges.mjs
 	$(PYTHON) -m unittest discover -v -s tests
 	$(PYTHON) -m probe.server --test "$(NODE)"
 

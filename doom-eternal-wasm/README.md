@@ -1,10 +1,29 @@
 # DOOM Eternal · WebAssembly experiments
 
-**Platform checks only.** The test reads through a Wasm64 worker and checks the result with a WebGPU compute shader. The game, its renderer and campaign have yet to run in a browser.
+**Engine startup in progress.** A local Wasm64 build entered id Tech 7, read its asset manifest and initialized a WebGPU device in Chrome on Linux. The renderer still needs additional Vulkan commands and shader support before it can display a game frame. The menu and campaign remain unverified.
 
-## Observations
+This directory contains the platform checks and the [on-demand file reader](stream/files.mjs). The local engine experiment uses separately prepared game inputs. Game files, translated code and compiled game modules stay outside this repository. The commands below exercise the platform and file reader.
 
-In Chrome on Linux on December 14, 2026, the default profile passed the worker and range checks but returned no WebGPU adapter. Requesting Vulkan enabled hardware compute on an AMD RDNA 3 GPU. Both the synthetic test and the installed test passed all four checks. The latter used an 11.77 GiB stream archive and read 66,115 bytes. This covers offset handling and data integrity. It does not measure rendering performance.
+## On-demand game data
+
+The runtime worker mounts a catalog of file names and sizes. A dedicated I/O worker requests the byte ranges the game reads. The reader requires an exact partial response, checks the byte count and cancels full-file responses. Asset requests bypass the HTTP cache. The game can seek above 4 GiB without downloading the preceding bytes.
+
+- Reads start with 128 KiB pages. Consecutive requests can grow to 4 MiB. Reads end at the file boundary.
+- A 64 MiB least-recently-used cache serves repeated reads. A separate 4 MiB shared buffer carries the in-flight response. These limits apply to the reader. WebAssembly memory, graphics resources and browser overhead are separate.
+- The file reader runs in a cross-origin isolated worker. Call `await openFiles(entries, resolve)` with a file catalog and a function mapping a file index to a same-origin URL. Use `read(index, destination, offset, length, position)` for file reads, `stats()` for counters and `close()` to stop the worker.
+
+### Measurements
+
+In one cold Chrome run on December 14, 2026, the engine reached graphics initialization with a 519-file catalog totaling 95.46 GB. The local test server counted the following response bodies.
+
+| Category | Transferred |
+| --- | ---: |
+| WebAssembly, scripts and supporting modules | 69.62 MB |
+| Four compressed startup images | 25.99 MB |
+| Game assets in 75 requests | 93.81 MB |
+| Catalog and checksums | 0.05 MB |
+
+The total was about 189.5 MB through that point. Later levels will require additional reads. Menu startup, level downloads and frame rate have yet to be measured. A separate synthetic check read 144 MiB sequentially with the cache capped at 64 MiB.
 
 ## Setup
 
@@ -17,7 +36,7 @@ make chrome-test VULKAN=1
 ```
 
 - `make prepare` checks out the [upstream project](https://github.com/NightSightProductions/DOOM-Eternal-Recomp/tree/489ab6c71358d04a16530158a52957c137f58b18), [Recomp-Framework](https://github.com/NightSightProductions/Recomp-Framework/tree/7e2b6e3cb3aa9c092eb9e1da0f3017506d073f37) and SPIRV-Cross at the revisions in [upstream.json](upstream.json). It leaves existing checkouts at their current revisions and reports a mismatch. The default location is `$HOME/Projects/DOOM-Eternal-Recomp`. Set `ETERNAL_RECOMP` to change it.
-- `make check` builds the C read slots, runs the Python tests and verifies HTTP ranges with a Node.js worker. It uses synthetic data. Set `WASM_CC` if the compiler is outside the search path.
+- `make check` builds the C read slots, runs the Python and JavaScript tests and verifies HTTP ranges with a Node.js worker. It uses synthetic data. Set `WASM_CC` if the compiler is outside the search path.
 - `make chrome-test` starts foreground Chrome with a temporary profile and reads the test page’s own report. Set `CHROME` to the executable path. `VULKAN=1` requests Vulkan and ANGLE for this process and uses X11 when available. The test runs without any persistent browser configuration. To keep a clip, set `CLIP` to a new absolute WebM path outside the source tree. The recording contains the diagnostic canvas only.
 - `make serve` prints a loopback URL for the synthetic test. `make platform` runs the [shared platform checks](../doom-2016-wasm/probe) for high addresses, worker wakeup, compute and indirect drawing. The latter also needs Binaryen’s `wasm-as`.
 
@@ -37,4 +56,6 @@ The installed test takes a 64-byte header sample, 64 KiB across 4 GiB, 512 bytes
 
 ## Remaining work
 
-The upstream application targets macOS and Metal. Its Steam edition requires a signed-in Steam client. A browser build still needs a supported ownership flow, a runtime for the four modules, input, audio and storage, and a WebGPU renderer for id Tech 7. The first gameplay milestone is a single-player menu followed by movement in the opening level.
+The upstream application targets macOS and Metal. Its Steam edition checks ownership with the desktop client. The separate local experiment verifies the source installation at import time. The browser reads prepared files and runs offline without a client connection. Online services and cloud saves are unavailable.
+
+The WebGPU translation currently covers a subset of the Vulkan commands used by the game. Check shader indexing, pipeline state and presentation before measuring game performance. The first playability milestones are a visible menu, movement in the opening level, working audio, pause and save restoration.
