@@ -1,0 +1,137 @@
+diff --git a/crates/mm2-viewer/src/frontend.rs b/crates/mm2-viewer/src/frontend.rs
+index 23aa2a0092850f5e8557c2ed6cae36027847fdb3..7adbb5790f566c21a7e410f8a2b725a7f71e1e12 100644
+--- a/crates/mm2-viewer/src/frontend.rs
++++ b/crates/mm2-viewer/src/frontend.rs
+@@ -178,7 +178,7 @@ pub struct TrackEntry {
+     pub path: PathBuf,
+     pub course: usize,
+     pub name: String,
+-    /// The preview picture's name inside the track's archive.
++    /// Name inside the track archive, or an imported MM1 picture under /mm1.
+     pub preview: String,
+ }
+ 
+@@ -2609,9 +2609,13 @@ pub fn list_tracks(folder: &Path, event: EventKind) -> Vec<TrackEntry> {
+         })
+         .collect();
+     extra.extend(free.iter().flat_map(|(path, def)| free_entries(path, def, event)));
+-    extra.extend(mm1.into_iter().map(|(path, name)| {
+-        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
+-        TrackEntry { path, course: 0, name, preview: format!("{stem}.tga") }
++    extra.extend(mm1.into_iter().map(|(path, name, picture)| {
++        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
++        let preview = picture.map_or_else(
++            || if event.courses() { format!("{stem}01.tga") } else { format!("{stem}.tga") },
++            |p| p.to_string_lossy().into_owned(),
++        );
++        TrackEntry { path, course: 0, name, preview }
+     }));
+     for path in files {
+         let Ok(bytes) = crate::read_archive(&path) else {
+@@ -2682,6 +2686,15 @@ pub fn preview_image(t: &TrackEntry) -> Option<tga::Image> {
+ 
+ /// The picture a track's own files give (see [`preview_image`]).
+ fn own_preview(t: &TrackEntry) -> Option<tga::Image> {
++    if Path::new(&t.preview).starts_with("/mm1") {
++        if let Some(pic) = crate::fs::read(&t.preview).ok().and_then(|b| tga::parse(&b).ok()) {
++            return Some(pic);
++        }
++    }
++    // An add-on without a usable picture can still draw its terrain.
++    if cfg!(target_arch = "wasm32") && crate::mm1_tracks::is_track(&t.path) {
++        crate::mm1_tracks::ensure(&t.path).ok()?;
++    }
+     let bytes = crate::read_archive(&t.path).ok()?;
+     let ar = rs2::Archive::parse(&bytes).ok()?;
+     if let Some(entry) = ar.entries().iter().find(|e| e.name.eq_ignore_ascii_case(&t.preview)) {
+diff --git a/crates/mm2-viewer/src/lib.rs b/crates/mm2-viewer/src/lib.rs
+index 0b86e9270e9545126f91aed1a2cff7efe03dcf92..e5e038d015ee57df2b4ed7451db41f21e288ef5a 100644
+--- a/crates/mm2-viewer/src/lib.rs
++++ b/crates/mm2-viewer/src/lib.rs
+@@ -4453,16 +4453,47 @@ fn terrain_textures(terrain: &Terrain, track: &str, hires: Option<&HiRes>) -> Ve
+         .enumerate()
+         .map(|(i, tex)| hires::image(hires, &hires::terrain_key(track, i), tex))
+         .collect();
+-    let original = terrain.textures.iter().map(|t| t.size).max().unwrap_or(1);
+     let size = images.iter().map(|t| t.size).max().unwrap_or(1);
+-    for (image, tex) in images.iter_mut().zip(&terrain.textures) {
+-        if tex.size == original {
++    // MM1 paints the outer hills with a smaller texture than the course.
++    // All referenced layers must have mip 0 at the array's full size.
++    // grow_to keeps the source mips and is a no-op on repeated tiles.
++    for tile in &terrain.tiles {
++        if let Some(image) = images.get_mut(tile.texture as usize) {
+             image.grow_to(size);
+         }
+     }
+     images
+ }
+ 
++#[cfg(test)]
++#[test]
++fn outer_terrain_has_all_mips_and_keeps_its_original_colours() {
++    use mm2_formats::trn::{PixelFormat, Texture, Tile};
++    let texture = |size: u32, colour: u16| Texture {
++        size,
++        format: PixelFormat::Rgb565,
++        levels: (0..=size.trailing_zeros()).map(|l| vec![colour; ((size >> l).pow(2)) as usize]).collect(),
++    };
++    let terrain = Terrain {
++        size: 129, heights: vec![], normals: vec![], surfaces: vec![], scale: 3.0, kind: 1,
++        textures: vec![texture(16, 0xf800), texture(4, 0x07e0), texture(4, 0x001f)],
++        tiles: vec![
++            Tile { x: 0, z: 0, size: 64, texture: 0 },
++            Tile { x: 64, z: 0, size: 64, texture: 1 },
++            Tile { x: 0, z: 64, size: 64, texture: 1 },
++        ],
++    };
++    let images = terrain_textures(&terrain, "mixed", None);
++    assert_eq!(images[1].size, 16);
++    assert_eq!(images[1].levels.len(), 5);
++    for (level, rgba) in images[1].levels.iter().enumerate() {
++        assert_eq!(rgba.len(), (16usize >> level).pow(2) * 4);
++        assert!(rgba.chunks_exact(4).all(|pixel| pixel == [0, 255, 0, 255]));
++    }
++    assert_eq!(images[1].levels[2..], hires::Image::from_texture(&terrain.textures[1]).levels);
++    assert_eq!(images[2].size, 4);
++}
++
+ fn file_name(path: &Path) -> String {
+     path.file_name()
+         .map(|n| n.to_string_lossy().into_owned())
+diff --git a/crates/mm2-viewer/src/mm1_tracks.rs b/crates/mm2-viewer/src/mm1_tracks.rs
+index e9a9ee54679cfcee76905d59cd0d5656af8b8af1..4d9d0489812b95a0d680424c850b44109fdcd1a6 100644
+--- a/crates/mm2-viewer/src/mm1_tracks.rs
++++ b/crates/mm2-viewer/src/mm1_tracks.rs
+@@ -253,8 +253,8 @@ fn make(s: &Source, path: &Path) -> Result<(), String> {
+ }
+ 
+ /// The first game's tracks for an event folder (`<game>/TERAFORM/NATIONAL`,
+-/// `BAJA` or `QUARRIES`), made into it as needed: each one's path and name.
+-pub fn listed(folder: &Path) -> Vec<(PathBuf, String)> {
++/// `BAJA` or `QUARRIES`), with an optional loose picture in the browser.
++pub fn listed(folder: &Path) -> Vec<(PathBuf, String, Option<PathBuf>)> {
+     let Some(event) = folder.file_name().map(|n| n.to_string_lossy().to_ascii_uppercase()) else { return Vec::new() };
+     if !on() {
+         return Vec::new();
+@@ -266,7 +266,10 @@ pub fn listed(folder: &Path) -> Vec<(PathBuf, String)> {
+         // only made when it is ridden (`ensure`), not all on listing.
+         if cfg!(target_arch = "wasm32") {
+             let scene = crate::fs::read(&s.scene).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+-            out.push((path, shown(&scene, &s.stem)));
++            // The menu needs only the small original picture, before the
++            // terrain archive exists. Resolve it next to this exact scene.
++            let picture = s.scene.parent().and_then(|dir| find_in(dir, &format!("{}.tga", s.stem)));
++            out.push((path, shown(&scene, &s.stem), picture));
+             continue;
+         }
+         if let Err(e) = make(&s, &path) {
+@@ -274,7 +277,7 @@ pub fn listed(folder: &Path) -> Vec<(PathBuf, String)> {
+             continue;
+         }
+         let scene = crate::fs::read(&s.scene).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+-        out.push((path, shown(&scene, &s.stem)));
++        out.push((path, shown(&scene, &s.stem), None));
+     }
+     out
+ }

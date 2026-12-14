@@ -31,6 +31,24 @@ The project is split across three repositories:
 | [wasm-game-framework](https://github.com/BuiltByTed/wasm-game-framework) | Shared browser shell, launcher, data loading, persistence, and container runtime |
 | [wasm-game-lab](https://github.com/BuiltByTed/wasm-game-lab) | Self-hosted game portal and multi-service deployment |
 
+## December 13, 2026 · Racing previews
+
+Windows 96 Steam now lists five more previews. The running desktop has 60 entries. The source catalog below still tracks the 55 base entries. See [the racing overlay](scripts/trashcan/racing/README.md) for the additional packages, installation steps and verification record.
+
+| Game | Browser runtime | Checked in Chrome |
+| --- | --- | --- |
+| [Monster Truck Madness](monster-truck-madness-wasm/README.md) | OpenMTM2 · WebGL 2 | Wildfoot on A Crazy Eight |
+| [Monster Truck Madness 2](monster-truck-madness-wasm/README.md) | OpenMTM2 · WebGL 2 | Bear Foot on Farm Road 29 |
+| [Motocross Madness](motocross-madness-wasm/README.md) | OpenMCM2 · Wasm and WebGPU | Claymore Hills and Airborne Delivery, including the repaired previews and off-course terrain |
+| [Motocross Madness 2](motocross-madness-wasm/README.md) | OpenMCM2 · Wasm and WebGPU | Chanos with three AI riders |
+| [Moto Racer](moto-racer-wasm/README.md) | MotoRacerRecomp · Wasm and WebGL 2 | Speed Bay in solo and two-client Play Link with dynamic resolution |
+
+Both original Madness games use the sequel engine and need both games' data. The driving checks cover short sessions. Full races, career progression and separate-device Link play still need verification. Retail files and generated game code stay in private storage.
+
+### DOOM (2016) feasibility
+
+[The Chrome plan and synthetic probe](doom-2016-wasm/README.md) cover Memory64, workers, WebGPU compute and indirect drawing, and private byte-range streaming. Chrome 159 on Linux passed the synthetic tests with Vulkan enabled. The default configuration returned no GPU adapter. There is no playable build.
+
 ## Games and current progress
 
 Snapshot: **September 6, 2026**. Browser-tested means the specific path described

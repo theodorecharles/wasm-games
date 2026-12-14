@@ -1,0 +1,50 @@
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body {
+  margin: 0; background: #050609; color: #f6f7ff; overflow: hidden;
+  font: 500 16px/1.45 Arial, sans-serif;
+}
+main, #cover { position: fixed; inset: 0; display: grid; place-items: center }
+canvas { display: block; width: min(100vw, 133.333dvh); height: auto; outline: none; touch-action: none }
+#cover { background: radial-gradient(ellipse at 50% 60%, #232936, #0a0c11 72%) }
+#start-grid { width: min(90vw, 740px); text-align: center }
+.checkers {
+  width: 80px; height: 20px; margin: 0 auto; transform: skew(-16deg);
+  background: repeating-conic-gradient(#fff 0 25%, transparent 0 50%) 0 / 20px 20px;
+}
+h1 {
+  color: #fff; font: 1000 italic clamp(36px, 11vw, 104px)/1 Arial,sans-serif;
+  letter-spacing: -.075em; margin: .23em 0; text-transform: uppercase;
+}
+h1 span { color: #ffcc24 }
+#status { color: #ced2e0; margin: 0 0 26px; overflow-wrap: anywhere }
+progress { width: 70%; accent-color: #ffcc24; height: 12px }
+button { cursor: pointer; font: inherit; border: 0; border-radius: 4px; padding: 10px 16px }
+button:focus-visible { outline: 2px solid white; outline-offset: 4px }
+#play {
+  font-size: 1.14rem; font-weight: bold; background: #ffcc24; color: #08090a;
+  padding: 14px 42px; text-transform: uppercase; transform: skew(-10deg)
+}
+#play:hover { background: #ffe17d }
+.keys { font-size: .94rem; color: #a7adbb; margin: 36px 0 0 }
+nav, aside { position: fixed; right: 18px; display: flex; gap: 8px }
+nav { top: 18px; flex-wrap: wrap; justify-content: end }
+nav button, output { background: #20242de6; color: #f6f7ff; font-size: 14px }
+nav button:hover { background: #3c4556 }
+aside { bottom: 18px; flex-direction: column; align-items: end; color: #b0b5c5; font-size: 14px }
+aside p { margin: 0 }
+kbd { color: #fff; border: 1px solid #3d4251; padding: 1px 4px; border-radius: 3px }
+output { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); padding: 6px 12px }
+:fullscreen aside { display: none }
+.wide aside { display: none }
+.wide nav:not(:hover,:focus-within) { opacity: 0 }
+#stats { left: 10px; transform: none; pointer-events: none; font-variant-numeric: tabular-nums }
+@media (max-aspect-ratio: 5/3), (max-width: 1300px) { aside { display: none } }
+@media (max-aspect-ratio: 19/10) {
+  body.playing nav { flex-direction: column; width: 112px }
+}
+@media (max-aspect-ratio: 5/3), (max-width: 1050px) {
+  body.playing nav:not(:hover, :focus-within) { opacity: 0; transition: opacity .25s }
+}
+:fullscreen .playing nav:not(:hover, :focus-within) { opacity: 0 }
+@media (max-height: 430px) { .keys,.checkers { display: none } h1 { font-size: 42px } }

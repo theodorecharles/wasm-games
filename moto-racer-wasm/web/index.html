@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#090b10">
+  <title>Moto Racer</title>
+  <link href="style.css" rel="stylesheet">
+  <link rel="icon" href="data:,">
+  <script src="resolution.js"></script>
+  <script src="graphics.js"></script>
+  <script src="app.js" type="module"></script>
+</head>
+<body>
+  <main>
+    <canvas width="640" height="480" aria-label="Moto Racer" tabindex="0"></canvas>
+    <section id="cover">
+      <div id="start-grid">
+        <div class="checkers"></div>
+        <h1>Moto <span>Racer</span></h1>
+        <p id="status" role="status">Play Solo &nbsp; / &nbsp; Play Link for two riders</p>
+        <progress hidden max="1" value="0"></progress>
+        <button id="play" autofocus>Start game</button>
+        <p class="keys">Arrows to ride &nbsp; / &nbsp; Space for turbo &nbsp; / &nbsp; Esc to pause</p>
+      </div>
+    </section>
+  </main>
+  <nav aria-label="Game controls">
+    <button id="sound" aria-pressed="true">Sound on</button>
+    <button id="full">Fullscreen</button>
+  </nav>
+  <aside id="tips" hidden>
+    <p><kbd>Esc</kbd> Skip intro / pause</p>
+    <p><kbd>Enter</kbd> Select</p>
+    <p><kbd>← ↑ ↓ →</kbd> Ride</p>
+    <p><kbd>Space</kbd> Turbo</p>
+    <p><kbd>A</kbd> <kbd>Z</kbd> Shift gears</p>
+    <p><kbd>F7</kbd> Speedometer</p>
+  </aside>
+  <output id="notice" hidden></output>
+  <output id="stats" hidden></output>
+</body>
+</html>

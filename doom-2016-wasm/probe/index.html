@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Chrome platform check</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme:dark; font:clamp(16px,1.55vw,32px)/1.5 system-ui,sans-serif; background:#14181c; color:#eff6f7 }
+main { margin:8vh auto; width:min(80vw,44rem) }
+h1 { font-size:1.7rem; margin:0 }
+p { color:#b6c2cc; margin:.3rem 0 1.2rem }
+li { display:grid; grid-template-columns:6em 1fr; gap:1rem; padding:.8rem 0; border-top:1px solid #39424a }
+ul { padding:0 }
+b { color:#81e2b1 }
+b.fail { color:#ffae83 }
+small { display:block; color:#b6c2cc; overflow-wrap:anywhere }
+</style></head><body>
+<main><h1>Chrome platform check</h1>
+<p>DOOM (2016) feasibility · Synthetic data only</p>
+<ul id="results" aria-live="polite"></ul>
+<p id="state">Checking this browser…</p></main>
+<script type="module" src="probe.js"></script></body></html>
