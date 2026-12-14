@@ -39,3 +39,15 @@ test('reject incomplete intervals and clocks that move backwards',()=>{
  assert.throws(()=>s.result());
  assert.throws(()=>s.present(122));
 });
+test('split visibility query time at the 50 ms boundary and ignore startup',()=>{
+ const s=frames();
+ s.present(1000,350);s.present(1010,353);s.present(1020,358);
+ s.present(1070,379);s.present(1160,408);
+ assert.deepEqual(s.result().visibility,{slowFrames:2,regularFrames:2,slowMeanMs:25,regularMeanMs:4});
+});
+test('missing and reset counters are distinct from a measured zero',()=>{
+ const s=frames();
+ s.present(0);s.present(50,100);s.present(100,0);s.present(110,0);
+ s.present(180,NaN);s.present(240,200);
+ assert.deepEqual(s.result().visibility,{slowFrames:0,regularFrames:1,slowMeanMs:null,regularMeanMs:0});
+});

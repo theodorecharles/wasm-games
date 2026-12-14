@@ -24,7 +24,7 @@ Last reviewed December 14, 2026. A check covers the action in the last column. F
 | Counter-Strike | Preview | Earlier bot matches worked. A new multiplayer session needs verification. |
 | Crysis | Preview | Reached Island and Village in CryEngine 2. Lighting and stability issues remain. |
 | DOOM / The Ultimate DOOM | Checked | Walked through the blue room at the start of Hangar. |
-| [DOOM (2016)](doom-2016-wasm/README.md) | Checked | Loaded *The UAC* and *Kadingir Sanctum*. Flight and gameplay benchmarks at 720p show frame-time spikes. The target is 45–60 fps. |
+| [DOOM (2016)](doom-2016-wasm/README.md) | Checked | Flew through all 13 campaign missions and replayed encounters in *The UAC* and *Kadingir Sanctum*. Frame-time spikes persist at 720p. The target is 45–60 fps. |
 | DOOM II | Checked | Moved through the opening of Entryway. |
 | DOOM 3 Multiplayer | Preview | An earlier test joined eight clients. A new match needs verification. |
 | DOOM 3 Single Player | Preview | Reached Mars City and restored a named save after reloading. |

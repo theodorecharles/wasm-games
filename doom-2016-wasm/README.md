@@ -1,6 +1,6 @@
 # DOOM (2016) · Chrome port
 
-**Campaign benchmark, December 14, 2026.** The current target is 45–60 fps at 1280×720. Chrome on Linux reached the first room of The UAC and loaded Kadingir Sanctum. The benchmark distinguishes camera motion from player input and reports frame pacing separately from average speed.
+**Campaign benchmark, December 14, 2026.** Chrome on Linux loaded all 13 campaign missions at 1280×720. The benchmark offers 14 map selections because Lazarus Labs spans two maps. It measures frame pacing against a target of 45–60 fps. The longer runs still miss that target on the test laptop.
 
 ## Starting point
 
@@ -25,14 +25,26 @@ Combining adjacent reads cut the requests needed to reach the menu from roughly 
 
 ## Campaign performance
 
+### What the routes exercise
+
+| Selection | What runs |
+| --- | --- |
+| Fly-through | A scripted camera visits several areas of the selected map. Moving the camera alone can leave doors closed and encounters inactive. |
+| Kadingir Sanctum flight | **Activate the gate and arena** is on by default. The 71.6-second flight follows the player through the gate and over the active arena. Turn it off for the original 54.5-second scenic route. |
+| Titan’s Realm | The player enters the skull during the flight. This clears the fog so the camera can show the cavern. The test checks the landing after the arrival animation. |
+| The UAC gameplay | A temporary checkpoint starts a 16.5-second replay of movement and attacks in the opening room. |
+| Kadingir Sanctum gameplay | The player uses the skull switch, crosses the gate and reaches the overlook. The camera then descends toward the enemies. A missing objective or missed ledge invalidates the score. |
+
+Every map received a visual check in the engine. Eleven of the initial camera checks ran at accelerated speed. The tests cover selected areas and two scripted encounters. Campaign completion, enemy kill counts and death physics remain unverified.
+
 ### Repeating a benchmark
 
-1. Keep the game in the foreground. Pick a mission and select **Fly-through** to measure a time-based camera path. The camera moves independently of the player. Areas that depend on triggers can remain empty.
-2. Select **Gameplay** to measure the campaign simulation with normal input and the engine’s single-player god mode. Benchmark runs use temporary saves. Only compare the same mission and mode.
+1. Keep the game in the foreground. Pick a mission and select **Fly-through** or choose **Gameplay** for one of the two encounters. Each run uses a temporary profile and the engine’s single-player god mode.
+2. Compare runs of the same mission, mode and route. A discarded run has no score. Kadingir’s active runs record the gate crossing and overlook arrival in milliseconds and check that the game issued the return objective.
 3. If audio preloading is available, compare on-demand and preloaded runs from the same starting point. Keep video capture off for comparisons. Run a second pass to check for warm-cache effects.
 4. Save the JSON results. Record the operating system, GPU and Chrome version alongside them. Compare the 22.22 ms budget at 45 fps and 16.67 ms at 60 fps. Count only complete frame intervals inside the timed route. The meter measures engine submissions. Monitor refresh rates may differ.
 
-The benchmark counts frames of at least 50 ms and how many overlap synchronous reads. Overlap alone cannot establish the cause. GPU pass times, query readback and command replay may overlap one another. The loading counters include repeated file reads and distinguish installed data from streamed responses when the source is known.
+The benchmark counts frames of at least 50 ms and how many overlap synchronous reads. It also groups completed GPU visibility waits by the duration of the frame in which the results arrived. These waits can overlap other GPU work, command replay and each other. Adding them together can overstate their cost. Loading counters include repeated file reads and distinguish installed data from streamed responses when the source is known.
 
 Run `node --test benchmark/benchmark.test.mjs` for the camera interpolation and timing tests. The test suite uses synthetic inputs.
 
@@ -40,12 +52,21 @@ Run `node --test benchmark/benchmark.test.mjs` for the camera interpolation and 
 
 | Test at 720p | Mean fps | p95 | Frames ≥ 50 ms | With blocking reads |
 | --- | ---: | ---: | ---: | ---: |
-| The UAC, 45.6 s flight with capture | 29.9 | 42.55 ms | 7 | 0 |
+| The UAC, 72.0 s flight with capture | 34.5 | 45.85 ms | 62 | 9 |
+| Titan’s Realm, 51.8 s flight with capture | 28.0 | 46.73 ms | 45 | 10 |
 | Kadingir Sanctum, 54.5 s flight with capture | 26.0 | 50.74 ms | 85 | 3 |
 | Kadingir Sanctum, 54.5 s repeat without capture | 30.3 | 42.54 ms | 7 | 1 |
 | The UAC, 16.5 s encounter with capture | 24.7 | 49.60 ms | 20 | 4 |
+| Kadingir Sanctum, 51 s gameplay with flight audio preloaded | 22.7 | 52.76 ms | 97 | 13 |
+| Kadingir Sanctum, 51 s gameplay with encounter audio preloaded | 22.8 | 51.98 ms | 101 | 10 |
+| Kadingir Sanctum, 71.6 s active flight with capture | 22.9 | 51.68 ms | 135 | 9 |
+| Kadingir Sanctum, 71.6 s active flight without capture | 28.3 | 42.66 ms | 34 | 5 |
 
-These early routes used different capture and cache conditions. The longer flights missed the target on the test system. One earlier gameplay frame took 89.18 ms, including 72.94 ms in five sound-bank reads. Several stalls on the longer flight involved no reads at all.
+In the two recorded Kadingir gameplay runs, changing the audio preload from the flight list to the encounter list reduced synchronous reads from 84 to 48. Total time in those reads fell from 393 to 219 ms. Average frame rate barely changed. GPU visibility waits averaged 14.35 ms per frame on the second run.
+
+The active flight without capture reached the gate crossing at 14.84 s and the overlook at 25.57 s. GPU visibility waits averaged 28.35 ms across the 34 slow frames and 2.09 ms across the other 1,991 frames. The worst frame lasted 304.76 ms. Investigate the timing of visibility results alongside command submission before attributing these stalls to streaming.
+
+These local runs used different capture and cache conditions. One earlier gameplay frame took 89.18 ms, including 72.94 ms in five sound-bank reads. Most slow frames in the recorded encounters had no synchronous reads. A remote connection can change that balance.
 
 **Open issues.** Enemies can appear suspended after death. Verify the transition from stagger to kill and the final resting pose. Check dark patches during camera movement against a stationary view from the same location. A player who misses a ledge with god mode active can fall below a level. Reject invalid runs when comparing performance.
 
