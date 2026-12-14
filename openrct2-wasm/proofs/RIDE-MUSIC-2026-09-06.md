@@ -116,7 +116,7 @@ Candidate `http://127.0.0.1:32939/`:
   `31d67733916e801b9d5b145d31248a07612c678d88f0fab667f6aaef5593eae7`,
   started `2026-09-06T04:29:11.703737391Z`, restart count 0.
 - Read-only root, temporary `/tmp`, read-only data bind from
-  `/home/ted/wasm-game-data/openrct2-objects-proof-20260905-v2`.
+  `$WASM_GAME_DATA_ROOT/openrct2-objects-proof-20260905-v2`.
 - Same private entry `c198ff7ec1c45e01be311b1906e75c66`, 2,975 files /
   1,228,645,759 bytes as preceding candidates. No owner payload changed.
 

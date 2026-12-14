@@ -75,42 +75,6 @@ Temporary investigation/build logs are under
 `/tmp/goldsource-host-recovery.1h5adH/`. Test containers were removed after their
 reports; the live host was never fault-injected.
 
-## Identity and rollback
-
-| Item | Identity |
-| --- | --- |
-| Native engine source | `f85aa0c8f7d46c27191132b44d872c8e331308de` |
-| Patched engine tree | `43c9e99a25630e33d38762e71a265b3145e0f16c` |
-| Go bridge source | `12dd859883276081fb58952b1af3b1068de6b3bf` |
-| Patched bridge tree | `7cac043b3fbaf3699c8f3ebff93e179285d4e991` |
-| Host image | `sha256:a108d96bbddf632160cef0d597ef4c87dcf1927fa4d0eaa5f1f9237493d00997` |
-| Host tags | `local/goldsource-host:recovery-candidate`, `wasm-games/counter-strike-yapb:4.4.957` |
-| Host container | `29e8cdf04d92994a9a1c6f8b2d380bd84f88020ba8126b3a9ab309ebb6bbda5d` |
-| Previous host image (retained) | `sha256:124e7c0d66f2b92d88476b669a49601b8ac03c2392a14dd6611359b7ee328527` |
-| Frontend image | `sha256:c20b2d218bc26c41b040863616a3d29beb5f2dd72ff53a6154558d9b5530fdcd` |
-| Frontend tags | `local/goldsource-wasm:cs-host-recovery-candidate`, `goldsource-wasm:dev` |
-| Frontend container | `72b2f55f3cea65f0dbd72bf0f780c9cfe4232bddeaca0f08820ed05a4966802d` |
-| Previous frontend image (retained) | `sha256:f181cc4382acbba690827d2929b3a1b65fd844eb942bd6d95ffe4268697c09ff` |
-| Native host executable SHA-256 | `2b18e8dd844764ef650f7cf6ae40f63b164bd16fa1c2d4372c721f9beaff3277` |
-| Frontend adapter SHA-256 | `3aaa46fdcc213209fa26bcfd8aa0b65aac9cefd178ee8c390aa05e5dd7e81c0b` |
-| Bootstrap SHA-256 (unchanged) | `7c6b91d5f1fa69c7132f39b576f77e6b26b9d4ec461e81c0bda9f6f53d52eb33` |
-
-`patches/xash-managed-host-error.patch` SHA-256:
-`7c40dead2936909f1ec1f860a11b35d9e7d32067bd3503ddd06419edffcd5dfc`.
-`patches/webxash-host-exit-code.patch` SHA-256:
-`71ab77de10503b07817b8db7796f4a9a303807d441d15b8919b49739dd467119`.
-
-The native host rebuild uses the existing pinned base image for its data and
-the same YaPB archive; it does not fetch a replacement game installation.
-The frontend retains exact framework 0.9.6/`ebb1ebe` plus the documented local
-logger patch. No framework release was published or portfolio pins changed.
-
-Rollback must be targeted and audited. Restoring the old frontend also restores
-its old fallback port; keep Compose and the explicit portal bridge URL aligned.
-Do not bulk-restart the lab or remove data. The prior host can also run on 4192
-through its `ADDR` environment setting, so recovery rollback does not require
-reintroducing the blocked signaling port.
-
 ## Remaining work
 
 1. Chrome join/render/input/audio acceptance and reconnect after a controlled

@@ -3,7 +3,7 @@
 The CS native main menu now matches the checked hosted-match contract:
 disconnected is **Join Game only**; connected is **Resume game, Disconnect,
 Configuration, Console** (Console retains its developer visibility condition).
-The exact Chrome-accepted candidate is installed on 8017. This supersedes the
+The Chrome check supersedes the
 image in [the preceding global-isolation release](CS-MENU-GLOBALS-2026-09-06.md),
 whose repair remains included.
 
@@ -90,35 +90,6 @@ Enter rejoins textured native team selection, then a second Disconnect → OK
 leaves an intact final menu at `10:13:13.965Z`. The owned tab is cleared before
 deployment. The [candidate evidence audit](cs-managed-menu-final-candidate-evidence-2026-09-06.json)
 checks 20 retained observations / 40 file hashes, including the rejected build.
-
-## Scoped installation and rollback
-
-Accepted/live image: `sha256:7f11b1237e3b7f18db616fbf757d609dc89877fd2d5ca695f968deb0f65aa142`.
-Live container: `6499ac4f605dafc1dd122442d34b3ebd6813a8d1c86717a39bd471ac01189774`,
-started `2026-09-06T10:13:43.459426663Z`, restart count zero.
-The lab image contract pins this ID as `goldsource-wasm:dev`.
-
-Only `docker compose -f /home/ted/Development/wasm-game-lab/compose.yaml up -d --no-deps goldsource`
-was used. The [before](cs-managed-menu-final-before-2026-09-06.json) and
-[installed](cs-managed-menu-final-installed-2026-09-06.json) audits verify that
-36 of 38 immutable image files are unchanged, all 27 HTTP hashes match, all
-four variants' data checks pass, and private/obsolete routes remain 404.
-All 16 original and all 16 active installation files retain their exact hashes.
-The live RW data root remains
-`/home/ted/wasm-game-data/goldsource-stored-wad-20260906/data`.
-All 97 other containers retain exact IDs, images, start times, restart counts,
-states and mounts. The native CS host, RTCW SP/MP and every other game are
-untouched. The rejected 32947 image remains only a diagnostic checkpoint.
-
-For a menu-only rollback, retain the same data root and use the preceding
-`local/goldsource-wasm:cs-menu-globals-20260906` image
-(`sha256:3ac53414f7fbfb8ec82ec79ecd9efb8759bae71934bfd21585267dab411821b4`).
-Update only the GoldSource image contract/tag and recreate only `goldsource`
-with `--no-deps`; do not restart the native host or overwrite owner data.
-
-Full GoldSource tests and lab image validation pass. Logs:
-`/tmp/goldsource-cs-managed-menu-installed-suite-20260906.log` and
-`/tmp/goldsource-cs-managed-menu-lab-validate-20260906.log`.
 
 ## Installed Chrome acceptance
 

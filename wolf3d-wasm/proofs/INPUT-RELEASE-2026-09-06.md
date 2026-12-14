@@ -2,17 +2,12 @@
 
 ## Result
 
-The quick-key/quick-mouse fix is deployed on Wolf3D **8011** and Spear **8012**.
+Wolf3D and Spear now respond to quick key taps and mouse clicks.
 Both normal origins, with their existing cached data, now show forward W-tap
 movement and primary-click firing from 8 rounds to 7 in real Chrome. This
 addresses the missed-input discrepancies recorded during the earlier
 [palette release](PALETTE-RELEASE-2026-09-06.md); those historical observations
 remain intact. Menus and Escape/pointer resume also pass on both live origins.
-
-Only these two services were recreated using `--no-deps`. The scoped audit
-verifies all **150 other containers**, all **18 owner installation files**,
-the same mounts/ports and retained rollback images. No browser storage reset,
-save creation/overwrite or binding change was used for this acceptance.
 
 ## Native cause and implementation
 
@@ -113,25 +108,3 @@ source, counters and file integrity, not visual ammo OCR or movement semantics.
 All final-build records show actual pointer lock absent. Capture/fullscreen,
 genuinely held Chrome input, custom-binding labels/editing, save/load, audible
 mix and extended play remain open. This is not full-game acceptance.
-
-## Exact release and rollback
-
-- Wolf: `wolf3d-wasm:dev` / `local/wolf3d-wasm:input-edges-20260906`, image
-  `sha256:c98f904e614d64d59bdba5aab6a31ca5a0ab8426e145b4292b62f00e46fe1636`.
-- Spear: `spear-wasm:dev` / `local/spear-wasm:input-edges-20260906`, image
-  `sha256:4e4bb23794fca5ce5c258e24ef097280a391e518b24175cb811bea51c4e2e2d1`.
-- Retained rollback `local/wolf3d-wasm:before-input-20260906`, image
-  `sha256:3424e05557beb19fae09b34342fc91ef01655d55e779f5d5150046ffc898aad0`.
-- Retained rollback `local/spear-wasm:before-input-20260906`, image
-  `sha256:4be9738a26a29d6928b7e546fa477d64cca3f36ba2eb777b9f5a4c3cbf9c3345`.
-
-See the immutable [before](input-release-before-2026-09-06.json) and
-[after](input-release-after-2026-09-06.json) audits. Isolated candidates remain
-on 32992/32993 with read-only owner-data binds. The owned Chrome tab is blank.
-
-If rollback is needed, restore only these two recorded image IDs/tags and the
-matching `image-contracts.json` entries, validate, then recreate only `wolf3d`
-and `spear` with `--no-deps`. Preserve all mounts and anonymous volumes; do not
-clear browser storage or use a broad stack restart. Earlier palette/menu
-release audits describe their original inventory and should not be rerun as
-current-dist acceptance after this newer build.

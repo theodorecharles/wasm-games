@@ -5,8 +5,7 @@ the live adapter/image/container IDs below. These classic engine artifacts and
 their startup repair remain unchanged in that deployment.
 
 Original and Smooth now pass native-Wasm startup and controls checks for Doom,
-Doom II, TNT, Plutonia, Heretic, Hexen, and Chex Quest. The repaired classic
-engines and adapter are installed at `http://127.0.0.1:8010/`.
+Doom II, TNT, Plutonia, Heretic, Hexen, and Chex Quest.
 
 This checkpoint itself is **not Chrome acceptance**. Chrome was closed when
 these native tests ran; reopening was subsequently approved and all fourteen
@@ -69,9 +68,6 @@ were not expanded or restored. Fresh reconstruction preserves those files.
   WAD validation, framework package contract, and static HTTP/private-data checks.
 - Candidate/live HTTP checks verify all six rebuilt artifacts and the adapter
   byte-for-byte, seven ready owner-data gates, and private `/data/DOOM.WAD` = 404.
-- Pre/post lab image audits pass. Only the `idtech1` lab service changed; all 31
-  other running lab containers retain their IDs. The completed SDK build and
-  isolated read-only-data HTTP probe were disposable and are no longer running.
 
 Re-run from this directory (owner WADs remain outside Git and images):
 
@@ -83,40 +79,6 @@ node scripts/test-crispy-runtime.mjs doom --expect-unbound-turn
 
 For the old-engine control, set `IDTECH1_RUNTIME_DIR` to the original artifacts
 and run `node scripts/test-crispy-matrix.mjs --expect-deadlock`.
-
-## Build and installed provenance
-
-- Source: owner mirror `theodorecharles/idtech1-wasm`, commit
-  `7775ef82d1e9dfd50eb9d2824acefaeff7247458`.
-- Reconstructed source tree: `dee5ace6d511b3ae8b874da36853d704300050d5`.
-- OPL patch SHA-256:
-  `04d0186348298f3a88a0bcd5895c0dbd9456c43dd9fbbaaeaa24c1cd45a136f0`.
-- SDK: Emscripten 6.0.6 image
-  `emscripten/emsdk@sha256:be96eff5810e42c632f3f8b795388a6b596e4fb21ec28b9e1fb1bc49bb3b1eef`.
-- Build: independent `wasm/CMakeLists.txt`, Release, all three Crispy targets,
-  existing Asyncify/SDL configuration. No engine behavior was replaced by a
-  test implementation. The full canonical `scripts/build-web.sh` remains valid;
-  this repair rebuilt/staged only Crispy to preserve unrelated engines.
-- Live image: `sha256:a9a8e915e3b764066fddcfbc0b25cb7dad9b3f0f1461739b38298ebf3be1a9f1`,
-  tagged `idtech1-wasm:dev` and `local/idtech1-wasm:opl-startup-candidate`.
-- Live container: `1cecb2aee47686b1d49a63b5c6c625d0eb72023c5df31db0b362709f5a3ead80`.
-- Retained rollback image:
-  `sha256:e9fe3b8ad374d1caaf37df174a6d4278f273424f3bb6e46f6ad7318c481865c0`,
-  tagged `local/idtech1-wasm:before-opl-20260904`.
-- Adapter SHA-256:
-  `fd7046736c9a437202e407c2f4db5cca3f3e7ffdf2dd45503d80ef9e8c76ef81`.
-
-Per-engine JS/Wasm hashes are embedded in each matrix case. The image is a
-targeted layer on the exact retained pre-repair image: only six Crispy files and
-`game-adapter.js` change. The compared DSDA/Zandronum artifacts, support assets,
-shared framework, supervisor/proxies, and native servers are byte-identical
-(51 files audited, seven changed). Framework remains 0.9.6 at its existing pin.
-The owner bind remains `/home/ted/wasm-game-data/crispy:/data`; no WADs or saves
-were deleted, copied into the image, or rewritten on the host.
-
-Build logs, original artifacts, the targeted image Dockerfile, inventories, and
-hash comparisons are retained in `/tmp/idtech1-opl-repair.hpl0WU`. Source changes
-are local and uncommitted. No push or framework repin occurred.
 
 ## Still open
 

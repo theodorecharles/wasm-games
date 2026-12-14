@@ -70,7 +70,7 @@
     "status": 1,
     "signal": null,
     "stdout": "",
-    "stderr": "node:internal/modules/run_main:107\n    triggerUncaughtException(\n    ^\n\nAssertionError [ERR_ASSERTION]: doom3: ControlLeft modifier flags 1 must retain the physical down edge unless Meta is held\n+ actual - expected\n\n+ []\n- [\n-   {\n-     down: true,\n-     key: 0,\n-     repeat: false,\n-     scan: 224,\n-     type: 'key'\n-   }\n- ]\n\n    at exercise (file:///home/ted/Development/wasm-games/idtech4-wasm/scripts/test-adapter.mjs:440:14)\n    at async file:///home/ted/Development/wasm-games/idtech4-wasm/scripts/test-adapter.mjs:465:53 {\n  generatedMessage: false,\n  code: 'ERR_ASSERTION',\n  actual: [],\n  expected: [ { type: 'key', scan: 224, key: 0, down: true, repeat: false } ],\n  operator: 'deepStrictEqual',\n  diff: 'simple'\n}\n\nNode.js v24.19.0\n"
+    "stderr": "node:internal/modules/run_main:107\n    triggerUncaughtException(\n    ^\n\nAssertionError [ERR_ASSERTION]: doom3: ControlLeft modifier flags 1 must retain the physical down edge unless Meta is held\n+ actual - expected\n\n+ []\n- [\n-   {\n-     down: true,\n-     key: 0,\n-     repeat: false,\n-     scan: 224,\n-     type: 'key'\n-   }\n- ]\n\n    at exercise (file://$REPO/idtech4-wasm/scripts/test-adapter.mjs:440:14)\n    at async file://$REPO/idtech4-wasm/scripts/test-adapter.mjs:465:53 {\n  generatedMessage: false,\n  code: 'ERR_ASSERTION',\n  actual: [],\n  expected: [ { type: 'key', scan: 224, key: 0, down: true, repeat: false } ],\n  operator: 'deepStrictEqual',\n  diff: 'simple'\n}\n\nNode.js v24.19.0\n"
   },
   "testSHA256": "5f279f7f96b0f6257887baa485695dbf9736467e0cafef6b06b4b9a778184ede"
 }

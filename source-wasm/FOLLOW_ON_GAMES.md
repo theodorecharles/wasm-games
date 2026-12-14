@@ -2,7 +2,7 @@
 
 Local installation inventory from September 7, 2026.
 
-Steam records one library: `/home/ted/.steam/debian-installation`. Below, `common/` means that library's `steamapps/common/`; manifests are `steamapps/appmanifest_<AppID>.acf`. A manifest or directory by itself is not proof of a complete, compatible install.
+Paths under `common/` are relative to the Steam library’s `steamapps/` directory. Manifest files use `steamapps/appmanifest_<AppID>.acf`. A manifest or directory by itself is not proof of a complete, compatible install.
 
 | Game / AppID | Manifest build; branch evidence; StateFlags | Local install and content | Assessment |
 | --- | --- | --- | --- |

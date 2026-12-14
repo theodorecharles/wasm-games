@@ -56,7 +56,7 @@ The isolated image is
   through up to 200 subsequent draws, stopping at the next color clear.
 
 All three have a read-only root, temporary `/tmp`, and the owner's original
-`/home/ted/wasm-game-data/quake4/q4base` mounted read-only. Diagnostic JS is
+`$WASM_GAME_DATA_ROOT/quake4/q4base` mounted read-only. Diagnostic JS is
 `87d340130f6c3ec1fe62c7440785e867a411d9d4852b7c55f8983cd9e40dbe4c`;
 Wasm is `af5f59e3352b6f21ce7c21701cc8b385301b1d0087e8b652c2251964b0d9fda9`.
 The GPU wrappers are separately mounted read-only and import an exact copy of

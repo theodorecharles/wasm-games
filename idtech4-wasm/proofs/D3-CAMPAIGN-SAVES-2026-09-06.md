@@ -30,7 +30,7 @@ engine globals were not read or modified directly.
 - SP: `d3-sp-v7-save-proof-20260906`, localhost **32953**, variant `doom3`.
 - RoE: `d3-roe-v7-save-proof-20260906`, localhost **32954**, variant `roe`.
 - Both have read-only roots and exactly one read-only owner mount:
-  `/home/ted/wasm-game-data/doom3` → `/data`. `/tmp` is a bounded 256 MiB tmpfs.
+  `$WASM_GAME_DATA_ROOT/doom3` → `/data`. `/tmp` is a bounded 256 MiB tmpfs.
   No live service or staged release file was replaced.
 - [Package audit](d3-v7-campaign-package-2026-09-06.json) verifies all 13 selected
   image files and the nine served site files per container, including both

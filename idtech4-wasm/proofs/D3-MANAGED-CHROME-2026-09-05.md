@@ -170,5 +170,5 @@ node idtech4-wasm/scripts/test-d3-network-native.mjs # activated Emscripten 6.0.
 node idtech4-wasm/scripts/test-d3-status.mjs
 node idtech4-wasm/scripts/test-d3-relay.mjs
 node idtech4-wasm/scripts/test-d3-managed-http.mjs \
-  local/idtech4-wasm:doom3-managed-lifecycle-candidate /home/ted/wasm-game-data/doom3
+  local/idtech4-wasm:doom3-managed-lifecycle-candidate $WASM_GAME_DATA_ROOT/doom3
 ```

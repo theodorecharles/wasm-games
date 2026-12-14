@@ -4,7 +4,7 @@ The later [classic Chrome checkpoint](CLASSIC-CHROME-2026-09-04.md) supersedes
 the live adapter/image IDs below and extends the input fix to all profiles.
 Its native engines and this historical seven-title evidence are unchanged.
 
-Installed at `http://127.0.0.1:8010/`. Real Chrome testing found and fixed
+Real Chrome testing found and fixed
 duplicate physical input in Modernized deathmatch. All seven titles now reach
 their own rendered managed matches with one browser player and two bots.
 This is a bounded browser checkpoint, not full gameplay/audio acceptance.
@@ -63,23 +63,3 @@ Initial asynchronous joins and Escape-to-gameplay resumes were uncaptured;
 a subsequent gameplay click acquired real pointer lock. Automatic capture at
 those transitions remains open. Modernized single-player DSDA and the
 Original/Smooth startup and solo-with-bots issues need separate acceptance.
-
-## Deployment
-
-- Image: `sha256:18f85a41053cd94c8397747bdfb41e19cff15dedccd309e4d4124aa3c738ae42`.
-- Tags: `idtech1-wasm:dev`, `local/idtech1-wasm:physical-input-candidate`.
-- Container: `ea1d5bc997135893242fe437e06c13bf6d7846ea2c99379102ebdb2dabd715b5`.
-- Served adapter SHA-256:
-  `db74da614f9975dc6eefe190ba29546b2628e9a8cd825540c7f72b3c9bf75524`.
-- Rollback retained as `local/idtech1-wasm:audio-candidate`, image
-  `sha256:5bec163905562b4455349e92c774eab83bb28c219d45a0bf2d4567b15f3cb0be`.
-
-The targeted image layer copies only `game-adapter.js`. The 40 regular served
-files audited before/after differ only in that adapter. Native engine files,
-audio notices, framework and servers are inherited unchanged. All 31 other
-lab container IDs are unchanged, including the user-confirmed RTCW renderer.
-Pre/post lab image audits pass; owner data, binds, ports and saves are unchanged.
-The test match was disconnected and Chrome was left on the family launcher.
-
-The targeted Dockerfile, exact inventories, hashes and adapter-test log remain
-under `/tmp/idtech1-chrome-input.qDpFRI`. Changes are local and uncommitted.

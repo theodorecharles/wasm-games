@@ -112,31 +112,17 @@ private copies; do not pair a new manifest with old data or replace an owner's
 files in place.
 
 ```sh
-cd /home/ted/Development/wasm-games/goldsource-wasm
+cd $REPO/goldsource-wasm
 npm test
 # Choose a new, empty private output directory outside both inputs.
 python3 scripts/stage-stored-wad-candidate.py \
-  /home/ted/wasm-game-data/goldsource \
-  /home/ted/Development/wasm-games/goldsource-wasm/web \
+  $WASM_GAME_DATA_ROOT/goldsource \
+  $REPO/goldsource-wasm/web \
   /path/to/empty-private-staging-directory
 ```
 
 Build the image from the generated `site/` only and mount its sibling `data/`
 read-only at `/data`. Never put the data or owner report in the image/site.
-
-- Original comparison stage: `/tmp/goldsource-stored-wad.graoXC` (temporary).
-- Retained private copies: `/home/ted/wasm-game-data/goldsource-stored-wad-proof-20260905`.
-  The data, generated site and report are retained together outside the repo.
-- Image: `local/goldsource-wasm:stored-wad-candidate`, SHA-256
-  `08ab594ed353516732604e1bab31430daba5b56208405c631379878e01912ce4`.
-- Container: `goldsource-stored-wad-chrome-proof-20260905`, loopback HTTP 32930,
-  read-only root and owner mount, isolated writable `/tmp`.
-- Durable-copy container: `goldsource-stored-wad-persistent-proof-20260905`,
-  loopback HTTP 32931, same exact image and matched private data. Its
-  [repeated HTTP checks](goldsource-stored-wad-persistent-package-2026-09-05.json)
-  pass the same 26 unchanged-file and four owner-readiness comparisons.
-- Framework/base/adapter/native bytes are unchanged from the
-  [preceding capture checkpoint](GOLDSOURCE-CAPTURE-CAMPAIGNS-2026-09-05.md).
 
 Remaining: broader repeated measurements, extended map transitions/save/load,
 capture/audio acceptance, and live promotion. This is not complete GoldSource

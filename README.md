@@ -112,6 +112,8 @@ Use a fresh Chrome profile for the first run. Start a map, move to a recognizabl
 
 Earlier test notes cover [Build](build-wasm/proofs/README.md), [GoldSrc](goldsource-wasm/proofs/README.md), [id Tech 1](idtech1-wasm/proofs/README.md), [id Tech 2](idtech2-wasm/proofs/README.md), [id Tech 3](idtech3-wasm/proofs/README.md) and [id Tech 4](idtech4-wasm/proofs/README.md).
 
+Historical reports include selected observations from each run. Their indexes give checksums for the published files. When a check compares the source code as well, use the revision that produced the capture.
+
 ## Game data and licenses
 
 Each upstream engine retains its own license. Use a compatible copy of the game for projects that require commercial data. The repository does not include retail game installations.

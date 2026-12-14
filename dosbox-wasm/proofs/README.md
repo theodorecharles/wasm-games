@@ -44,8 +44,7 @@ adds native menu/shortcut evidence and shows that `Game Saved As` must be
 dismissed before the game writes the final save header. The attempted
 write-buffer workaround was disproved and withdrawn. Completed-save Chrome
 restoration passes with matching terrain, three roads, cash/date and resumed
-simulation. The original timing candidate is now installed on 8025; 94 other
-containers and the owner-data mount are unchanged. Wider pointer, listening
+simulation. Wider pointer, listening
 and performance acceptance remain open.
 
 ## Input follow-up — 2026-09-05
@@ -73,7 +72,7 @@ Escape, A, Backspace, and Enter now produce the expected distinct values.
 
 All nine adapter/data contracts, the native diagnostic, HTTP/private-data
 checks, and the nine installed-title launch checks passed. All ten canonical
-DOS images were rebuilt, and the seven DOSBox lab services were recreated.
+DOS images were rebuilt.
 Full browser gameplay, GTA performance/audio, NFS race startup, and pointer
 alignment still need verification; the launch tests do not establish those.
 
@@ -95,15 +94,7 @@ The regression starts with a conflicting saved auto-lock/sensitivity config
 and verifies that its contents remain unchanged. Both `npm run test:native`
 and the full package test include this regression.
 
-The full package/HTTP checks, both 20-second installed-title launch checks,
-all ten image smoke tests, and the lab image audit passed. Only NFS and SimCity
-lab services were recreated for this change. Running images:
-
-- NFS: `sha256:15462668d586b0a22208afb7ae42ff1a08652f072176a2dff4888ab0f3b9c180`
-- SimCity: `sha256:41790b80c75753cbe03ef523cf44490078101e33c8fada0678ea0eac15446a09`
-
-The previous images remain locally available for rollback: NFS `fbca84cc0ead`
-and SimCity `760efe4b4231`. No data mounts or persistent files were changed.
+The package and HTTP checks passed. Both titles started during a 20-second test.
 
 This is native-Wasm input evidence, not Chrome gameplay acceptance. NFS race
 startup, in-game cursor alignment, and SimCity performance remain open.
@@ -112,10 +103,10 @@ startup, in-game cursor alignment, and SimCity performance remain open.
 
 [GTA-2026-09-04.md](GTA-2026-09-04.md) records the CPU idle/yield-accounting
 fix, first-run Sound Blaster 16 settings, native street-scene and non-silent PCM
-evidence, tests, exact patch tree and targeted GTA deployment. Browser acceptance
+evidence, tests and the patch tree. Browser acceptance
 is pending. NFS subsequently received the repaired runtime as recorded below.
 
-## NFS native race and deployment — 2026-09-04
+## NFS native race — 2026-09-04
 
 [NFS-2026-09-04.md](NFS-2026-09-04.md) records repeated native City-race
 driving, gear/throttle controls, non-silent PCM, a stronger regression with a

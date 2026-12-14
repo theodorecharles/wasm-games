@@ -64,7 +64,7 @@ packages):
 
 ```sh
 docker run --rm --user 1000:1000 \
-  -v /home/ted/Development/wasm-games:/src \
+  -v $HOME/Development/wasm-games:/src \
   -e D3_SABOT_SOURCE=/src/idtech4-wasm/.work/d3-sabot-reproduced-source \
   -e D3_SABOT_NATIVE=/src/idtech4-wasm/.work/d3-sabot-reproduced-build \
   local/idtech4-managed-native-toolchain:bookworm \
@@ -164,7 +164,7 @@ Git root before applying patches and requires exact patched-output hashes.
 
 ```sh
 D3_HTTP_BOTS=1 D3_HTTP_POPULATION=1 node idtech4-wasm/scripts/test-d3-managed-http.mjs \
-  local/idtech4-wasm:doom3-sabot-candidate-v8 /home/ted/wasm-game-data/doom3
+  local/idtech4-wasm:doom3-sabot-candidate-v8 $WASM_GAME_DATA_ROOT/doom3
 node idtech4-wasm/scripts/test-d3-mp-audio.mjs
 node idtech4-wasm/scripts/test-d3-trace-cache.mjs
 node idtech4-wasm/scripts/test-modifier-keys.mjs

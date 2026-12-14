@@ -4,7 +4,7 @@ The [later menu/input checkpoint](MODERNIZED-MENUS-2026-09-04.md) supersedes
 the live image/container and adapter IDs below while preserving this selection
 repair. The IDs and reports here describe this historical deployment.
 
-Installed at `http://127.0.0.1:8010/`. The final image passes real native-server/
+The final image passes real native-server/
 Wasm joins for all seven Modernized titles, each with one client and two bots.
 This is not Chrome acceptance: Chrome is still closed and permission to reopen
 it remains unanswered. The diagnostic uses fake DOM/2D presentation and cannot
@@ -87,33 +87,6 @@ defects while verifying selection and native joins. The second command is a
 negative control: passing means the old selection bug
 was reproduced. Without `IDTECH1_TEST_FROM_IMAGE`, the positive integration
 runner mounts the current supervisor source into its disposable container.
-
-## Deployment and preservation
-
-- Live image: `sha256:c43203b29bce3a03b40b650064b5306bc6e80f5e04f4e4572989eb6614f801d9`,
-  tagged `idtech1-wasm:dev` and `local/idtech1-wasm:match-selection-candidate`.
-- Live container: `3bb33033cf43e976fa1dec56630ff3cb34d59c1b16f38b4fd071c51bc640abec`.
-- Retained pre-selection image:
-  `sha256:a9a8e915e3b764066fddcfbc0b25cb7dad9b3f0f1461739b38298ebf3be1a9f1`,
-  tag `local/idtech1-wasm:opl-startup-candidate`. This includes the earlier
-  classic OPL/configuration repair.
-- Adapter SHA-256:
-  `1b32a4db81c1459ae41536a6446209849a34d9f327f125f72d15f006fdec6171`.
-- Supervisor SHA-256:
-  `e2df4a5c7db5a93d78934dbebb0d1154744a7a71984561f8fb682ccf65aa7f52`.
-
-A targeted image layer replaces only the adapter and supervisor. A 69-file
-comparison confirms that all engine artifacts, support assets, native servers,
-relay implementations, and shared framework files remain byte-identical.
-Source changes also flow through the canonical full image build.
-
-Pre/post lab image audits pass. All 31 other running lab containers retain
-their IDs; RTCW was untouched. Live HTTP checks confirm the adapter and engine
-bytes, seven ready owner-data gates, and private `/data/DOOM.WAD` = 404. The owner
-bind is unchanged and no WADs/saves were deleted or embedded in images.
-
-Logs, inventories, the targeted Dockerfile, and hash comparisons are retained
-in `/tmp/idtech1-match-selection.w8QzTs`. Changes are local and uncommitted.
 
 ## Remaining acceptance and features
 

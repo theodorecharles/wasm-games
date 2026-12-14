@@ -1,52 +1,6 @@
 # Quake III join and menu-status checkpoint — 2026-09-06
 
-## Live release
-
-The exact Chrome-tested candidate is now **installed on 8083** as
-`idtech3-quake3-wasm:devel`, image
-`ea73d1bb7a5c7fae6e0a96101232f28dd8b56b7f1e19e7faeb1ab210d7c922cc`.
-The new `wasm-quake3` container is
-`2cc041e8dac3860e6e0019796d24a4842c498c8479f54fc5f93d30fcc2069388`,
-started `2026-09-06T08:36:57.100329253Z`, restart count zero.
-Framework 0.9.6/`ebb1ebe35ad8224a9080279a6529414db42d3284` is unchanged.
-
-The full family suite passes again using the pinned framework checkout below
-(`/tmp/quake3-release-suite-20260906.log`). The existing package verifier now
-also supports `--installed`, preserving the historical pre-release report.
-It compares both immutable images and current staging, then checks all 11
-served site files on 8083: only the adapter changes among 53 packaged files.
-The [installed package report](quake3-status-installed-package-2026-09-06.json)
-retains the exact old/new hashes.
-
-Only `docker compose ... up -d --no-deps quake3` was invoked. The
-[write-once pre-release inventory](quake3-release-before-2026-09-06.json) and
-[post-release audit](quake3-release-installed-2026-09-06.json) verify that all
-94 other containers retain exact IDs, images, start times, restart counts,
-status and mounts. The existing RW `/home/ted/wasm-game-data/quake3` bind and
-all nine owner PAK hashes are unchanged. No client/server/QVM native code,
-framework files or private payloads were rebuilt or edited. Both RTCW
-services, OpenRCT2 and SimCity are unchanged by this release.
-
-The lab's Quake III image contract now pins this exact image ID. Image audits
-pass before and after the swap. The old image remains available as
-`local/idtech3-wasm:quake3-status-baseline-20260906`
-(`ff911b81783f37cee202166deee52e0ec7d6fa40cf0f171dbbb886b8f736b7cd`).
-Rollback means restoring that Quake III contract/tag and recreating only
-`quake3` with `--no-deps`; do not restart the stack or delete owner data.
-
-Release checks, from `idtech3-wasm`:
-
-```sh
-node tests/quake3-status-package.test.js --installed
-node tests/quake3-release.test.js --verify
-node tests/quake3-chrome-evidence.test.js --installed
-```
-
-`--record-before` is write-once and requires the old sleeping, empty service;
-it must not replace the baseline after deployment. The earlier observations
-below distinguish the original live build from candidate 32943.
-
-### Live Chrome acceptance
+## Chrome acceptance
 
 The pre-existing live launcher restores `Q3Proof906`, High detail and 120 FPS;
 these preferences are left unchanged. This differs from the earlier note
@@ -86,7 +40,7 @@ menu review separate from automatic checks.
 
 ## Earlier diagnosis and candidate acceptance
 
-The installed 8083 build joins a sleeping managed arena on its first native
+The first build joins a sleeping managed arena on its first native
 Join Game click. Chrome reaches Q3DM11 gameplay, opens the native pause menu,
 resumes with Escape and the Resume Game button, and disconnects normally.
 The native end-of-round scoreboard shows the named test player and seven bots.
@@ -162,14 +116,6 @@ Exactly one of 53 files changes: `game-adapter.js`. All 11 served game-site
 files match the image and staged distribution. Native client, QVMs, dedicated
 server, framework and owner PAKs are not changed. The candidate binds owner
 data read-only, and the live container identity/image/start time are unchanged.
-
-Candidate: `http://127.0.0.1:32943/`, container
-`quake3-join-status-chrome-proof-20260906`, image
-`sha256:ea73d1bb7a5c7fae6e0a96101232f28dd8b56b7f1e19e7faeb1ab210d7c922cc`.
-Adapter SHA-256:
-`32af57eb6bb7901552d89340d3edf3fb2251295894dc8319da5b92676f443f82`.
-Build context and original adapter backup:
-`/tmp/quake3-join-status.EnBaYO`.
 
 ## Still open
 

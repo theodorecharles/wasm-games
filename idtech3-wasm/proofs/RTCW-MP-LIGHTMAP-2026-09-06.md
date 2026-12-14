@@ -1,12 +1,6 @@
 # RTCW MP managed join and lightmap repair — 2026-09-06
 
-Fixed the triangular dark/color artifacts in the MP garage spawn. Actual
-Chrome reproduces them in live 18085 and renders continuous crates, walls and
-floor with patch 0021 in two separate MP candidate builds. **This is not full
-multiplayer, capture, performance or audio acceptance. The verified final image
-is now installed on 18085; see the release follow-up below.**
-The user-confirmed SP renderer, its source files and its live 8085 service were
-not changed or rebuilt.
+Chrome showed triangular patches of dark color on the garage walls, crates and floor. Applying patch 0021 cleared the artifacts in two separate multiplayer builds. The checks cover that scene. Further checks are needed for multiplayer sessions, input capture, performance and audio. The single-player renderer was unchanged.
 
 ## Original report and current baseline
 
@@ -90,13 +84,6 @@ previously missing final newline). Patch SHA-256:
 
 ## Retained candidate and preservation
 
-Final candidate: <http://127.0.0.1:32942/>, container
-`rtcw-mp-array-final-proof-20260906`, image
-`371a3f085e2406580cbabe9d4d11148432004ee2010f66962caee7dd304e2948`.
-The original owner RTCW directory is mounted read-only; it was not repackaged.
-Prototype 32941 is separate. The final image was subsequently installed on
-live 18085; the isolated candidates remain available for comparison.
-
 New Wasm: 1,886,444 bytes, SHA-256
 `78b669d405f4c79332ed13a0cc11fe85789a15ff6cb14e3784e0908faef247d0`.
 JS is unchanged at SHA-256
@@ -118,12 +105,6 @@ node tests/rtcw-lightmap-state.test.js .sources/iortcw dist/rtcw/iowolfmp.js
 node tests/rtcw-lightmap-package.test.js
 WASM_GAME_FRAMEWORK_DIR=/tmp/rtcw-mp-checkpoint.0sgo75/wasm-game-framework npm test
 ```
-
-The isolated build context, baseline Wasm and build/test logs are retained at
-`/tmp/rtcw-mp-array-state.9uTHe9`; the second source reconstruction is at
-`/tmp/rtcw-mp-array-source-proof.gHZ2VH/source`. These temporary paths are this
-machine's proof artifacts, not portable build dependencies. The normal source
-preparer and MP-only native build script consume the checked-in patch/lock.
 
 ## Still open
 
@@ -175,21 +156,9 @@ the [fresh native roster](rtcw-mp-release-rejoin-roster-2026-09-06.json)
 again has one human/seven bots. The browser then leaves the candidate origin.
 This establishes reconnect to the match, not another full loadout/combat pass.
 
-## Installed MP-only release
+## Multiplayer regression check
 
-The accepted image `371a3f085e2406580cbabe9d4d11148432004ee2010f66962caee7dd304e2948`
-was tagged `idtech3-rtcw-mp-wasm:devel` and installed with Compose
-`up -d --no-deps rtcw-mp`. Only MP was recreated, at **08:06:54 UTC**.
-New container: `b194297c1ffd5895a40b870366142ab40e66a491e93bf95cdff4c66f4acb714f`.
-
-The [installed package check](rtcw-mp-array-installed-package-2026-09-06.json)
-passes all 12 live HTTP comparisons and the 199-file immutable-image inventory:
-only `iowolfmp.wasm` changes. The [promotion audit](rtcw-mp-promotion-2026-09-06.json)
-verifies the exact owner-data mount and **94 other containers unchanged**,
-including SP. The lab image audit passes before and after tagging/deployment.
-No SP rebuild, data repackaging or other service restart occurred.
-
-Post-deployment actual Chrome on **18085** reaches the native
+Chrome reaches the native
 [main menu](rtcw-mp-installed-release-menu-2026-09-06.jpg), cold-joins through
 Join Game, and reaches [limbo](rtcw-mp-installed-release-join-2026-09-06.jpg).
 The [native roster](rtcw-mp-installed-release-roster-2026-09-06.json) contains
@@ -211,17 +180,3 @@ zero humans and eight bots on both live and candidate services, with their
 normal five-minute idle timers active. The candidate's page-navigation
 disconnect waited for the native 240-second timeout; no client was kicked or
 server stopped to manufacture this result. The Chrome tab is then left blank.
-The final family suite passes; its log is retained at
-`/tmp/rtcw-mp-release-suite-20260906.log`.
-
-Repeat the non-mutating checks from the family directory:
-
-```sh
-node tests/rtcw-lightmap-package.test.js --installed
-node tests/rtcw-mp-promotion.test.js --verify
-```
-
-The previous image `49c767bb52ad27762d91c500ba1c4cf6f1d294e816964ed3bc28a9d48476ec64`
-is retained as `local/idtech3-wasm:rtcw-mp-array-baseline-20260906`. Rollback
-would retag that image to `idtech3-rtcw-mp-wasm:devel` and recreate only the
-`rtcw-mp` Compose service with `--no-deps`. No data deletion is necessary.

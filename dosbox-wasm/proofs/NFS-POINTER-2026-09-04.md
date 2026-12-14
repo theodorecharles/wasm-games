@@ -66,22 +66,3 @@ the framework; this change retains the existing running-emulator state model.
 Do not mark the broad mouse/lifecycle checkboxes complete from these tests.
 The missing optional Ferrari showcase assets documented in the
 [race checkpoint](NFS-2026-09-04.md) also remain unresolved.
-
-## Targeted deployment
-
-Running image:
-`sha256:b7a5abce9c2f07beb6770d51eaec9feb244d8720de1ce6351649cb1b18e5ab9a`,
-tagged `local/dosbox-wasm:nfs-relative-candidate` and `nfs1-wasm:dev`.
-Live adapter SHA-256:
-`75e6083e0c1263999069a5882005e51a11bc4d4043b71f3308bb42aa1f0aab47`.
-
-Candidate HTTP checks verified exact adapter/config/runtime bytes, the NFS-only
-capture setting, framework 0.9.6, private data boundaries, and provisioning.
-Only the NFS Compose service on port 8024 was recreated. Its owner data bind
-is unchanged, all 360 files are ready, and every other running container ID is
-unchanged. Pre-/post-swap lab image audits pass. RTCW is untouched.
-
-The prior timing-only image remains available for rollback:
-`sha256:884fa528d886f1b87aa775d6aebfbbe9bbf7ff49287b5b4c1608d6d9deaa6a9d`.
-No game data or browser saves were deleted. The temporary HTTP probe container
-and its empty anonymous volume were removed.

@@ -135,8 +135,8 @@ base as the accepted September 4 image:
 
 ```sh
 WASM_GAME_FRAMEWORK_IMAGE=local/wasm-game-framework:console-selection-candidate \
-  /home/ted/Development/wasm-game-framework/scripts/build-static-image.sh \
-  /home/ted/Development/wasm-games/goldsource-wasm/web \
+  $WASM_FRAMEWORK_DIR/scripts/build-static-image.sh \
+  $REPO/goldsource-wasm/web \
   local/goldsource-wasm:explicit-endpoint-candidate suite
 ```
 

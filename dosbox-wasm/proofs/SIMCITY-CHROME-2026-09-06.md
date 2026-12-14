@@ -14,8 +14,7 @@ the road tool and places one $10 road tile at the clicked location. A later
 [save investigation](SIMCITY-SAVE-2026-09-06.md) establishes native shortcuts
 and explains why reloading before dismissing `Game Saved As` loses map state.
 Completed-save restoration now passes with matching terrain, three roads,
-date and cash, followed by resumed simulation. The timing candidate was
-installed on **8025 at 07:46:57 UTC**; see the linked deployment record.
+date and cash, followed by resumed simulation.
 Chrome held top-menu operation, broad pointer alignment, audible playback and
 performance acceptance remain open.
 No new native workaround or input-duration modification was added.
@@ -29,7 +28,7 @@ no input, a 30-second observation window and the same minimum timer setting:
 DOSBOX_NATIVE_MIN_TIMER_MS=4 DOSBOX_NATIVE_KEYS='[]' \
 DOSBOX_NATIVE_REPORT_DIR=REPORT DOSBOX_NATIVE_SAMPLE_MS=5000 \
 node dosbox-wasm/scripts/test-installed-runtime.js SITE simcity2000 \
-  /home/ted/wasm-game-data/dosbox 30000
+  $WASM_GAME_DATA_ROOT/dosbox 30000
 ```
 
 `SITE` is the exact live extraction for the baseline, and `dosbox-wasm/web/dist`

@@ -71,7 +71,7 @@ Candidate `http://127.0.0.1:32937/`:
 - Container `openrct2-rct1-sprite-path-chrome-proof-20260905`, ID
   `778dbcd9c41b268ec6a84e888510b22ddb0e1209ae90e616291f480f9daf6897`.
 - Read-only root, temporary `/tmp`, read-only private data bind from
-  `/home/ted/wasm-game-data/openrct2-objects-proof-20260905-v2`.
+  `$WASM_GAME_DATA_ROOT/openrct2-objects-proof-20260905-v2`.
 - Same private entry `c198ff7ec1c45e01be311b1906e75c66`, 2,975 files /
   1,228,645,759 bytes as the preceding 32935 candidate.
 

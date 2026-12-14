@@ -6,7 +6,7 @@
       "adapterSHA256": "2e73f0a1ada41b2c8c43668d31c25166aed022c13c23a914dd8f2b5e6d3e2177",
       "status": 1,
       "stdout": "",
-      "stderr": "node:internal/modules/run_main:107\n    triggerUncaughtException(\n    ^\n\nAssertionError [ERR_ASSERTION]: Quake 4 must wait for actual native resume\n+ actual - expected\n\n+ 'gameplay'\n- 'paused'\n\n    at exercise (file:///home/ted/Development/wasm-games/idtech4-wasm/scripts/test-adapter.mjs:288:12)\n    at async file:///home/ted/Development/wasm-games/idtech4-wasm/scripts/test-adapter.mjs:402:53 {\n  generatedMessage: false,\n  code: 'ERR_ASSERTION',\n  actual: 'gameplay',\n  expected: 'paused',\n  operator: 'strictEqual',\n  diff: 'simple'\n}\n\nNode.js v24.19.0\n"
+      "stderr": "node:internal/modules/run_main:107\n    triggerUncaughtException(\n    ^\n\nAssertionError [ERR_ASSERTION]: Quake 4 must wait for actual native resume\n+ actual - expected\n\n+ 'gameplay'\n- 'paused'\n\n    at exercise (file://$REPO/idtech4-wasm/scripts/test-adapter.mjs:288:12)\n    at async file://$REPO/idtech4-wasm/scripts/test-adapter.mjs:402:53 {\n  generatedMessage: false,\n  code: 'ERR_ASSERTION',\n  actual: 'gameplay',\n  expected: 'paused',\n  operator: 'strictEqual',\n  diff: 'simple'\n}\n\nNode.js v24.19.0\n"
     },
     {
       "label": "candidate",

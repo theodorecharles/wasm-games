@@ -26,7 +26,7 @@ installed game modules are not traversed when changing ownership.
 Run the real-server regression with owner-supplied base and expansion PAKs:
 
 ```sh
-IDTECH2_TEST_DATA_ROOT=/home/ted/wasm-game-data/quake2 \
+IDTECH2_TEST_DATA_ROOT=$WASM_GAME_DATA_ROOT/quake2 \
   node idtech2-wasm/scripts/test-managed-server.mjs
 ```
 

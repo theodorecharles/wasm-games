@@ -4,7 +4,7 @@ The later [audio checkpoint](MODERNIZED-AUDIO-2026-09-04.md) supersedes this
 image/source identity and the silent-client limitation. The menu repair and
 its historical evidence below remain preserved in that installed image.
 
-Installed at `http://127.0.0.1:8010/`. All seven Modernized titles pass native
+All seven Modernized titles pass native
 multiplayer menu, console, movement, firing, and match-lifecycle checks using
 the executable files served by the final image. These are real Wasm/relay
 tests with fake DOM/2D output, **not Chrome pointer/rendering/audio acceptance**.
@@ -97,32 +97,6 @@ native joins and selection checks. Test containers use isolated loopback ports,
 read-only owner-data binds, and automatic removal; they do not wake the lab.
 The full static suite now includes exact Zandronum reconstruction as well as
 the prior Crispy source, adapter, package, validator, and HTTP checks.
-
-## Deployment and preservation
-
-[Live verification](modernized-menus-live-2026-09-04.json):
-
-- image: `sha256:408d66793b0f11c9a3a327ef41c0841800a27e468b3417e46e62384055cd110d`,
-  tags `idtech1-wasm:dev` and `local/idtech1-wasm:menu-input-candidate`;
-- container: `94f73621cfe0eeb01ec50100c27a9f3829d5eb0cf9d75bbd3a6b6683f198a967`;
-- rollback retained as `local/idtech1-wasm:match-selection-candidate`, image
-  `sha256:c43203b29bce3a03b40b650064b5306bc6e80f5e04f4e4572989eb6614f801d9`.
-
-A targeted layer changes only the adapter, Zandronum JS/Wasm, and both image
-copies of the shared framework runtime JS. A 53-file comparison confirms the
-remaining audited engines, support packs, server/relay code, and framework
-files are unchanged. In particular, this does not roll out the separate
-GoldSource-only framework bootstrap/logger repair.
-
-Pre/post lab image audits pass. All 31 other lab containers retain their IDs.
-The live adapter/framework/client bytes match the tested files, all seven
-owner-data gates are ready, and private `/data/DOOM.WAD` returns 404. Data binds,
-ports, and restart policy are unchanged. No game data or saves were deleted or
-embedded in images. Temporary build/diagnostic containers were removed.
-
-Detailed build/test logs, the targeted Dockerfile, inventories, and file hashes
-are retained in `/tmp/idtech1-menu-repair.zGxrKY`. Changes remain local and
-uncommitted in the family and sibling framework worktrees.
 
 ## Remaining work
 

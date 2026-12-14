@@ -1,6 +1,6 @@
 # Classic Chrome input repair and fourteen-case sweep — 2026-09-04
 
-Installed at `http://127.0.0.1:8010/`. All seven titles now reach their actual
+All seven titles now reach their actual
 first levels through native New Game menus in both Original and Smooth.
 Chrome also verifies physical firing and real pointer capture/release. This
 supersedes the earlier classic checkpoint's pending-browser status, not its
@@ -106,26 +106,3 @@ ordinary tic commands against the existing relay, with native world-based
 navigation/combat and lifecycle tests. Bot connections must not count as
 humans or prevent idle cleanup. This is an unimplemented approach to validate,
 not an accepted architecture or a claim that bots are working.
-
-## Deployment and handoff
-
-- Image: `sha256:28359634e0a1412b59a93b7022d0efed8c936c1e0d1074080536767ee04bdc35`.
-- Tags: `idtech1-wasm:dev`, `local/idtech1-wasm:all-profile-input-candidate`.
-- Container: `f5bce3a532fad70306ff18b7118eba8168f641b657f4b8cae5618daaef5973ad`.
-- Served/source adapter SHA-256:
-  `edf85514efa0947e03e8cfd940c3ddfab737ec2d3b7f2c6b4a52b474adfad433`.
-- Rollback: `local/idtech1-wasm:physical-input-candidate`, image
-  `sha256:18f85a41053cd94c8397747bdfb41e19cff15dedccd309e4d4124aa3c738ae42`.
-
-Of 40 audited regular site files, only `game-adapter.js` changed. All engine,
-framework, audio and server artifacts are inherited unchanged. All 31 other
-lab container IDs remain unchanged; pre/post and final lab image audits pass.
-Owner WADs, binds and saves are unchanged. Browser gameplay used no new saves.
-The test match was disconnected and Chrome left at the launcher with no
-browser audio observer active. The managed server has zero humans/relay peers
-and retains its normal five-minute idle timeout.
-
-Dockerfile, inventories, hashes, full static log and the read-only bot reference
-are retained under `/tmp/idtech1-classic-chrome.yLvw8k`. Changes are local and
-uncommitted. Blood reproduction stays deferred at the user's request; the
-user-confirmed RTCW renderer was not touched.

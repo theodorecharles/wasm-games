@@ -103,7 +103,7 @@ editing browser storage. The v7 images and historical proof files are intact.
 
 - `d3-sp-v8-trace-proof-20260906`: **32953**, variant `doom3`.
 - `d3-roe-v8-trace-proof-20260906`: **32954**, variant `roe`.
-- Read-only roots and owner mount `/home/ted/wasm-game-data/doom3` → `/data`;
+- Read-only roots and owner mount `$WASM_GAME_DATA_ROOT/doom3` → `/data`;
   256 MiB `/tmp`, test-only 90-second MP idle timeout.
 
 The [v8 campaign package audit](d3-trace-cache-campaign-package-2026-09-06.json)

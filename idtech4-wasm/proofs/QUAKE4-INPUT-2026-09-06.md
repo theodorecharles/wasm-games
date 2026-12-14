@@ -30,7 +30,7 @@ live promotion or combined-site restaging was performed here.
   response share SHA-256
   `ef44838bdad4bc65530ad030942e0f8ad7088f82c1a49b025c6368738a367b8a`.
 - Root filesystem is read-only, with a 512 MiB `/tmp` tmpfs. Owner data bind
-  `/home/ted/wasm-game-data/quake4/q4base` → `/data/q4base` remains read-only;
+  `$WASM_GAME_DATA_ROOT/quake4/q4base` → `/data/q4base` remains read-only;
   all 32 required files are ready. The inherited anonymous `/data` volume is
   separately writable; this is not a claim that all of `/data` is read-only.
 

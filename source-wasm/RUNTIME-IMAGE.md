@@ -16,18 +16,14 @@ Keep the candidate receipt, file hashes and image inspection alongside the priva
 Build and run with the owned, complete Steam legacy tree mounted separately:
 
 ```sh
-docker build -t local/source-hl2:20260907-r1 /absolute/private/runtime-context
-docker run -d --name source-hl2 --init --read-only \
+docker build -t source-hl2:local /absolute/private/runtime-context
+docker run -d --name source-hl2 --init --read-only -e WASM_GAME_BASE_PATH=/ \
   --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges \
   --memory 1g --cpus 2 --pids-limit 128 \
-  --publish 127.0.0.1:28141:8088 \
+  --publish 127.0.0.1:8088:8088 \
   --mount type=bind,source=/absolute/owned/hl2-steam-legacy-complete,target=/data/owner,readonly \
   --tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m \
-  local/source-hl2:20260907-r1
+  source-hl2:local
 ```
 
-The health check verifies the game server responds. Deployment acceptance additionally checks all 27 native hashes, the `steam-legacy-loose-v1` owner index containing 31,001 files, raw and base64 ranges, ready provisioning status, and COOP/COEP headers. Those HTTP checks establish packaging and data availability; they do not establish gameplay or visual acceptance.
-
-The image sets `WASM_GAME_BASE_PATH=/hl2/`. Its public HTML, framework URLs, native/owner URLs and PWA scope use that prefix. The reverse proxy must strip `/hl2/` when forwarding to port 28141; the internal owner and framework routes remain rooted at `/`. For a direct standalone deployment, override `WASM_GAME_BASE_PATH=/`.
-
-Transfer privately with `docker save`, then `docker load` on the destination. The owner tree is a separate transfer and must be readable by UID 1000. Preserve the previous container/image and exact launch configuration for rollback.
+Open the local game at `http://127.0.0.1:8088/`. Check the native hashes, owner index, byte ranges and cross-origin isolation headers before testing gameplay.

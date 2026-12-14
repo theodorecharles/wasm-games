@@ -67,33 +67,6 @@ and a second native Disconnect → OK returns to the
 [intact final menu](cs-menu-globals-candidate-final-menu-2026-09-06.jpg).
 The owned tab is then cleared. No owner files or saved game were overwritten.
 
-## Scoped installation
-
-Exact accepted image: `sha256:3ac53414f7fbfb8ec82ec79ecd9efb8759bae71934bfd21585267dab411821b4`.
-Live container: `1dab006e032e4a230bb93cf6467edf3eed712e4c23d8e43b01a6213e6cf73446`,
-started `2026-09-06T09:40:44.648731158Z`, restart count zero.
-The lab contract pins this image as `goldsource-wasm:dev`.
-
-Only `docker compose -f /home/ted/Development/wasm-game-lab/compose.yaml up -d --no-deps goldsource`
-was used. The [before](cs-menu-globals-before-2026-09-06.json) and
-[installed](cs-menu-globals-installed-2026-09-06.json) audits verify 36 of 38
-immutable image files unchanged: the only replacements are the CS menu at
-`artifacts/cs-menu-framework-YQVL64O7.wasm` and its URL in `game-adapter.js`.
-All 27 public HTTP files match accepted hashes, all four variants' owner-data
-readiness checks pass, and private routes/obsolete menu URL return 404.
-The [paired HTTP/export audit](cs-menu-globals-package-2026-09-06.json) also
-checks that no other adapter code or public exports change.
-
-All 95 other containers retain exact IDs, images, start times, restart counts,
-state and mounts. The native CS host, both RTCW services and all other games
-are untouched. All 16 original and all 16 active installation files retain
-their exact hashes; the live RW data root remains
-`/home/ted/wasm-game-data/goldsource-stored-wad-20260906/data`.
-
-Full GoldSource tests—including the new native-Wasm regression—pass, as do
-lab image validation, shell/JS syntax and scoped whitespace checks.
-Test log: `/tmp/goldsource-cs-menu-suite-20260906.log`.
-
 ## Installed Chrome
 
 The live launch preserves `ChromeCSReconnect`, native-viewport WebGL 2 and
@@ -131,21 +104,9 @@ CS model overflow. RTCW SP stays user-confirmed good; Blood's pitchfork crash
 remains user-deferred.
 
 ```sh
-cd /home/ted/Development/wasm-games/goldsource-wasm
+cd $REPO/goldsource-wasm
 npm test
-node scripts/test-cs-menu-release.mjs --installed
 node scripts/test-cs-menu-evidence.mjs
 CS_MENU_BASELINE_ORIGIN=http://127.0.0.1:32932 \
   CS_MENU_CANDIDATE=http://127.0.0.1:8017 node scripts/test-cs-menu-package.mjs
 ```
-
-The `--record-before` audit is write-once and requires the former live image;
-do not rerun it after deployment. Older release audits describe their original
-checkpoint; do not weaken those assertions to accommodate this authorized
-later release. The old menu remains in the retained previous image.
-
-Rollback, if needed, is frontend-only: use retained
-`local/goldsource-wasm:cs-menu-baseline-20260906` (image `967561eca15081284748f7a46178a1f5d8f8024a3aa182e4a95e2a406ca9c2ce`),
-restore its lab image contract and recreate only `goldsource` with `--no-deps`.
-Keep the current stored-WAD data root. No old-data migration or native-host
-restart is part of rolling back this menu-only release.

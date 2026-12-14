@@ -1,6 +1,6 @@
 # Modernized multiplayer audio — 2026-09-04
 
-Installed at `http://127.0.0.1:8010/`. Zandronum now mixes native music and
+Zandronum now mixes native music and
 effects into SDL/WebAudio output. The final image passes 25 real-Wasm cases
 using its HTTP-served executable files and support pack. These tests use fake
 DOM/2D/WebAudio endpoints: **they do not establish audible Chrome playback,
@@ -120,35 +120,3 @@ The image commands test the retained local images; rebuilding native files does
 not update an image automatically. The full image build continues to copy the
 canonical web tree. This deployment used a targeted layer over the menu repair,
 preserved in `/tmp/idtech1-audio.LDzz9q/image/Dockerfile`.
-
-## Deployment and rollback
-
-[Live verification](modernized-audio-live-2026-09-04.json):
-
-- Image: `sha256:5bec163905562b4455349e92c774eab83bb28c219d45a0bf2d4567b15f3cb0be`,
-  tagged `idtech1-wasm:dev` and `local/idtech1-wasm:audio-candidate`.
-- Container: `dffaf24a3d363bc16b984af7bff64ac0c5864335459e79cc69e166ff272cf26e`.
-- Rollback retained as `local/idtech1-wasm:menu-input-candidate`, image
-  `sha256:408d66793b0f11c9a3a327ef41c0841800a27e468b3417e46e62384055cd110d`.
-
-The pre/post file audit covers 54 old files and 58 new files. Only Zandronum's
-JS/Wasm changed; four notice/license files were added and no audited files
-were removed. Classic/DSDA engines, support packs, server executables, relay,
-adapter, and framework files remain byte-identical. Framework 0.9.6 stays at
-its existing exact pin and local menu-cursor development delta.
-
-The service was sleeping with zero humans before the targeted Compose update.
-Pre/post lab image audits pass; all 31 other container IDs are unchanged.
-Live executable/support-pack hashes match all 25 native cases, all seven
-owner-data gates are ready, and `/data/DOOM.WAD` returns 404. Data binds, ports,
-and restart policy are unchanged. Served assets require cache revalidation;
-the framework service worker does not cache `/dist` engine assets.
-
-No owner game data or saves were deleted or embedded in images. Detailed
-build/test logs, inventories, hashes, and live verifier remain in
-`/tmp/idtech1-audio.LDzz9q`. Work remains local and uncommitted.
-
-Remaining: audible Chrome playback, real pointer/menu/fullscreen acceptance,
-Original/Smooth solo-with-bots, and the wider portfolio checklist. This is an
-audio implementation/native-validation checkpoint, not completion of id Tech 1
-or the portfolio goal.

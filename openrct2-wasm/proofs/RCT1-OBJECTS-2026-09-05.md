@@ -55,7 +55,7 @@ deterministic parkobj. No original game sprites are copied into this repo.
 The tested separate private data root is:
 
 ```
-/home/ted/wasm-game-data/openrct2-objects-proof-20260905-v2
+$WASM_GAME_DATA_ROOT/openrct2-objects-proof-20260905-v2
 ```
 
 It contains 2,975 files / 1,228,645,759 bytes, entry

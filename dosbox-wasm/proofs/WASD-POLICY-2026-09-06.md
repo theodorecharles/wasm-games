@@ -151,19 +151,13 @@ The platformer engine remains unchanged:
 - Wasm: `70486266d6a794767154f2175f64f58b1f4dc8065d5f3a1fc21f269f38650dd3`
 - New adapter: `325130ee7a69b10d89a89dd24ce0dcd96cd1a3e5aa5dcb3d835dc36ff5c09d61`
 
-[The pre-test snapshot](wasd-before-2026-09-06.json) and final audit show all
-105 pre-existing containers retain their IDs, images, start times, restart
-counts and mounts, and all 696 curated owner files retain their sizes/hashes.
-The later timing engine used by the other native proof is not promoted to the
-platformer services here. Do not replace the already-repaired live GTA, NFS or
-SimCity engine with this platformer-engine candidate.
+The six platformers passed the adapter tests with the original engine. The other games use separate timing fixes.
 
 [The evidence index](wasd-evidence-2026-09-06.json) pins 47 artifact hashes,
 including 21 Chrome image/DOM pairs and both 92-case native results.
 Recheck without replacing the retained observations:
 
 ```sh
-node scripts/test-wasd-package.js
 node scripts/test-wasd-evidence.js
 ```
 

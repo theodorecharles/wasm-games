@@ -2,21 +2,15 @@
 
 ## Result
 
-Deployed on Wolf3D **8011** and Spear **8012**. Customize now shows Shift,
+The Customize menu in Wolf3D and Spear now shows Shift,
 Ctrl, Alt and arrow-key names instead of blank fields. Both normal origins,
 using their existing cached data, pass native menu/label inspection, first-level
 entry, W movement, primary firing **8→7**, pause and Back to Game.
 
-On isolated Wolf 32994, the native editor changed Fire from Ctrl to F;
+In a separate Wolf3D test, the native editor changed Fire from Ctrl to F;
 F fired **7→6**, and Ctrl was restored through the same editor. No live bindings
 were changed, browser storage cleared, or saves created/overwritten. Editing
 and restoration here are same-session evidence, not persistence acceptance.
-
-Only `wolf3d` and `spear` were recreated with `--no-deps`. The scoped audit
-preserves all **155 other containers**, all **18 owner files**, exact mounts
-and ports, and the previous images as rollback tags. See the immutable
-[before](bindings-release-before-2026-09-06.json) and
-[after](bindings-release-after-2026-09-06.json) records.
 
 ## Cause and changes
 
@@ -135,24 +129,3 @@ Wolf's final isolated launcher was also tested with Launch fullscreen selected;
 the observed fullscreen element remained null. Fullscreen, real held controls,
 binding persistence/additional binding types, save/full-reload/load, audible
 mix, physical gamepads and extended gameplay remain unaccepted.
-
-## Exact deployment and rollback
-
-- Wolf: `wolf3d-wasm:dev` / `local/wolf3d-wasm:keys-context-20260906`,
-  `sha256:8cf8bfa5554c763718a0b423f8b248b15acae777a67e69fbb190aba633a885f5`.
-- Spear: `spear-wasm:dev` / `local/spear-wasm:keys-context-20260906`,
-  `sha256:94477cd29268528896f64ad1dce7a9b032a7013913b16e83b18e9d696be47a88`.
-- Wolf rollback: `local/wolf3d-wasm:before-bindings-20260906`,
-  `sha256:c98f904e614d64d59bdba5aab6a31ca5a0ab8426e145b4292b62f00e46fe1636`.
-- Spear rollback: `local/spear-wasm:before-bindings-20260906`,
-  `sha256:4e4bb23794fca5ce5c258e24ef097280a391e518b24175cb811bea51c4e2e2d1`.
-- Effective framework: `local/wasm-game-framework:wolf-capture-context-20260906`,
-  `sha256:73821385112cb6df46f650859a4cc0e6718b3e6aef07f70cf1d58e08c287f330`.
-
-Final isolated candidates remain on **32996/32997** with read-only owner binds;
-earlier diagnostic candidates 32994/32995 and prior releases remain retained.
-The owned Chrome tab is blank. If rollback is needed, restore only the two
-recorded rollback images and matching lab `image-contracts.json` IDs, validate,
-then recreate only `wolf3d spear` with `--no-deps`. Preserve anonymous volumes,
-mounts, owner data and browser storage. Do not rerun the historical input or
-palette release audits against this newer distribution.

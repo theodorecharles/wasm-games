@@ -84,7 +84,7 @@ Current package identity:
 - Tag: `local/idtech4-wasm:prey-quickload-candidate`.
 - Started `2026-09-06T17:37:46.511204309Z`; zero restarts.
 - Read-only root, `/tmp` tmpfs, localhost-only port 32877. All thirteen owner
-  files are ready; `/home/ted/wasm-game-data/prey/base` remains a read-only bind.
+  files are ready; `$WASM_GAME_DATA_ROOT/prey/base` remains a read-only bind.
 - JS: `8a99eed0f4e019b1cf6fee22dac1595323afeaf4ec9c0abf8dd3ed3c838434ca`.
 - Wasm: `f95b9ea8ca1fe84ee5f3cac1671c89d9a7061fbed7486d4b2cd989c7300662fc`.
 
@@ -197,7 +197,7 @@ Do not use `--record` again on retained proofs. Prompt 26/14 and ownership
 22/18 positive/expected-negative cases pass. Input (43), archive cache (65),
 deferred media (46), and the actual audio bridge/SDK-negative regression pass
 again. For older scripts that default to `em++`, set
-`EMXX=/home/ted/Development/wasm-games/idtech4-wasm/.work/host-tools/emxx-6`;
+`EMXX=$REPO/idtech4-wasm/.work/host-tools/emxx-6`;
 the first input invocation without that setting could not find its compiler,
 then passed with the existing wrapper. No source workaround was needed.
 

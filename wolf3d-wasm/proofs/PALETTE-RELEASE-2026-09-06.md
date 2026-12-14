@@ -2,11 +2,7 @@
 
 ## Result
 
-The regular Wolf3D (8011) and Spear (8012) services now contain the cumulative
-row-menu pointer/key repairs plus new palette-presentation and screen-clear
-repairs. Only these two services were recreated with `--no-deps`. The release
-audit preserves all 147 other containers, all 18 owner installation files,
-the exact existing mounts (including anonymous volumes), and the old images.
+Wolf3D and Spear now redraw the palette and clear the screen correctly when opening a dialog.
 
 Both isolated final candidates pass real Chrome menu navigation, visible
 Change View and Mouse Sensitivity dialogs, clean cancellation, native New
@@ -118,7 +114,7 @@ pointer lock; the controls mask and scheduled audio are not held-control or
 audible-listening proof. No saves were created or overwritten in this pass.
 Isolated candidates retain owner-data read-only binds on 32990/32991.
 
-### Post-deployment Chrome
+### Chrome regression check
 
 Twenty live pairs verify the normal 8011/8012 origins with existing cached
 owner data, without clearing browser storage or changing native settings.
@@ -149,30 +145,3 @@ Back to Game. Wolf also passes the Episode 1 subtitle click.
 records: 97 hashes. Its script checks identity/state coverage, not screenshot
 semantics or ammo OCR. No live save was created/overwritten. The owned Chrome
 tab was returned to `about:blank` after the checks.
-
-## Exact images and scoped rollback
-
-Wolf: `local/wolf3d-wasm:palette-release-20260906`,
-`sha256:3424e05557beb19fae09b34342fc91ef01655d55e779f5d5150046ffc898aad0`.
-Spear: `local/spear-wasm:palette-release-20260906`,
-`sha256:4be9738a26a29d6928b7e546fa477d64cca3f36ba2eb777b9f5a4c3cbf9c3345`.
-The normal `wolf3d-wasm:dev` / `spear-wasm:dev` tags and lab image contracts
-point to these exact IDs. Lab image validation passed before and after.
-
-Retained rollback tags:
-
-- `local/wolf3d-wasm:before-palette-20260906` →
-  `sha256:9a304102e0f4a92dcf6153fb677e6c5e715b7fdbbbdac6d4413f940911c55aba`.
-- `local/spear-wasm:before-palette-20260906` →
-  `sha256:7cc618d3203d8af89174107f656c7bede2483d5ca3f9fd32854674d509dd98fc`.
-
-If rollback is required, restore only these two normal tags from their retained
-rollback tags and update only their `imageId` fields in the lab contract to
-the old IDs. Run `./validate.sh --images`, then
-`docker compose up -d --no-deps wolf3d spear` from the lab. Do not run broad
-stack stop/start, renew anonymous volumes, delete owner data, or clear browser
-storage. Existing owner data is `/home/ted/wasm-game-data/wolf3d` for both.
-
-Remaining: live Wolf firing/Spear quick-movement discrepancies, custom-binding
-labels/editing, confirmation dialogs, save/full-reload/load, pointer
-capture/fullscreen, held controls, audible mix and extended play.

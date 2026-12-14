@@ -81,7 +81,7 @@ remain. No combined-site staging was run.
 - Tag: `local/idtech4-wasm:prey-trace-cache-candidate`.
 - Started `2026-09-06T17:00:32.724719355Z`; zero restarts.
 - Read-only root; `/tmp` tmpfs. All 13 owner files are ready, with
-  `/home/ted/wasm-game-data/prey/base` → `/data/prey/base` still read-only.
+  `$WASM_GAME_DATA_ROOT/prey/base` → `/data/prey/base` still read-only.
 - The old `prey-menu-cache-proof-20260905` was stopped, **not deleted**, to reuse
   its exact browser-save origin. Its container and image remain recoverable.
 

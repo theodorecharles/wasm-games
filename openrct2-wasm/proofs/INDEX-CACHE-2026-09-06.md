@@ -1,6 +1,6 @@
 # OpenRCT2 bundled-object index cache — 2026-09-06
 
-Update: this exact candidate is now [installed on 8026](RELEASE-2026-09-06.md)
+Update: this exact candidate is now [included in the release](RELEASE-2026-09-06.md)
 with its cumulative native fixes and a versioned private installation. The
 original directory remains unchanged. The checkpoint below is historical.
 
@@ -9,7 +9,7 @@ The repeated object-index rebuild from the
 candidate 32940. Actual Chrome reproduces the old rebuild, performs a cold
 build with the repair, then reaches the native title on two full-page reloads
 without rebuilding any index. Diamond Heights loads, saves, restores and
-resumes using the cached index. Live 8026 and owner installation data are
+resumes using the cached index. The previous build and installation data are
 unchanged; this is not full-game, audio or end-to-end performance acceptance.
 
 ## Cause and repair
@@ -117,7 +117,7 @@ Candidate `http://127.0.0.1:32940/`:
   `d3b768d7cbd6e49716898a1c10d378113bb3ac005e0ab27f04c97644cd1b7010`,
   started `2026-09-06T04:58:16.12209486Z`, restart count 0.
 - Read-only root, temporary `/tmp`, read-only private bind from
-  `/home/ted/wasm-game-data/openrct2-objects-proof-20260905-v2`.
+  `$WASM_GAME_DATA_ROOT/openrct2-objects-proof-20260905-v2`.
 - Same private entry `c198ff7ec1c45e01be311b1906e75c66`, 2,975 files /
   1,228,645,759 bytes. Supplement payloads and indexed aliases remain 404;
   extensionless paths serve exact launcher HTML, not private listings.

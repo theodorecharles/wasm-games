@@ -6,27 +6,6 @@ on the regular lab endpoints. Classic remains the default. This release does
 not close wider gameplay/fidelity, held controls, capture/fullscreen or audio
 listening acceptance. The user's Blood crash reproduction remains deferred.
 
-## Exact deployment
-
-| Service | Port | New immutable image |
-| --- | --- | --- |
-| Blood | 8007 | `sha256:db6c466f16e89fed82c5c53b6c3fdfa62864cbbd72aaf278a7252f9101b31512` |
-| Duke3D | 18007 | `sha256:6f0fbb17a90525cdc288f750ba53e4ebd1abc69cba400809d91f9178cccd9af4` |
-
-Both started at 2026-09-06 21:57:58 UTC. `wasm-game-lab/image-contracts.json`
-pins these IDs while preserving framework 0.9.6 / `ebb1ebe` and locked variants.
-`validate.sh --images` passed before and after tag handoff. Only
-`docker compose -f compose.yaml up -d --no-deps blood duke3d` was used.
-The old containers were replaced; their images and all data remain recoverable.
-
-The [pre-swap inventory](build-modernized-release-before-2026-09-06.json) and
-[post-swap package audit](build-modernized-release-package-2026-09-06.json)
-verify **all 142 other containers unchanged**, the same mounts/ports for both
-services, and **98 owner files unchanged**. No data migration or archive
-packaging was performed. Docker's unordered mount list is normalized only for
-comparison; every mount field remains checked and the original snapshot is
-retained. The first post-swap audit rejected list ordering, not a changed mount.
-
 ## Build and package gates
 
 The [four-module candidate checkpoint](BLOOD-MODERNIZED-2026-09-06.md) records
@@ -85,25 +64,3 @@ menus were entered after clicking the canvas; keyboard-only initial focus is
 not proved. Pointer lock/fullscreen remain unestablished, listening is open,
 and the known SDK uniform/texture-cache diagnostics remain visible. The Blood
 firing-crash loop was not resumed.
-
-## Scoped rollback
-
-The retained prior images are:
-
-- `local/blood-wasm:before-modernized-20260906` →
-  `sha256:ef1fe7905bb41c0bbf9ad805d58fc520e70a54a0fe9a85b8deb35a6d61bd2328`.
-- `local/duke3d-wasm:before-modernized-20260906` →
-  `sha256:8631a4e193cadf1eb16c4b5b5d8c3cb639dd605bcab109c7fd9dac5ea8788e90`.
-
-To roll back these two services, retag the retained images to `blood-wasm:dev`
-and `duke3d-wasm:dev`, set their two `imageId` fields in the lab contract to
-the corresponding prior IDs, run `./validate.sh --images`, then recreate only
-`blood duke3d` with `--no-deps`. Do not run a broad stop/start, delete owner
-data, clear browser storage or overwrite browser saves. Previous isolated
-origins and their test saves remain retained.
-
-Recheck the release with `node build-wasm/scripts/test-modernized-release.mjs after`.
-Recheck its frozen Chrome evidence with
-`node build-wasm/scripts/test-modernized-release-evidence.mjs`.
-The `before` command is a pre-swap gate, not a command to recapture historical
-state after deployment. Frozen proof outputs use exclusive creation.

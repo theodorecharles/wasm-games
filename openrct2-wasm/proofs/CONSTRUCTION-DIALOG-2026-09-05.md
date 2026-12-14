@@ -6,7 +6,7 @@ selected tool's identity, and save/load probed desktop programs from a browser
 worker. Both are repaired and tested in isolated Chrome candidate 32938.
 RCT1 Forest Frontiers still starts cleanly. RCT2 construction, completed ride
 trips, native Save As, full-page reload, native Load and resumed operation pass
-without either diagnostic. Live 8026 and owner installation data are unchanged.
+without either diagnostic. The previous build and installation data are unchanged.
 
 Work began September 5 local time and continued after midnight September 6.
 Artifact names retain the starting date; JSON observations carry UTC times.
@@ -99,7 +99,7 @@ Candidate `http://127.0.0.1:32938/`:
   `a9b2972eb994a0606098b2c832265fbe12377e16535bc5bbec71388582861cba`,
   started `2026-09-06T03:53:15.08104871Z`, restart count 0.
 - Read-only root, temporary `/tmp`, read-only private data bind from
-  `/home/ted/wasm-game-data/openrct2-objects-proof-20260905-v2`.
+  `$WASM_GAME_DATA_ROOT/openrct2-objects-proof-20260905-v2`.
 - Same private entry `c198ff7ec1c45e01be311b1906e75c66`, 2,975 files /
   1,228,645,759 bytes as candidate 32937.
 

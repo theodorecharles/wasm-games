@@ -21,7 +21,7 @@ made in this checkpoint.
 - Container `cbc952395c1acbcacf23d6809bf6d27e6abc69247449d36885694b72ea994ad7`.
 - Image `sha256:8571367ae10dae7267c67a28dfdf4031eaf588ee622e1171c9286be2ff5e1e6d`.
 - Started `2026-09-05T18:21:51.711095249Z`; still running, zero restarts.
-- Owner bind `/home/ted/wasm-game-data/prey/base` → `/data/prey/base`
+- Owner bind `$WASM_GAME_DATA_ROOT/prey/base` → `/data/prey/base`
   remains read-only; all 13 owner files are ready. The separate inherited
   anonymous `/data` volume is writable, not the owner bind.
 - Current native `prey06.js` / `prey06.wasm`, current Prey worker and canonical
@@ -32,7 +32,7 @@ made in this checkpoint.
 The installed shared adapter remains the historical
 `a1a1377e46664c42d90e25880d66a034ca5c28828c4a82925c9288cc58d96733`, not the
 later current-source adapter. This checkpoint does not claim the later
-Ctrl/Alt fix is packaged in Prey. Live Prey on 8087 is unchanged.
+Ctrl/Alt fix is packaged in Prey. The earlier Prey build is unchanged.
 
 ## Chrome sequence
 

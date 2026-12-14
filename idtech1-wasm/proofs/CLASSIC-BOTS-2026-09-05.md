@@ -89,21 +89,3 @@ Weapon preferences, explicit kill/respawn telemetry, longer endurance and
 additional maps, native network audio, transition capture, actual browser relay
 joins and Chrome gameplay acceptance remain open. These diagnostics use fake
 DOM/2D presentation and a loopback UDP transport, not browser WebSockets.
-
-## Preservation and handoff
-
-The live image remains
-`sha256:28359634e0a1412b59a93b7022d0efed8c936c1e0d1074080536767ee04bdc35`,
-container `f5bce3a532fad70306ff18b7118eba8168f641b657f4b8cae5618daaef5973ad`.
-Its managed server is sleeping with zero humans/relay peers. No production
-service was recreated; all 32 lab container IDs match the preceding deployment
-inventory. Owner IWADs were mounted read-only in the tests.
-Only each diagnostic's generated temporary configuration/session and disposable
-container were removed during cleanup. Owner saves/configuration were not used
-as writable test output.
-
-Build outputs, raw reports and failed-iteration logs are retained under
-`/tmp/idtech1-classic-bots.AoTmOO`. The toolchain image is
-`local/idtech1-classic-bot-toolchain:dev`; it is not a deployed game image.
-All changes remain local and uncommitted. Blood crash reproduction remains
-deferred to the user's next repro; RTCW's user-confirmed renderer is unchanged.

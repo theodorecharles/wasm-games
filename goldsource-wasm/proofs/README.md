@@ -54,7 +54,7 @@ and retry evidence from the still-open capture/audio and model-overflow work.
 records the latest host/frontend images, native fault-injection results, the
 4192 signaling-port migration, and remaining browser/model-overflow work.
 
-[2026-09-04 repairs](REPAIR-2026-09-04.md) records the current lab image and
+[2026-09-04 repairs](REPAIR-2026-09-04.md) records the browser checks and
 shared log-selection fix, including the tests that passed and browser checks
 still outstanding. The campaign and bot reports below are historical evidence,
 not acceptance of this replacement image.
