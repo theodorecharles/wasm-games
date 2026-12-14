@@ -1,3 +1,35 @@
+diff --git a/src/audio/oal/stream.cpp b/src/audio/oal/stream.cpp
+index 999c73d..2a2ccd3 100644
+--- a/src/audio/oal/stream.cpp
++++ b/src/audio/oal/stream.cpp
+@@ -2,6 +2,12 @@
+ 
+ #ifdef AUDIO_OAL
+ 
++#ifdef __EMSCRIPTEN__
++#include <emscripten.h>
++static unsigned audioDeferrals;
++extern "C" EMSCRIPTEN_KEEPALIVE unsigned ViceAudioDeferrals(void) { return audioDeferrals; }
++#endif
++
+ #if defined _MSC_VER && !defined CMAKE_NO_AUTOLINK
+ #ifdef AUDIO_OAL_USE_SNDFILE
+ #pragma comment( lib, "libsndfile-1.lib" )
+@@ -1734,6 +1740,14 @@ void CStream::Update()
+ 			//alSourcef(m_pAlSources[1], AL_ROLLOFF_FACTOR, 0.0f);
+ 			alGetSourcei(m_pAlSources[1], AL_BUFFERS_QUEUED, &totalBuffers[1]);
+ 			alGetSourcei(m_pAlSources[1], AL_BUFFERS_PROCESSED, &buffersProcessed[1]);
++#ifdef __EMSCRIPTEN__
++			// Web Audio updates the cached OpenAL counters between browser tasks.
++			// Return without consuming either channel until a stereo pair is ready.
++			if (buffersProcessed[0] != buffersProcessed[1]) {
++				++audioDeferrals;
++				return;
++			}
++#endif
+ 		} while (buffersProcessed[0] != buffersProcessed[1]);
+ 
+ 		assert(buffersProcessed[0] == buffersProcessed[1]);
 diff --git a/src/core/FileLoader.cpp b/src/core/FileLoader.cpp
 index dbf2cad..29d3105 100644
 --- a/src/core/FileLoader.cpp
@@ -116,10 +148,21 @@ index 8b04673..f9fad80 100644
  
  	NUMANIMBLOCKS = 35,
 diff --git a/src/skel/sdl2/sdl2.cpp b/src/skel/sdl2/sdl2.cpp
-index 57ea51f..20f037c 100644
+index 57ea51f..d844895 100644
 --- a/src/skel/sdl2/sdl2.cpp
 +++ b/src/skel/sdl2/sdl2.cpp
-@@ -2132,6 +2132,14 @@ main(int argc, char *argv[])
+@@ -1747,6 +1747,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE int ViceHeapUsed(void)
+ extern "C" EMSCRIPTEN_KEEPALIVE void ViceSyncSaves(void)
+ {
+     EM_ASM({
++        if (Module["onSaveChange"]) {
++            Module["onSaveChange"]();
++            return;
++        }
+         if (typeof FS === "undefined" || !FS.syncfs) return;
+         clearTimeout(Module.__viceSyncTimer);
+         Module.__viceSyncTimer = setTimeout(function () {
+@@ -2132,6 +2136,14 @@ main(int argc, char *argv[])
                      {
                          if(!WindowIconified)
                              RsEventHandler(rsFRONTENDIDLE, nil);
@@ -134,7 +177,7 @@ index 57ea51f..20f037c 100644
  
  #ifdef PS2_MENU
                          if ( !FrontEndMenuManager.m_bMenuActive || TheMemoryCard.m_bWantToLoad )
-@@ -2231,6 +2239,17 @@ main(int argc, char *argv[])
+@@ -2231,6 +2243,17 @@ main(int argc, char *argv[])
              break;
  #endif
  

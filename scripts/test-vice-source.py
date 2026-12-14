@@ -86,6 +86,7 @@ class Files(unittest.TestCase):
         self.get('/manifest.json', 403, **{'Sec-Fetch-Site': 'cross-site'})
         self.get('/MODELS/GTA3.IMG', 404)
         self.get('/../reVC.js', 404)
+        self.assertEqual(self.get('/saves.mjs')[1]['Content-Type'], 'text/javascript')
         self.assertEqual(self.get('/reVC.wasm')[1]['Content-Type'], 'application/wasm')
 
 

@@ -22,13 +22,23 @@ The [engine patch](patches/engine.patch) increases the relevant world object poo
 
 The 1280×720 Chrome run reached the opening cinematic with audio, then gave control outside Ken's office. The test covered entering the Admiral, driving onto the street, pausing, starting another campaign and running into the street again. Reusing the same engine instance for a new campaign stalled at the hotel. The clean restart passed the same sequence. A fresh Chrome launch also reached the street.
 
-The test installation has modified content. Of 1,383 PC files the launcher mounted 1,379 supported files plus five engine support files, with 133.2 MiB loaded at startup. Verify a real save and restore, a longer drive, later missions and controller input before release. The game is local only.
+At the Ocean View Hotel, save at the cassette icon. To resume, choose **Start Game → Load Game**. The test used an empty slot, closed Chrome, rebuilt without the temporary tracing, then loaded the same slot from the title screen and again from the pause menu. Walking into the pink marker started *An Old Friend*. The phone call finished and control returned with the lawyer's office marked on the radar.
 
-Run `python3 scripts/test-vice-source.py` for the fixture checks on file selection, packing, byte ranges, isolation and server routes.
+Save writes run one at a time. If Chrome cannot store a change, leave the tab open and use **Retry**. A new campaign waits for pending writes before restarting. Closing the tab mid-write or clearing site data can still lose progress.
+
+The test installation has modified content. Of 1,383 PC files the launcher mounted 1,379 supported files plus five engine support files, with 133.2 MiB loaded at startup. The browser audio loop now defers work when the stereo channels disagree. Monitor the F8 counter on longer drives. Earlier runs stalled during audio processing, and the cause has yet to be confirmed. Test sustained driving, later missions and controller input before release. The game is local only.
+
+Run these checks from the repository root. The audio check compiles the patched counter loop after building the game. Pass the same `--workspace` if you chose a custom build location.
+
+```sh
+python3 scripts/test-vice-source.py
+node --test scripts/test-vice-saves.mjs
+python3 scripts/test-vice-audio.py
+```
 
 ## Earlier prebuilt client · comparison only
 
-This project uses [the pinned Vice City browser client](https://github.com/joncodeofficial/gta-vice-city-wasm). The upstream project supplies its reVC module. The local build compiles the browser interface and checks the module against the [source lock](source-lock.json) before serving it. A source build of the engine is still a separate milestone.
+This earlier path uses [the pinned Vice City browser client](https://github.com/joncodeofficial/gta-vice-city-wasm). The upstream project supplies its reVC module. The local build compiles the browser interface and checks the module against the [source lock](source-lock.json) before serving it. Use the source build above for play.
 
 ### Run the old importer
 

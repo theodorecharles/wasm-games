@@ -1,10 +1,14 @@
 import createReVC from './reVC.js';
+import {createSaveQueue} from './saves.mjs';
 
 const canvas = document.querySelector('canvas');
 const launch = document.querySelector('#launch');
 const play = document.querySelector('#play');
 const status = document.querySelector('#status');
 const stats = document.querySelector('#stats');
+const saveStatus = document.querySelector('#save-status');
+const retrySave = document.querySelector('#save-retry');
+let saves, restarting = false, audioDeferrals = 0;
 const recent = [];
 const pending = [];
 let runtime, failed = false, verbose = false, reads = 0;
@@ -31,9 +35,18 @@ window.addEventListener('mouseup', event => {
   event.stopImmediatePropagation();
 }, true);
 window.addEventListener('blur', () => { capturing = false; });
+function flushOnHide() {
+  if (!restarting) saves?.background();
+}
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && runtime && !failed) runtime._ViceSyncSaves();
+  if (document.hidden) flushOnHide();
 });
+window.addEventListener('pagehide', flushOnHide);
+retrySave.onclick = () => {
+  retrySave.disabled = true;
+  if (restarting) finishRestart().catch(fail);
+  else saves.background();
+};
 
 function log(message) {
   const line = String(message).trim().slice(0, 320);
@@ -80,12 +93,16 @@ setInterval(() => {
   if (failed || !runtime) return;
   if (document.title !== title) document.title = title;
   if (document.pointerLockElement === canvas && !canCapture()) document.exitPointerLock();
+  const count = runtime._ViceAudioDeferrals?.() ?? 0;
+  if (verbose && count !== audioDeferrals) log('Deferred stereo updates ' + count);
+  audioDeferrals = count;
   if (!stats.hidden) {
     const m = runtime;
     stats.textContent = recent.join('\n') + '\nFrame ' + m._ViceLogicFrame() +
       ' · state ' + m._ViceGameState() + ' · menu ' + m._ViceMenuScreen() +
       ' · ' + m._ViceRenderWidth() + '×' + m._ViceRenderHeight() +
-      ' · read ' + (reads / 1048576).toFixed(1) + ' MiB';
+      ' · read ' + (reads / 1048576).toFixed(1) + ' MiB' +
+      ' · audio deferrals ' + audioDeferrals;
   }
 }, 500);
 
@@ -173,18 +190,41 @@ async function mount(m) {
   fs.mkdirTree(root + '/userfiles');
   fs.mount(m.IDBFS, {}, root + '/userfiles');
   await new Promise((resolve, reject) => fs.syncfs(true, e => e ? reject(e) : resolve()));
+  saves = createSaveQueue(fs, {
+    onError(error) {
+      log('Browser save failed: ' + (error?.message || error));
+      document.exitPointerLock();
+      retrySave.disabled = false;
+      saveStatus.hidden = false;
+    },
+    onSaved() {
+      if (!saveStatus.hidden && runtime && !restarting) canvas.focus();
+      saveStatus.hidden = true;
+      retrySave.disabled = false;
+    }
+  });
+  m.onSaveChange = saves.mark;
   fs.chdir(root);
   log('Mounted ' + manifest.files.length + ' files');
 }
 
-async function onNewGame() {
-  const m = runtime;
+function onNewGame() {
+  if (restarting) return;
+  restarting = true;
   runtime = null;
   document.exitPointerLock();
-  clearTimeout(m.__viceSyncTimer);
   launch.hidden = false;
   status.textContent = 'Starting a new game…';
-  await new Promise((resolve, reject) => m.FS.syncfs(false, e => e ? reject(e) : resolve()));
+  finishRestart().catch(fail);
+}
+
+async function finishRestart() {
+  try {
+    await saves.flush();
+  } catch {
+    status.textContent = 'Retry the save to continue.';
+    return;
+  }
   sessionStorage.setItem(restartKey, String(Date.now()));
   location.reload();
 }

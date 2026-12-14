@@ -154,6 +154,7 @@ def make_server(output, assets, verbose, port):
         server.files, server.entries = files, entries
         server.static = {'/': (page / 'index.html', 'text/html; charset=utf-8'),
                          '/client.js': (page / 'client.js', 'text/javascript'),
+                         '/saves.mjs': (page / 'saves.mjs', 'text/javascript'),
                          '/blocks.js': (page / 'blocks.js', 'text/javascript'),
                          '/reVC.js': (output / 'src/reVC.js', 'text/javascript'),
                          '/reVC.wasm': (output / 'src/reVC.wasm', 'application/wasm')}
