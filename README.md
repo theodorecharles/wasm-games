@@ -51,9 +51,9 @@ Both original Madness games use the sequel engine and need both games' data. The
 
 The [GTA III tool](scripts/gta-browser.py) and [Vice City source build](scripts/vice-source.py) keep installed files and build products outside this repository.
 
-### DOOM (2016) feasibility
+### DOOM (2016) in Chrome
 
-[The Chrome plan and synthetic probe](doom-2016-wasm/README.md) cover Memory64, workers, WebGPU compute and indirect drawing, and private byte-range streaming. Chrome 159 on Linux passed the synthetic tests with Vulkan enabled. The default configuration returned no GPU adapter. There is no playable build.
+[The private build notes and standalone test](doom-2016-wasm/README.md) cover shared Memory64, WebGPU and on-demand reads. The translated game plays its opening video with audio in a Chrome worker on Linux. The menu and first level still need verification. Game files and generated code stay private.
 
 ## Games and current progress
 
