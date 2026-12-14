@@ -1,0 +1,178 @@
+diff --git a/public/game.js b/public/game.js
+index 815be39..e3e1cf9 100644
+--- a/public/game.js
++++ b/public/game.js
+@@ -99,9 +99,24 @@ async function loadData() {
+         buffer.set(chunk, position);
+         position += chunk.length;
+     }
++    useBaseCity(buffer, window.DATA_PACKAGE.files);
+     return new Uint8Array(buffer.buffer);
+ };
+ 
++// The optional UC scenery layer requires a native plug-in to raise the
++// object limit. Keep all base maps and remove just that include in the
++// in-memory launch copy. Commenting it preserves the package byte offsets.
++function useBaseCity(buffer, files) {
++    const level = files.find(f => f.filename.endsWith("/data/gta_vc.dat"));
++    if (!level) return;
++    const text = new TextDecoder("latin1").decode(buffer.subarray(level.start, level.end));
++    const extra = /^[ \t]*IPL[ \t]+data[\\/]maps[\\/]uc[\\/]uc\.ipl[ \t]*\r?$/im.exec(text);
++    if (extra) {
++        buffer[level.start + extra.index] = 35; // '#'
++        console.info("Using base city without the UC scenery extension");
++    }
++}
++
+ async function startGame(e) {
+     e.stopPropagation();
+     await window.vcController?.connect();
+@@ -210,8 +225,31 @@ async function loadGame(data) {
+         return receiveInstance(module.instance, module);
+     };
+     window.onerror = (message) => {
+-        Module.setStatus(t("errors.generic", { message }));
++        const reason = t("errors.generic", { message });
++        Module.setStatus(reason);
+         spinnerElement.hidden = true;
++        if (document.querySelector("#engine-error")) return;
++        // The normal status label is hidden once the main menu appears.
++        document.exitPointerLock?.();
++        const dialog = document.createElement("dialog");
++        dialog.id = "engine-error";
++        dialog.setAttribute("aria-labelledby", "engine-error-title");
++        const heading = document.createElement("h2");
++        heading.id = "engine-error-title";
++        heading.textContent = "Vice City stopped";
++        const detail = document.createElement("p");
++        detail.textContent = reason;
++        const back = document.createElement("button");
++        back.type = "button";
++        back.textContent = "Return to setup";
++        back.onclick = () => {
++            window.onbeforeunload = null;
++            window.location.reload();
++        };
++        dialog.append(heading, detail, back);
++        dialog.addEventListener("cancel", e => e.preventDefault());
++        document.body.appendChild(dialog);
++        dialog.showModal();
+     };
+     Module.arguments = window.location.search
+         .slice(1)
+diff --git a/src/convert/plan.js b/src/convert/plan.js
+index 12b2aba..dae084a 100644
+--- a/src/convert/plan.js
++++ b/src/convert/plan.js
+@@ -59,6 +59,38 @@ export async function validateInstall(index, hash) {
+   return { missing, mismatched };
+ }
+ 
++// PC releases differ in how they store the map collisions. Keep the IMG
++// entries available to streaming as well as resolving the package names.
++export function planPackage(index, imgEntries) {
++  const engine = new Set(manifest.revcFiles);
++  const optional = new Set([
++    "data/debug.sc", "data/main.sc", "mp3/mp3report.txt",
++    "models/gta3.img/metal.txd", "models/intro.txd", "txd/news.txd", "txd/splash3.txd",
++  ]);
++  const aliases = new Map();
++  const files = [];
++  const missing = [];
++  for (const p of manifest.dataFiles) {
++    // The browser uses Web Audio and never loads native Miles plug-ins.
++    if (p.startsWith("mss/")) continue;
++    if (!index.has(p) && !engine.has(p) && !imgEntries.has(p)) {
++      if (optional.has(p)) continue;
++      const col = /^data\/maps\/[^/]+\/([^/]+\.col)$/.exec(p);
++      const entry = col && imgEntries.get("models/gta3.img/" + col[1]);
++      if (!entry) {
++        missing.push(p);
++        continue;
++      }
++      aliases.set(p, entry);
++    }
++    files.push(p);
++  }
++  if (index.has("data/maps/uc/uc.ipl") && !files.includes("data/maps/uc/uc.ipl"))
++    files.push("data/maps/uc/uc.ipl");
++  if (missing.length) throw new Error("Missing game files " + missing.join(", "));
++  return { files, aliases };
++}
++
+ // emit(kind, path, bytes) with kind "data" (package) or "fetched".
+ // skipFetched: fetched files already written by an interrupted import.
+ export async function convertInstall({ source, index, readRevcFile, emit, onProgress, skipFetched = 0 }) {
+@@ -67,7 +99,6 @@ export async function convertInstall({ source, index, readRevcFile, emit, onProg
+     if (!r) throw new Error(`missing file in the game folder: ${p}`);
+     return r;
+   };
+-  const dataSet = new Set(manifest.dataFiles);
+   const revcSet = new Set(manifest.revcFiles);
+ 
+   const imgEntries = new Map();
+@@ -75,6 +106,8 @@ export async function convertInstall({ source, index, readRevcFile, emit, onProg
+     const entries = parseImgDir(await source.read(real(img.dir)));
+     for (const e of entries) imgEntries.set(img.prefix + e.name, { img: img.img, ...e });
+   }
++  const { files, aliases } = planPackage(index, imgEntries);
++  const dataSet = new Set(files);
+   const readImgEntry = (e) => source.readRange(real(e.img), e.offset, e.size);
+ 
+   const audio = [...index.keys()].filter(
+@@ -84,7 +117,7 @@ export async function convertInstall({ source, index, readRevcFile, emit, onProg
+   const sfx = parseSdt(sdtBytes);
+ 
+   const fetchedImg = [...imgEntries.keys()].filter((p) => !dataSet.has(p));
+-  const total = manifest.dataFiles.length + fetchedImg.length + audio.length + sfx.length;
++  const total = files.length + fetchedImg.length + audio.length + sfx.length;
+   let done = 0;
+   const tick = () => onProgress?.(++done, total);
+ 
+@@ -106,10 +139,11 @@ export async function convertInstall({ source, index, readRevcFile, emit, onProg
+     );
+   }
+ 
+-  for (const p of manifest.dataFiles) {
++  for (const p of files) {
+     let bytes;
+     if (revcSet.has(p)) bytes = await readRevcFile(p);
+     else if (p === "audio/sfx.sdt") bytes = patchSdtRates(sdtBytes, rates);
++    else if (aliases.has(p)) bytes = await readImgEntry(aliases.get(p));
+     else if (imgEntries.has(p)) bytes = await readImgEntry(imgEntries.get(p));
+     else if (p.endsWith(".adf")) bytes = decodeAdf(await source.read(real(p)));
+     else bytes = await source.read(real(p));
+diff --git a/src/style.css b/src/style.css
+index 11428c5..ae07191 100644
+--- a/src/style.css
++++ b/src/style.css
+@@ -998,6 +998,29 @@ select:focus {
+   left: 0;
+ }
+ 
++#engine-error {
++  margin: auto;
++  padding: 1.5rem;
++  width: min(92vw, 30rem);
++  color: #fafafa;
++  background: #11121b;
++  border: 1px solid #5b385c;
++  border-radius: 12px;
++  overflow-wrap: anywhere;
++}
++
++#engine-error::backdrop { background: #03050ac9; }
++#engine-error p { margin: 1rem 0; color: #d9daeb; }
++#engine-error button {
++  padding: .7rem 1.1rem;
++  color: white;
++  background: #bd175c;
++  border: none;
++  border-radius: 6px;
++  font: inherit;
++  cursor: pointer;
++}
++
+ #status {
+   z-index: 1000;
+   font: 12pt sans-serif;

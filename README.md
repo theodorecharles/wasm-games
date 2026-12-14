@@ -45,6 +45,12 @@ Windows 96 Steam now lists five more previews. The running desktop has 60 entrie
 
 Both original Madness games use the sequel engine and need both games' data. The driving checks cover short sessions. Full races, career progression and separate-device Link play still need verification. Retail files and generated game code stay in private storage.
 
+### Grand Theft Auto · local Chrome tests
+
+[GTA III](gta-iii-wasm/README.md) reached the opening mission. The recorded drives cover vehicle entry, a mission restart and travel from Callahan Bridge to Trenton with audio. [Vice City](gta-vice-city-wasm/README.md) imported the PC files and reached the menu. It still stops after player creation. Neither title is in Windows 96 Steam.
+
+The [local build and validation tool](scripts/gta-browser.py) keeps installed files and build products outside this repository.
+
 ### DOOM (2016) feasibility
 
 [The Chrome plan and synthetic probe](doom-2016-wasm/README.md) cover Memory64, workers, WebGPU compute and indirect drawing, and private byte-range streaming. Chrome 159 on Linux passed the synthetic tests with Vulkan enabled. The default configuration returned no GPU adapter. There is no playable build.

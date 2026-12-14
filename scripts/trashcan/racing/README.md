@@ -29,4 +29,6 @@ These scripts apply once to the earlier 55-entry desktop. Keep the resulting rel
 
 ## Evidence and limits
 
-Preflight and the live router each verified 60 package scopes and 1,340 digests. The public HTTPS catalog, icons, game metadata, worker routes, status endpoints and secure Play Link room list were checked separately. All five staged entries opened in Chrome with private media. The local driving checks are short runs. Championship completion, separate-device Moto Racer play and full online playthroughs remain open.
+Preflight and the live router each verified 60 package scopes and 1,340 digests. The public HTTPS catalog, icons, game metadata, worker routes, status endpoints and secure Play Link room list were checked separately. All five staged entries opened in Chrome with private media.
+
+On the live site, a fresh Chrome profile loaded Monster Truck Madness 2 from Trashcan. Bear Foot climbed the ridge on The Heights, jumped and landed off course. The 16-second capture included game audio. Championship completion, separate-device Moto Racer play and full online playthroughs remain open.

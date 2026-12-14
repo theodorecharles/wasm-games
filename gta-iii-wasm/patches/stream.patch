@@ -1,0 +1,206 @@
+diff --git a/src/control/Phones.cpp b/src/control/Phones.cpp
+index ef7ecea..5c802a6 100644
+--- a/src/control/Phones.cpp
++++ b/src/control/Phones.cpp
+@@ -355,18 +355,20 @@ CPhoneInfo::Initialise(void)
+ 	pPhoneDisplayingMessages = nil;
+ 	m_nMax = 0;
+ 	m_nScriptPhonesMax = 0;
+-	for (int i = pool->GetSize() - 1; i >= 0; i--) {
++	// Base maps are loaded before add-on scenery. Reserve the fixed save
++	// slots for the first booths loaded, then retain the original reverse
++	// registration order so unmodified maps keep their phone indices.
++	CBuilding *booths[NUMPHONES];
++	for (int i = 0; i < pool->GetSize() && m_nMax < NUMPHONES; ++i) {
+ 		CBuilding *building = pool->GetSlot(i);
+-		if (building) {
+-			if (building->GetModelIndex() == MI_PHONEBOOTH1) {
+-				assert(m_nMax < ARRAY_SIZE(m_aPhones) && "NUMPHONES should be increased");
+-				CPhone *maxPhone = &m_aPhones[m_nMax];
+-				maxPhone->m_nState = PHONE_STATE_FREE;
+-				maxPhone->m_vecPos = building->GetPosition();
+-				maxPhone->m_pEntity = building;
+-				m_nMax++;
+-			}
+-		}
++		if (building && building->GetModelIndex() == MI_PHONEBOOTH1)
++			booths[m_nMax++] = building;
++	}
++	for (int i = 0; i < m_nMax; ++i) {
++		CBuilding *building = booths[m_nMax - 1 - i];
++		m_aPhones[i].m_nState = PHONE_STATE_FREE;
++		m_aPhones[i].m_vecPos = building->GetPosition();
++		m_aPhones[i].m_pEntity = building;
+ 	}
+ }
+ 
+diff --git a/src/core/CdStreamPosix.cpp b/src/core/CdStreamPosix.cpp
+index 5023e4d..16fd275 100644
+--- a/src/core/CdStreamPosix.cpp
++++ b/src/core/CdStreamPosix.cpp
+@@ -455,6 +455,8 @@ CdStreamSync(int32 channel)
+ #ifdef FLUSHABLE_STREAMING
+ 	if (flushStream[channel]) {
+ 		pChannel->nSectorsToRead = 0;
++#ifndef __EMSCRIPTEN__
++		// Browser CD reads complete inline. There is no worker to interrupt.
+ #ifdef ONE_THREAD_PER_CHANNEL
+ 		pthread_kill(pChannel->pChannelThread, SIGUSR1);
+ 		if (pChannel->bReading) {
+@@ -467,6 +469,7 @@ CdStreamSync(int32 channel)
+ 			while (pChannel->bLocked)
+ 				sem_wait(pChannel->pDoneSemaphore);
+ 		}
++#endif
+ 		pChannel->bReading = false;
+ 		flushStream[channel] = false;
+ 		return STREAM_NONE;
+diff --git a/src/core/FileLoader.cpp b/src/core/FileLoader.cpp
+index 22e0159..74e3ef9 100644
+--- a/src/core/FileLoader.cpp
++++ b/src/core/FileLoader.cpp
+@@ -1,3 +1,4 @@
++#include <vector>
+ #include "common.h"
+ #include "main.h"
+ 
+@@ -203,27 +204,42 @@ void
+ CFileLoader::LoadCollisionFile(const char *filename)
+ {
+ 	int fd;
+-	char modelname[24];
++	char modelname[25];
+ 	CBaseModelInfo *mi;
+ 	ColHeader header;
++	// Some PC installations include collision models larger than work_buff.
++	// Keep one reusable, aligned record per open file. Each of the five
++	// geometry counts in a COLL record is read as a signed 16-bit value.
++	std::vector<uint32> record;
++	const uint32 minSize = 24 + 40 + 5 * 4;
++	const uint32 maxSize = minSize + 32767u * (20 + 24 + 28 + 12 + 16);
+ 
+ 	PUSH_MEMID(MEMID_COLLISION);
+ 
+ 	debug("Loading collision file %s\n", filename);
+ 	fd = CFileMgr::OpenFile(filename, "rb");
+ 
+-	while(CFileMgr::Read(fd, (char*)&header, sizeof(header))){
+-		assert(header.ident == 'LLOC');
+-		CFileMgr::Read(fd, (char*)work_buff, header.size);
+-		memcpy(modelname, work_buff, 24);
++	while(CFileMgr::Read(fd, (char*)&header, sizeof(header)) == sizeof(header)){
++		if(header.ident != 'LLOC' || header.size < minSize || header.size > maxSize){
++			Error("Unsupported collision record in %s", filename);
++			break;
++		}
++		record.resize((header.size + 3) / 4);
++		uint8 *bytes = (uint8*)record.data();
++		if(CFileMgr::Read(fd, (char*)bytes, header.size) != header.size){
++			Error("Incomplete collision record in %s", filename);
++			break;
++		}
++		memcpy(modelname, bytes, 24);
++		modelname[24] = 0;
+ 
+ 		mi = CModelInfo::GetModelInfo(modelname, nil);
+ 		if(mi){
+ 			if(mi->GetColModel()){
+-				LoadCollisionModel(work_buff+24, *mi->GetColModel(), modelname);
++				LoadCollisionModel(bytes+24, *mi->GetColModel(), modelname);
+ 			}else{
+ 				CColModel *model = new CColModel;
+-				LoadCollisionModel(work_buff+24, *model, modelname);
++				LoadCollisionModel(bytes+24, *model, modelname);
+ 				mi->SetColModel(model, true);
+ 			}
+ 		}else{
+diff --git a/src/core/Streaming.cpp b/src/core/Streaming.cpp
+index 9ac2209..ccf1adb 100644
+--- a/src/core/Streaming.cpp
++++ b/src/core/Streaming.cpp
+@@ -263,7 +263,9 @@ CStreaming::Init2(void)
+ void
+ CStreaming::Init(void)
+ {
+-#ifdef USE_TXD_CDIMAGE
++	// A second, expanded texture image lives in RAM on the web. Use the
++	// existing on-demand conversion path for the original IMG instead.
++#if defined(USE_TXD_CDIMAGE) && !defined(__EMSCRIPTEN__)
+ 	int txdHandle = CFileMgr::OpenFile("MODELS\\TXD.IMG", "r");
+ 	if (txdHandle)
+ 		CFileMgr::CloseFile(txdHandle);
+diff --git a/src/core/ZoneCull.cpp b/src/core/ZoneCull.cpp
+index 33586a4..bcea463 100644
+--- a/src/core/ZoneCull.cpp
++++ b/src/core/ZoneCull.cpp
+@@ -71,7 +71,7 @@ CCullZones::ResolveVisibilities(void)
+ 		CFileMgr::Read(fd, (char*)&NumAttributeZones, sizeof(NumAttributeZones));
+ 		CFileMgr::Read(fd, (char*)aAttributeZones, sizeof(aAttributeZones));
+ 		CFileMgr::Read(fd, (char*)aIndices, sizeof(aIndices));
+-		CFileMgr::Read(fd, (char*)aPointersToBigBuildingsForBuildings, sizeof(aPointersToBigBuildingsForBuildings));
++		CFileMgr::Read(fd, (char*)aPointersToBigBuildingsForBuildings, PC_CULL_BUILDINGS * sizeof(aPointersToBigBuildingsForBuildings[0]));
+ 		CFileMgr::Read(fd, (char*)aPointersToBigBuildingsForTreadables, sizeof(aPointersToBigBuildingsForTreadables));
+ 		CFileMgr::CloseFile(fd);
+ 	}else{
+@@ -102,7 +102,7 @@ CCullZones::ResolveVisibilities(void)
+ 			CFileMgr::Write(fd, (char*)&NumAttributeZones, sizeof(NumAttributeZones));
+ 			CFileMgr::Write(fd, (char*)&aAttributeZones, sizeof(aAttributeZones));
+ 			CFileMgr::Write(fd, (char*)&aIndices, sizeof(aIndices));
+-			CFileMgr::Write(fd, (char*)&aPointersToBigBuildingsForBuildings, sizeof(aPointersToBigBuildingsForBuildings));
++			CFileMgr::Write(fd, (char*)&aPointersToBigBuildingsForBuildings, PC_CULL_BUILDINGS * sizeof(aPointersToBigBuildingsForBuildings[0]));
+ 			CFileMgr::Write(fd, (char*)&aPointersToBigBuildingsForTreadables, sizeof(aPointersToBigBuildingsForTreadables));
+ 			CFileMgr::CloseFile(fd);
+ 		}
+diff --git a/src/core/config.h b/src/core/config.h
+index ebb26b3..224d1a3 100644
+--- a/src/core/config.h
++++ b/src/core/config.h
+@@ -16,13 +16,13 @@ enum Config {
+ #else
+ 	TXDSTORESIZE = 1024,	// for Xbox map
+ #endif
+-	EXTRADIRSIZE = 128,
++	EXTRADIRSIZE = 256,
+ 	CUTSCENEDIRSIZE = 512,
+ 
+ 	SIMPLEMODELSIZE = 5000,	// 2910 on PS2
+ 	MLOMODELSIZE = 1,
+ 	MLOINSTANCESIZE = 1,
+-	TIMEMODELSIZE = 30,
++	TIMEMODELSIZE = 64,
+ 	CLUMPMODELSIZE = 5,
+ 	PEDMODELSIZE = 90,
+ 	VEHICLEMODELSIZE = 120,	// 70 on PS2
+@@ -31,17 +31,18 @@ enum Config {
+ 
+ 	MAXVEHICLESLOADED = 50, // 70 on mobile
+ 
+-	NUMOBJECTINFO = 168, // object.dat
++	NUMOBJECTINFO = 256, // object.dat
+ 
+ 	// Pool sizes
+-	NUMPTRNODES = 30000,  // 26000 on PS2
+-	NUMENTRYINFOS = 5400, // 3200 on PS2
++	NUMPTRNODES = 90000,  // 26000 on PS2
++	NUMENTRYINFOS = 30000, // 3200 on PS2
+ 	NUMPEDS = 140,        // 90 on PS2
+ 	NUMVEHICLES = 110,    // 70 on PS2
+-	NUMBUILDINGS = 5500,  // 4915 on PS2
++	PC_CULL_BUILDINGS = 5500, // Number of entries on disk in cullzone.dat
++	NUMBUILDINGS = 8192,  // 4915 on PS2
+ 	NUMTREADABLES = 1214,
+ 	NUMOBJECTS = 450,
+-	NUMDUMMIES = 2802, // 2368 on PS2
++	NUMDUMMIES = 4096, // 2368 on PS2
+ 	NUMAUDIOSCRIPTOBJECTS = 256,
+ 	NUMCUTSCENEOBJECTS = 50,
+ 
+@@ -58,7 +59,7 @@ enum Config {
+ 
+ 	// Link list lengths
+ 	NUMALPHALIST = 20,
+-	NUMALPHAENTITYLIST = 150,
++	NUMALPHAENTITYLIST = 2000,
+ 	NUMCOLCACHELINKS = 200,
+ 	NUMREFERENCES = 800,
+ 
