@@ -1,0 +1,57 @@
+diff --git a/dlls/player.cpp b/dlls/player.cpp
+index d9107c7..541c4ea 100644
+--- a/dlls/player.cpp
++++ b/dlls/player.cpp
+@@ -1515,2 +1515,45 @@ void CBasePlayer::StartObserver( Vector vecPosition, Vector vecViewAngle )
+ 
++#ifdef __EMSCRIPTEN__
++// Focal Point separates the visible dials from the invisible, usable
++// brushes. From the side the normal use cone can pick the opposite dial.
++// A direct hit on an exposed dial takes precedence over that heuristic.
++static CBaseEntity *XenTunerControl( CBasePlayer *player )
++{
++	if( gpGlobals->maxClients != 1 || !FStrEq( STRING( gpGlobals->mapname ), "ba_xen5" ) )
++		return NULL;
++
++	const Vector eye = player->pev->origin + player->pev->view_ofs;
++	TraceResult tr;
++	UTIL_TraceLine( eye, eye + gpGlobals->v_forward * PLAYER_SEARCH_RADIUS, dont_ignore_monsters, player->edict(), &tr );
++	if( FNullEnt( tr.pHit ) || !FClassnameIs( tr.pHit, "momentary_rot_button" ) )
++		return NULL;
++
++	// The two exposed dials are unnamed, door-mode buttons. The gauges
++	// and antenna mechanisms also rotate in response to the same targets.
++	entvars_t *dial = VARS( tr.pHit );
++	if( dial->spawnflags != 1 || !FStringNull( dial->targetname ) || FStringNull( dial->target ) )
++		return NULL;
++
++	const char *target = STRING( dial->target );
++	const char *name;
++	if( FStrEq( target, "tuner_1_target" ) )
++		name = "tuner_1_hidden_control";
++	else if( FStrEq( target, "tuner_2_target" ) )
++		name = "tuner_2_hidden_control";
++	else
++		return NULL;
++
++	CBaseEntity *blocker = UTIL_FindEntityByTargetname( NULL, "tuner_control_blocker" );
++	if( blocker && blocker->pev->solid != SOLID_NOT )
++		return NULL;
++
++	CBaseEntity *control = UTIL_FindEntityByTargetname( NULL, name );
++	if( !control || !FClassnameIs( control->pev, "momentary_rot_button" ) ||
++		!FStrEq( STRING( control->pev->target ), target ) || ( control->pev->flags & FL_KILLME ) ||
++		!( control->ObjectCaps() & FCAP_CONTINUOUS_USE ) )
++		return NULL;
++	return control;
++}
++#endif
++
+ void CBasePlayer::PlayerUse( void )
+@@ -1604,2 +1647,6 @@ void CBasePlayer::PlayerUse( void )
+ 	pObject = pClosest;
++#ifdef __EMSCRIPTEN__
++	if( CBaseEntity *control = XenTunerControl( this ) )
++		pObject = control;
++#endif
+ 

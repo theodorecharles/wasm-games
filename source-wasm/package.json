@@ -12,7 +12,9 @@
     "build:side-modules": "bash scripts/build-side-modules.sh",
     "build:data": "node scripts/generate-game-data.mjs",
     "prepare:steam-legacy": "node scripts/prepare-steam-legacy-data.mjs",
-    "build:image": "bash scripts/build-image.sh"
+    "build:image": "bash scripts/build-image.sh",
+    "test:startup": "node --test test/adapter-startup.test.mjs",
+    "pretest": "node --test test/adapter-startup.test.mjs test/episodes-data.test.mjs test/episodic-physics.test.mjs test/controller-queue.test.mjs test/menu-quality.test.mjs test/restore-guard.test.mjs test/facial-input-diagnostics.test.mjs test/hl2-patches.test.mjs test/exposure.test.mjs test/hl2-stress.test.mjs"
   },
   "wasmGameFramework": {
     "package": "@wasm-game-framework/browser",

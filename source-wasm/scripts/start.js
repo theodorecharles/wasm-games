@@ -2,8 +2,10 @@
 'use strict';
 
 const fs = require('node:fs');
+const { createHash } = require('node:crypto');
 const http = require('node:http');
 const path = require('node:path');
+const { verifiedCampaignRecipe } = require('./hl2-campaigns');
 const { spawn, spawnSync } = require('node:child_process');
 const { serveOwnerFile: serveOwnerBytes } = require('./owner-file');
 
@@ -110,18 +112,29 @@ function blockedName(name) {
 }
 
 let ownerIndexBody = null;
+let ownerRevision;
 const ownerPasswordGate = process.env.WASM_GAME_PASSWORD
   ? createPasswordGate({ headers: isolationHeaders })
   : null;
 
 // Keep in sync with ownerRootRecipe() in scripts/source-data-policy.mjs.
 function detectRecipe(rootDir) {
-  if (fs.existsSync(path.join(rootDir, 'portal', 'gameinfo.txt'))) {
-    return 'steam-portal-v1';
-  }
   const receipt = path.join(rootDir, '.source-wasm-owner.json');
   if (fs.existsSync(receipt)) {
     const owner = JSON.parse(fs.readFileSync(receipt, 'utf8'));
+    const campaign = verifiedCampaignRecipe(owner);
+    if (campaign) return campaign;
+    if (owner.recipe === 'steam-portal-legacy-shaders-v1') {
+      if (owner.buildId !== '19017868' || owner.appId !== 400 || owner.crcVerified !== true
+          || owner.shaderAppId !== 220 || owner.shaderBuildId !== '12694556') throw new Error('unexpected Portal shader receipt');
+      return owner.recipe;
+    }
+    if (owner.recipe === 'steam-portal-loose-v1') {
+      if (owner.buildId !== '19017868' || owner.appId !== 400 || owner.crcVerified !== true) {
+        throw new Error('unexpected Portal owner-data receipt');
+      }
+      return owner.recipe;
+    }
     if (owner.recipe === 'steam-legacy-loose-v1') {
       if (owner.buildId !== '12694556' || owner.beta !== 'steam_legacy' || owner.appId !== 220) {
         throw new Error('unexpected Steam legacy owner-data receipt');
@@ -129,6 +142,7 @@ function detectRecipe(rootDir) {
       return owner.recipe;
     }
   }
+  if (fs.existsSync(path.join(rootDir, 'portal', 'gameinfo.txt'))) return 'steam-portal-v1';
   if (fs.existsSync(path.join(rootDir, 'hl2', 'hl2_textures_dir.vpk'))) {
     return 'steam-legacy-hl2-v1';
   }
@@ -137,11 +151,18 @@ function detectRecipe(rootDir) {
 
 function buildOwnerIndex() {
   const files = [];
+  // Published owner trees are read-only for this process lifetime. Include
+  // ctime so even a same-size deployment preserving mtime gets a new URL,
+  // without rereading many GB of map and texture bytes on every cold start.
+  const recipe = detectRecipe(dataRoot);
+  const variant = process.env.WASM_GAME_VARIANT || '';
+  const hash = createHash('sha256').update(JSON.stringify([recipe, variant]));
+  const policySha256 = {};
   function walk(rel) {
     const abs = rel ? path.join(dataRoot, rel) : dataRoot;
     let names;
     try { names = fs.readdirSync(abs); } catch (_) { return; }
-    for (const name of names) {
+    for (const name of names.sort()) {
       if (name === '.' || name === '..' || blockedName(name)) continue;
       const childRel = rel ? `${rel}/${name}` : name;
       const childAbs = path.join(dataRoot, childRel);
@@ -149,11 +170,20 @@ function buildOwnerIndex() {
       try { stat = fs.lstatSync(childAbs); } catch (_) { continue; }
       if (stat.isSymbolicLink()) continue;
       if (stat.isDirectory()) walk(childRel);
-      else if (stat.isFile()) files.push([childRel.replace(/\\/g, '/'), stat.size]);
+      else if (stat.isFile()) {
+        const file = childRel.replace(/\\/g, '/');
+        files.push([file, stat.size]);
+        hash.update(JSON.stringify([file, stat.size, stat.mtimeMs, stat.ctimeMs]));
+        if (/^(hl2|portal|episodic|ep2|lostcoast)\/(gameinfo\.txt|steam\.inf)$/.test(file) && stat.size <= 1024 * 1024) {
+          policySha256[file] = createHash('sha256').update(fs.readFileSync(childAbs)).digest('hex');
+          hash.update(policySha256[file]);
+        }
+      }
     }
   }
   walk('');
-  return { schema: 1, recipe: detectRecipe(dataRoot), files };
+  ownerRevision = hash.digest('hex');
+  return { schema: 1, recipe, variant, revision: ownerRevision, policySha256, files };
 }
 
 function resolveOwner(relRaw) {
@@ -227,6 +257,12 @@ const server = http.createServer(async (request, response) => {
       return request.method === 'HEAD' ? response.end() : response.end(ownerIndexBody);
     }
     if (url.pathname.startsWith('/owner/') && (request.method === 'GET' || request.method === 'HEAD')) {
+      if (url.searchParams.has('rev')) {
+        if (!ownerIndexBody) ownerIndexBody = Buffer.from(JSON.stringify(buildOwnerIndex()));
+        if (url.searchParams.get('rev') !== ownerRevision) {
+          return json(response, 409, { error: 'Game data changed. Reload to continue.' });
+        }
+      }
       let decoded;
       try { decoded = decodeURIComponent(url.pathname.slice('/owner/'.length)); } catch (_) {
         return json(response, 404, { error: 'Not found.' });

@@ -6,15 +6,14 @@
   "engine": "goldsource",
   "engineRuntime": "Xash3D-FWGS + HLSDK Portable",
   "multiplayer": "optional",
-  "description": "Half-Life single-player in the browser.",
+  "description": "Ride the tram into Black Mesa. Choose Uplink in New Game to play the bonus chapter.",
   "image": "ghcr.io/theodorecharles/half-life-wasm",
   "ports": { "host": 8017, "container": 8088 },
-  "icon": "assets/icon.svg",
-  "background": "assets/background.svg",
+  "icon": "/game-data/files/icon-512?variant=half-life",
   "theme": { "accent": "#b9570d", "accentStrong": "#f39a4d", "border": "#6d3c1b", "pwa": "#d66c12" },
   "dataDir": "goldsource",
   "dataFiles": [
-    { "name": "valve-owner.pk3", "path": "goldsource/valve-owner.pk3", "mountName": "valve/owner-valve.pk3", "size": 271240725, "sha256": "70aed2d728525b3ef34bc50090e0a00c63f8c4c14c6a3e7fbee7c03b235f83d0" },
+    { "name": "valve-owner.pk3", "path": "goldsource/valve-owner.pk3", "mountName": "valve/owner-valve.pk3", "size": 284353505, "sha256": "73d9e7680bd6ffd18d633a6cbbac7fd089494fb1e227db538c54e3f21b7b5293" },
     { "name": "valve-liblist.gam", "path": "goldsource/valve-liblist.gam", "mountName": "valve/liblist.gam", "size": 333, "sha256": "0d4034ebaabcc54ad9f00bb89e9677d5f34c3d3beda9185a69d5ac719e0e2ffb" }
   ]
 }

@@ -43,19 +43,27 @@ async function transferOwnerFile(request, response, filename, headers) {
     if (!stat.isFile()) { response.writeHead(404, headers()); response.end(); return; }
     const etag = `"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`;
     const modified = stat.mtime.toUTCString();
+    const query = new URL(request.url, 'http://localhost').searchParams;
+    const base64 = query.get('b64') === '1';
+    const encodedRange = base64 && query.has('range') ? query.get('range') : null;
     const ifRange = request.headers['if-range'];
     const canRange = !ifRange || ifRange === etag || ifRange === modified;
     let selected;
-    try { selected = rangeFor(canRange ? request.headers.range : '', stat.size); }
+    try {
+      // Encoded chunks are distinct representations, not HTTP byte ranges.
+      // Keep their bounds in the URL so proxy/header normalization and stale
+      // If-Range validators cannot turn a bounded chunk into a whole-file read.
+      if (encodedRange !== null && (!/^\d+-\d+$/.test(encodedRange) || query.getAll('range').length !== 1)) throw Error('Invalid encoded range');
+      selected = rangeFor(encodedRange !== null ? `bytes=${encodedRange}` : canRange ? request.headers.range : '', stat.size);
+    }
     catch { response.writeHead(416, headers({ 'Content-Range': `bytes */${stat.size}`, 'Content-Length': 0 })); response.end(); return; }
     const { start, end } = selected || { start: 0, end: stat.size - 1 };
     const length = Math.max(0, end - start + 1);
-    const base64 = new URL(request.url, 'http://localhost').searchParams.get('b64') === '1';
     if (base64 && (!selected || length > MAX_BASE64_BYTES)) {
       response.writeHead(413, headers({ 'Content-Length': 0, 'Cache-Control': 'no-store' })); response.end(); return;
     }
     const responseHeaders = headers({
-      'Accept-Ranges': 'bytes',
+      'Accept-Ranges': base64 ? 'none' : 'bytes',
       // Encoded chunks intentionally return 200 for the sync-XHR bridge, not
       // a byte-range representation. Never cache one chunk as the entire URL.
       'Cache-Control': base64 ? 'no-store' : 'private, max-age=3600',
@@ -86,7 +94,10 @@ async function transferOwnerFile(request, response, filename, headers) {
       catch (error) { if (!response.destroyed) throw error; }
       return;
     }
-    const stream = fs.createReadStream(filename, { fd: file.fd, autoClose: false, start, end });
+    // Share the FileHandle, not just its integer descriptor. Destroying a
+    // ReadStream closes its descriptor even with autoClose:false. A numeric fd
+    // leaves FileHandle unaware, so the finally close can hit a reused socket.
+    const stream = file.createReadStream({ autoClose: false, start, end });
     const aborted = () => stream.destroy();
     response.once('close', aborted);
     response.writeHead(status, responseHeaders);

@@ -56,6 +56,10 @@
   "variants": {
     "hl2": {
       "title": "Half-Life 2",
+      "displayMode": "dynamic",
+      "nativeManaged": true,
+      "pointerWidth": null,
+      "pointerHeight": null,
       "shortTitle": "HL2",
       "description": "Still in development.",
       "loadingTitle": "Starting Half-Life 2…",
@@ -78,6 +82,60 @@
             "purpose": "any"
           }
         ]
+      }
+    },
+    "lostcoast": {
+      "title": "Half-Life 2: Lost Coast",
+      "displayMode": "dynamic",
+      "nativeManaged": true,
+      "pointerWidth": null,
+      "pointerHeight": null,
+      "shortTitle": "Lost Coast",
+      "icon": "/game-data/files/hl2/resource/game.ico",
+      "description": "Half-Life 2: Lost Coast and the Video Stress Test.",
+      "loadingTitle": "Starting Lost Coast…",
+      "provisioningText": "Install Lost Coast with its shared Half-Life 2 data.",
+      "pwa": {
+        "id": "/?game=lostcoast", "name": "Half-Life 2: Lost Coast", "shortName": "Lost Coast",
+        "description": "Half-Life 2: Lost Coast and the Video Stress Test.", "startUrl": "/?game=lostcoast",
+        "themeColor": "#dc5c24", "backgroundColor": "#101214", "orientation": "landscape",
+        "icons": [{ "src": "/game-data/files/hl2/resource/game.ico", "sizes": "16x16 24x24 32x32 48x48", "type": "image/x-icon", "purpose": "any" }]
+      }
+    },
+    "episodic": {
+      "title": "Half-Life 2: Episode One",
+      "displayMode": "dynamic",
+      "nativeManaged": true,
+      "pointerWidth": null,
+      "pointerHeight": null,
+      "shortTitle": "Episode One",
+      "description": "Still in development.",
+      "loadingTitle": "Starting Episode One…",
+      "provisioningText": "Episode One game data is being prepared.",
+      "icon": "/icon.svg",
+      "pwa": {
+        "id": "/?game=episodic", "name": "Half-Life 2: Episode One", "shortName": "HL2: EP1",
+        "description": "Still in development.", "startUrl": "/?game=episodic",
+        "themeColor": "#dc5c24", "backgroundColor": "#101214", "orientation": "landscape",
+        "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+      }
+    },
+    "ep2": {
+      "title": "Half-Life 2: Episode Two",
+      "displayMode": "dynamic",
+      "nativeManaged": true,
+      "pointerWidth": null,
+      "pointerHeight": null,
+      "shortTitle": "Episode Two",
+      "description": "Still in development.",
+      "loadingTitle": "Starting Episode Two…",
+      "provisioningText": "Episode Two game data is being prepared.",
+      "icon": "/icon.svg",
+      "pwa": {
+        "id": "/?game=ep2", "name": "Half-Life 2: Episode Two", "shortName": "HL2: EP2",
+        "description": "Still in development.", "startUrl": "/?game=ep2",
+        "themeColor": "#dc5c24", "backgroundColor": "#101214", "orientation": "landscape",
+        "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
       }
     },
     "portal": {

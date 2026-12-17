@@ -14,6 +14,9 @@ function documentFixture() {
   const elements = new Map();
   function element() {
     return { style: {}, children: [], listeners: {}, hidden: false,
+      animate(frames, options) {
+        return this.fade = { frames, options, cancel() { this.cancelled = true; } };
+      },
       setAttribute() {},
       addEventListener(name, fn) { this.listeners[name] = fn; },
       removeEventListener(name, fn) { if (this.listeners[name] === fn) delete this.listeners[name]; },
@@ -64,8 +67,36 @@ module.exports = async function runSavePersistenceTests(source, dataManifest) {
     assert.equal(app.status().state, 'saved'); assert.equal(app.status().committedGeneration, 1);
     assert.equal(app.panel().children[0].textContent, 'Saved on this device');
     assert.equal(app.panel().children[1].hidden, true); assert.equal(app.timers.length, 0);
+    const panel = app.panel();
+    assert.equal(panel.hidden, false);
+    assert.equal(panel.style.pointerEvents, 'none');
+    assert.equal(panel.fade.options.delay, 2200);
+    panel.fade.onfinish();
+    assert.equal(panel.hidden, true);
+    assert.equal(app.status().state, 'saved');
+    assert.equal(app.status().committedGeneration, 1);
     module.sourceWasmSaveEvent(1, 1); module.sourceWasmSaveEvent(1, 2); await settle();
     assert.equal(flushes, 1, 'duplicate completion events do not start another commit');
+    assert.equal(panel.hidden, true);
+  }
+
+  {
+    const app = setup();
+    app.context.persistence.save = async () => true;
+    const module = await app.boot(); app.file('save/ok.sav');
+    module.sourceWasmSaveEvent(1, 0, 0, 'save/ok.sav'); module.sourceWasmSaveEvent(1, 1);
+    await settle();
+    const panel = app.panel(), previous = panel.fade;
+    module.sourceWasmSaveEvent(2, 0, 0, 'save/missing.sav');
+    assert.equal(previous.cancelled, true);
+    previous.onfinish();
+    assert.equal(panel.hidden, false, 'a late fade cannot hide Saving');
+    module.sourceWasmSaveEvent(2, 1);
+    await settle(); previous.onfinish();
+    assert.equal(app.status().state, 'error');
+    assert.equal(panel.style.pointerEvents, 'auto');
+    assert.equal(panel.children[1].hidden, false);
+    assert.equal(panel.hidden, false, 'an error stays visible for Retry');
   }
 
   {
@@ -109,7 +140,11 @@ module.exports = async function runSavePersistenceTests(source, dataManifest) {
     const module = await app.boot(); app.file('save/pending.sav');
     module.sourceWasmSaveEvent(1, 0, 1, 'save/pending.sav'); module.sourceWasmSaveEvent(1, 1);
     app.tick(60000); assert.equal(app.status().state, 'error'); assert.match(app.status().error, /timed out/);
-    app.adapter.retryPersistence(); await settle(); assert.equal(flushes, 0, 'Retry never substitutes a file check for absent native completion');
+    assert.equal(app.panel().children[1].hidden, true);
+    assert.match(app.panel().children[0].textContent, /new save/);
+    assert.equal(app.adapter.retryPersistence(), false); await settle();
+    assert.equal(app.timers.length, 0, 'a missing native callback cannot be retried by restarting a timer');
+    assert.equal(flushes, 0, 'Retry never substitutes a file check for absent native completion');
     app.tick(60000); assert.equal(app.status().state, 'error', 'lost native completion cannot remain pending forever');
     app.file('save/pending.tga'); module.sourceWasmSaveEvent(1, 2); await settle();
     assert.equal(app.status().state, 'saved', 'a late actual completion may recover after the bounded timeout');
@@ -163,12 +198,39 @@ module.exports = async function runSavePersistenceTests(source, dataManifest) {
     const module = await app.boot(); app.file('save/slot.sav');
     module.sourceWasmSaveEvent(1, 0, 0, 'save/slot.sav'); module.sourceWasmSaveEvent(1, 1); await settle();
     app.tick(60000); assert.equal(app.status().state, 'error', 'a stalled storage callback also has a bounded player-facing wait');
+    assert.equal(app.adapter.retryPersistence(), false);
+    assert.match(app.panel().children[0].textContent, /waiting for device storage/);
+    assert.equal(app.panel().children[1].hidden, true);
     module.factoryOptions.onAbort('native fatal');
     assert.equal(module.sourceWasmSaveEvent(2, 0, 0, 'save/late.sav'), false);
     write.resolve([true]); await settle();
     assert.equal(app.status().state, 'error'); assert.equal(app.status().committedGeneration, null, 'late storage callback from a dead runtime is ignored');
     assert.equal(app.adapter.retryPersistence(), false); assert.equal(app.timers.length, 0);
     assert.equal(app.panel().children[1].hidden, true, 'dead runtime cannot offer a nonfunctional Retry button');
+  }
+
+  {
+    let dirty = 0, writes = 0;
+    const close = () => 7;
+    const app = setup({ afterFactoryCreated(module) { module.FS.close = close; } });
+    app.context.persistence.markDirty = () => { dirty++; };
+    app.context.persistence.save = async () => { writes++; return [true]; };
+    const module = await app.boot();
+    assert.equal(module.FS.close({ path: '/save/hl2/cfg/config.cfg', flags: 0 }), 7);
+    module.FS.close({ path: '/game/hl2/maps/level.bsp', flags: 2 });
+    assert.equal(dirty, 0);
+    module.FS.close({ path: '/game/hl2/cfg/config.cfg', flags: 1 });
+    module.FS.close({ path: '/save/hl2/cfg/config.cfg', flags: 2 });
+    assert.equal(dirty, 2);
+    app.adapter.persistenceChanged({ lastError: 'write failed' });
+    assert.equal(app.status().canRetry, true);
+    assert.match(app.panel().children[0].textContent, /Settings/);
+    assert.equal(app.adapter.retryPersistence(), true);
+    await settle();
+    assert.equal(writes, 1); assert.equal(app.status().state, 'idle');
+    assert.equal(app.status().committedGeneration, null);
+    module.factoryOptions.onAbort('shutdown');
+    assert.equal(module.FS.close, close, 'restore filesystem hooks after a crash');
   }
 
   {
@@ -183,7 +245,7 @@ module.exports = async function runSavePersistenceTests(source, dataManifest) {
     assert.equal(app.panel().children[0].textContent, 'Save failed'); assert.equal(app.timers.length, 0);
   }
   {
-    const frameworkRoot = process.env.WASM_FRAMEWORK_DIR || process.env.WASM_GAME_FRAMEWORK_ROOT || '/home/ted/Development/wasm-game-framework';
+    const frameworkRoot = process.env.WASM_FRAMEWORK_DIR || process.env.WASM_GAME_FRAMEWORK_ROOT || path.resolve(__dirname, '../../../wasm-game-framework');
     const { createPersistenceManager } = require(path.join(frameworkRoot, 'dist/wasm-game-framework.js'));
     const app = setup({ failures: { main: 1 } }), syncCalls = [];
     const manager = createPersistenceManager({ namespace: 'save-test', root: '/save/hl2', autoSave: false,
@@ -195,11 +257,12 @@ module.exports = async function runSavePersistenceTests(source, dataManifest) {
       return manager.attach(FS, options);
     } };
     await app.init(); await assert.rejects(app.start(), /fixture main failure/);
-    assert.equal(manager.status().attached, 0, 'failed startup must unregister the destroyed mount from the real framework manager');
+    assert.equal(manager.status().attached, 0, 'failed startup must unregister the discarded mount from the real framework manager');
+    assert.deepEqual(syncCalls, [[1, true]], 'failed startup must discard partial bytes without flushing to IDBFS');
     await app.start(); const module = app.modules[1]; app.file('save/retried.sav');
     module.sourceWasmSaveEvent(1, 0, 0, 'save/retried.sav'); module.sourceWasmSaveEvent(1, 1); await settle();
     assert.equal(app.status().state, 'saved');
-    assert.deepEqual(syncCalls, [[1, true], [1, false], [2, true], [2, false]], 'only the live runtime participates in the retried save');
+    assert.deepEqual(syncCalls, [[1, true], [2, true], [2, false]], 'only the live runtime participates in the retried save');
     await manager.destroy();
   }
   process.stdout.write('adapter saves: native core/thumbnail ordering, bounded waits, real commit results, Retry, burst serialization, stale runtime cleanup and player status\n');

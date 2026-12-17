@@ -1,0 +1,14 @@
+diff --git a/dlls/gearbox/gonome.cpp b/dlls/gearbox/gonome.cpp
+index d0a640a..8bcfd27 100644
+--- a/dlls/gearbox/gonome.cpp
++++ b/dlls/gearbox/gonome.cpp
+@@ -702,6 +702,9 @@ void CGonome::Precache()
+ 	PRECACHE_SOUND_ARRAY(pDeathSounds);
+ 
+ 	PRECACHE_SOUND("gonome/gonome_run.wav");
++	// Footsteps are fired by animation events in the model.
++	PRECACHE_SOUND("gonome/gonome_step1.wav");
++	PRECACHE_SOUND("gonome/gonome_step2.wav");
+ 
+ 	PRECACHE_SOUND("bullchicken/bc_acid1.wav");
+ 

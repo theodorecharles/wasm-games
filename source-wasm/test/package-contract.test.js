@@ -5,7 +5,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
-const framework = process.env.WASM_FRAMEWORK_DIR || process.env.WASM_GAME_FRAMEWORK_ROOT || '/home/ted/Development/wasm-game-framework';
+const framework = process.env.WASM_FRAMEWORK_DIR || process.env.WASM_GAME_FRAMEWORK_ROOT || path.resolve(root, '../../wasm-game-framework');
 const checker = path.join(framework, 'scripts', 'check-game-package.js');
 const site = path.join(root, 'web');
 const result = spawnSync(process.execPath, [checker, site], { encoding: 'utf8' });
@@ -54,8 +54,9 @@ if (manifest.nativeManaged !== false) throw new Error('nativeManaged must be fal
 if (manifest.syncBackbuffer !== false) throw new Error('Source owns its canvas backbuffer; shell resizing breaks OffscreenCanvas');
 if (!manifest.variants?.hl2) throw new Error('hl2 variant is required');
 if (!manifest.variants?.portal) throw new Error('portal variant is required');
-if (Object.keys(manifest.variants).some((key) => key !== 'hl2' && key !== 'portal')) {
-  throw new Error('only the implemented hl2 and portal variants may be advertised');
+if (!manifest.variants?.lostcoast) throw new Error('lostcoast variant is required');
+if (Object.keys(manifest.variants).some((key) => !['hl2', 'portal', 'episodic', 'ep2', 'lostcoast'].includes(key))) {
+  throw new Error('only implemented Source variants may be advertised');
 }
 if (!/Still in development/.test(manifest.description || '')) {
   throw new Error('product status must be Still in development');

@@ -1,0 +1,23 @@
+diff --git a/dlls/player.cpp b/dlls/player.cpp
+index b6f0cd10..d9107c78 100644
+--- a/dlls/player.cpp
++++ b/dlls/player.cpp
+@@ -2641,3 +2641,17 @@ void CBasePlayer::PostThink()
+ 		// ALERT( at_console, "%f\n", m_flFallVelocity );
+-		if( pev->watertype == CONTENT_WATER )
++		bool waterLanding = pev->watertype == CONTENT_WATER;
++#ifdef __EMSCRIPTEN__
++		// Movement samples the feet before snapping to the floor. A thin
++		// func_water (the broken ladder in Captive Freight) can be missed
++		// by a single frame. Recheck the same point at the final position
++		// before applying damage, without changing movement or water state.
++		if( gpGlobals->maxClients == 1 && m_flFallVelocity > PLAYER_MAX_SAFE_FALL_SPEED &&
++			pev->watertype == CONTENTS_EMPTY && !pev->waterlevel )
++		{
++			Vector feet = pev->origin;
++			feet.z += pev->mins.z + 1.0f;
++			waterLanding = UTIL_PointContents( feet ) == CONTENTS_WATER;
++		}
++#endif
++		if( waterLanding )
+ 		{

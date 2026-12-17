@@ -1,0 +1,76 @@
+diff --git a/dlls/client.cpp b/dlls/client.cpp
+index fd03e6e0..0fba7a21 100644
+--- a/dlls/client.cpp
++++ b/dlls/client.cpp
+@@ -723,4 +723,62 @@ void ServerDeactivate( void )
+ }
+ 
++#ifdef __EMSCRIPTEN__
++// A base-game DLL can save the security offices without either expansion
++// pickup. The door remembers each successful pickup even after the item
++// has disappeared. Require the original, untouched pair of relay inputs.
++static void RestoreSecurityLocker()
++{
++    if( gpGlobals->maxClients != 1 || !FStrEq( STRING( gpGlobals->mapname ), "ba_security2" ) )
++        return;
++    if( UTIL_FindEntityByClassname( NULL, "item_helmet" ) ||
++        UTIL_FindEntityByClassname( NULL, "item_armorvest" ) )
++        return;
++
++    CBaseEntity *master = UTIL_FindEntityByTargetname( NULL, "master_go_ahead" );
++    if( !master || !FClassnameIs( master->pev, "multisource" ) )
++        return;
++    CMultiSource *gate = static_cast<CMultiSource *>( master );
++    if( gate->m_iTotal != 3 )
++        return;
++
++    bool pistol = false, vestInput = false, helmetInput = false;
++    for( int i = 0; i < gate->m_iTotal; ++i )
++    {
++        CBaseEntity *relay = gate->m_rgEntities[i];
++        if( !relay || !FClassnameIs( relay->pev, "trigger_relay" ) )
++            return;
++        const char *name = STRING( relay->pev->targetname );
++        if( FStrEq( name, "step_one" ) )
++        {
++            pistol = true; // The pistol can be collected in either order.
++            continue;
++        }
++        if( gate->m_rgTriggered[i] )
++            return;
++        if( FStrEq( name, "step_two" ) )
++            vestInput = true;
++        else if( FStrEq( name, "step_three" ) )
++            helmetInput = true;
++    }
++    if( !pistol || !vestInput || !helmetInput )
++        return;
++
++    // Recreate the map pickups. ItemTouch still handles armor and fires
++    // the original targets when the player walks up to the locker.
++    const Vector angles( 0, 270, 0 );
++    CBaseEntity *helmet = CBaseEntity::Create( "item_helmet", Vector( 651, 1352, 263 ), angles );
++    CBaseEntity *vest = CBaseEntity::Create( "item_armorvest", Vector( 651, 1361, 220 ), angles );
++    if( !helmet || !vest || ((helmet->pev->flags | vest->pev->flags) & FL_KILLME) )
++    {
++        if( helmet ) UTIL_Remove( helmet );
++        if( vest ) UTIL_Remove( vest );
++        return;
++    }
++    helmet->pev->target = ALLOC_STRING( "step_three" );
++    vest->pev->target = ALLOC_STRING( "step_two" );
++    ALERT( at_console, "Restored missing Blue Shift locker pickups.\n" );
++}
++#endif
++
+ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
+ {
+@@ -755,4 +813,8 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
+ 	}
+ 
++#ifdef __EMSCRIPTEN__
++	RestoreSecurityLocker();
++#endif
++
+ 	// Link user messages here to make sure first client can get them...
+ 	LinkUserMessages();

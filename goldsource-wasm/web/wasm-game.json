@@ -13,7 +13,9 @@
   "defaultFullscreen": false,
   "menuCursor": "browser",
   "controller": {
-    "mode": "disabled"
+    "mode": "wasdMouse",
+    "moveDeadzone": 0.18,
+    "lookDeadzone": 0.14
   },
   "persistence": {
     "root": "/persistent/goldsource/{variant}",
@@ -24,17 +26,20 @@
   "identity": true,
   "graphics": true,
   "advanced": true,
-  "dynamicQuality": false,
+  "dynamicQuality": true,
+  "defaultDynamicQuality": false,
   "pointerLock": true,
   "displayMode": "dynamic",
-  "nativeManaged": false,
-  "syncBackbuffer": true,
+  "nativeManaged": true,
+  "syncBackbuffer": false,
   "resizeTransition": "immediate",
   "canvasWidth": 1280,
   "canvasHeight": 720,
   "maxDpr": 1,
   "profiles": [
-    { "value": "webgl2", "label": "WebGL 2 — native viewport" }
+    { "value": "webgl2", "label": "WebGL 2 — full detail" },
+    { "value": "balanced", "label": "WebGL 2 — balanced" },
+    { "value": "performance", "label": "WebGL 2 — performance" }
   ],
   "theme": {
     "panel": "rgb(7 16 14 / 96%)",
@@ -44,10 +49,11 @@
     "half-life": {
       "title": "Half-Life",
       "engine": "Xash3D-FWGS + HLSDK Portable",
-      "description": "Half-Life single-player, with multiplayer available in configured deployments.",
+      "description": "Ride the tram into Black Mesa. Choose Uplink in New Game to play the bonus chapter.",
       "provisioningText": "Select the required Half-Life data files. Matching files are cached in this browser after exact validation.",
-      "icon": "/assets/icon-half-life.svg",
-      "background": "/assets/background-half-life.svg",
+      "maxDpr": 3,
+      "icon": "/game-data/files/icon-512?variant=half-life",
+      "iconPixelated": true,
       "backgroundPosition": "center",
       "backgroundSize": "cover",
       "pwa": {
@@ -65,11 +71,12 @@
     "blue-shift": {
       "title": "Half-Life: Blue Shift",
       "engine": "Xash3D-FWGS + HLSDK Portable compatibility",
-      "description": "The Blue Shift single-player expansion in the browser.",
+      "description": "Find a way out of Black Mesa as security guard Barney Calhoun.",
       "provisioningText": "Select the required Half-Life and Blue Shift data files. Matching files are cached in this browser after exact validation.",
       "identity": false,
-      "icon": "/assets/icon-blue-shift.svg",
-      "background": "/assets/background-blue-shift.svg",
+      "maxDpr": 3,
+      "icon": "/game-data/files/icon-512?variant=blue-shift",
+      "iconPixelated": true,
       "backgroundPosition": "center",
       "backgroundSize": "cover",
       "pwa": {
@@ -87,10 +94,11 @@
     "opposing-force": {
       "title": "Half-Life: Opposing Force",
       "engine": "Xash3D-FWGS + HLSDK Portable compatibility",
-      "description": "Opposing Force single-player, with multiplayer available in configured deployments.",
+      "description": "Return to Black Mesa as Corporal Adrian Shephard.",
       "provisioningText": "Select the required Half-Life and Opposing Force data files. Matching files are cached in this browser after exact validation.",
-      "icon": "/assets/icon-opposing-force.svg",
-      "background": "/assets/background-opposing-force.svg",
+      "maxDpr": 3,
+      "icon": "/game-data/files/icon-512?variant=opposing-force",
+      "iconPixelated": true,
       "backgroundPosition": "center",
       "backgroundSize": "cover",
       "pwa": {
@@ -110,8 +118,8 @@
       "engine": "Xash3D-FWGS + CS16 Client",
       "description": "Counter-Strike 1.6 multiplayer in the browser.",
       "provisioningText": "Select the required Half-Life and Counter-Strike data files. Matching files are cached in this browser after exact validation.",
-      "icon": "/assets/icon-counter-strike.svg",
-      "background": "/assets/background-counter-strike.svg",
+      "icon": "/game-data/files/icon-512?variant=counter-strike",
+      "iconPixelated": true,
       "backgroundPosition": "center",
       "backgroundSize": "cover",
       "pwa": {

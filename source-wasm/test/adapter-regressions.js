@@ -89,6 +89,9 @@ function fixture(source, dataManifest, options = {}) {
     if (failures[stage]) { failures[stage]--; throw Error('fixture ' + stage + ' failure'); }
   }
   const scope = {
+    devicePixelRatio: options.devicePixelRatio,
+    addEventListener: options.events?.addEventListener.bind(options.events),
+    removeEventListener: options.events?.removeEventListener.bind(options.events),
     console: { log() {}, error() {} }, URL, Uint8Array, TextEncoder, Atomics: options.atomics || Atomics,
     atob: value => Buffer.from(value, 'base64').toString('latin1'),
     location: { href: 'http://fixture/?' + (options.query || '') },
@@ -103,7 +106,7 @@ function fixture(source, dataManifest, options = {}) {
       if (pathname === '/owner-index') {
         fail('index');
         return { ok: true, json: async () => ({ schema: 1, recipe: options.recipe || 'goty-2014-plus-legacy-shaders-v1',
-          files: [...owner].map(([name, bytes]) => [name, bytes.length]),
+          files: [...owner].map(([name, bytes]) => [name, bytes.length]), ...options.index,
         }) };
       }
       const bytes = owner.get(decodeURIComponent(pathname.slice('/owner/'.length)));
@@ -111,8 +114,8 @@ function fixture(source, dataManifest, options = {}) {
       return { ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) };
     },
     XMLHttpRequest: class {
-      open(_method, url) { this.filename = decodeURIComponent(new URL(url, 'http://fixture').pathname.slice('/owner/'.length)); }
-      setRequestHeader(name, value) { if (name === 'Range') this.range = /^bytes=(\d+)-(\d+)$/.exec(value); }
+      open(_method, url) { const parsed = new URL(url, 'http://fixture'); this.filename = decodeURIComponent(parsed.pathname.slice('/owner/'.length)); this.range = /^(\d+)-(\d+)$/.exec(parsed.searchParams.get('range')); }
+      setRequestHeader() { assert.fail('encoded chunks must not carry HTTP Range'); }
       overrideMimeType() {}
       send() {
         requests.push('sync:' + this.filename);
@@ -123,7 +126,9 @@ function fixture(source, dataManifest, options = {}) {
     },
     async createSourceEngineModule(factoryOptions) {
       calls.push('factory'); fail('factory');
+      if (options.compile) await options.compile(factoryOptions);
       if (options.factoryWait) await options.factoryWait;
+      factoryOptions.preInit?.();
       const module = { FS: memoryFs(), HEAPU8: new Uint8Array(2048),
         factoryOptions,
         callMain(args) { this.launchArgs = args; calls.push('main'); options.onMain?.(this); fail('main'); },
@@ -227,7 +232,9 @@ module.exports = async function runRegressions(source, dataManifest) {
   process.stdout.write('adapter regression: startup failure cleanup/retry, concurrent starts, and required runtime capabilities\n');
 
   {
-    const app = fixture(source, dataManifest, { query: 'source-wasm-map=d1_trainstation_01', recipe: 'steam-legacy-loose-v1' });
+    const steam = structuredClone(dataManifest);
+    steam.variants.hl2.version = 'steam-legacy-loose-v1';
+    const app = fixture(source, steam, { query: 'source-wasm-map=d1_trainstation_01', recipe: 'steam-legacy-loose-v1' });
     await app.init(); await app.start();
     assert.equal(app.adapter.readEngineState(), 'menu'); assert.equal(app.timers.length, 0);
     assert.ok(!app.calls.includes('cwrap')); assert.match(app.logs.join('\n'), /lacks safe map-start diagnostics/);
@@ -350,6 +357,84 @@ module.exports = async function runRegressions(source, dataManifest) {
     _source_wasm_set_player_name() {}, _source_wasm_set_cvar() {}, _source_wasm_client_cmd() {},
     _source_wasm_pointer() {}, _source_wasm_pointer_button() {},
   });
+  {
+    const events = [];
+    const app = fixture(source, dataManifest, { native: {
+      ...sideNative(),
+      sourceWasmControllerInput(...args) { events.push(args); return true; }
+    }, onMain(module) {
+      const { address } = bridgeHeap(module);
+      module.sourceWasmBridgeReady(address, 8224, 1);
+      module.sourceWasmState(1, 1, 0);
+    } });
+    let prefs = { playerName: 'Before', qualityProfile: 'quality', targetFps: 60 };
+    app.context.preferences = { values: () => prefs };
+    await app.init();
+    prefs = { playerName: 'Freeman', qualityProfile: 'performance', targetFps: 120 };
+    await app.start();
+    const module = app.modules[0], argument = name => module.launchArgs[module.launchArgs.indexOf(name) + 1];
+    assert.equal(argument('+fps_max'), '120');
+    assert.equal(argument('+mat_picmip'), '2');
+    assert.equal(argument('+r_rootlod'), '2');
+    assert.equal(argument('+mat_reducefillrate'), '1');
+    module.sourceWasmState(2, 2, 0);
+    assert.deepEqual(consume(module), [2, 'Freeman\nperformance']);
+    assert.deepEqual(consume(module), [1, 'fps_max 120']);
+    assert.equal(consume(module), null);
+    app.adapter.preferencesChanged({ playerName: 'Gordon', qualityProfile: '__proto__', targetFps: '90;quit' });
+    assert.deepEqual(consume(module), [2, 'Gordon\ndefault']);
+    assert.equal(consume(module), null, 'invalid FPS values never reach the command buffer');
+    const frame = (actions, deltaMs = 10) => app.adapter.controllerFrame({ actions, deltaMs });
+    frame({ jump: 1, forward: 1 });
+    frame({ jump: 1, forward: 1 });
+    assert.deepEqual(events.splice(0).map(e => e.slice(0, 3)), [['key', 82, true], ['key', 40, true]]);
+    module.sourceWasmState(3, 3, 1);
+    assert.deepEqual(events.splice(0).map(e => e.slice(0, 3)), [['key', 82, false], ['key', 40, false]]);
+    frame({ jump: 1 });
+    assert.equal(events.length, 0, 'holding menu confirm must not jump on entry to gameplay');
+    frame({});
+    frame({ forward: 1, attack: 1, nextWeapon: 1, lookX: 0.5, lookY: -0.5 });
+    frame({ forward: 1, attack: 1, nextWeapon: 1 });
+    assert.deepEqual(events.shift(), ['motion', 0, false, 640, 360, 11, -11]);
+    assert.deepEqual(events.splice(0).map(e => e.slice(0, 3)), [['key', 26, true], ['button', 1, true], ['wheel', -1, true]]);
+    app.adapter.controllerChanged({ activeIndex: null });
+    assert.deepEqual(events.splice(0).map(e => e.slice(0, 3)), [['key', 26, false], ['button', 1, false]]);
+    frame({ sprint: 1, weapon: 1, crouch: 1 });
+    app.adapter.controllerChanged({ selection: 'disabled' });
+    assert.deepEqual(events.map(e => e.slice(0, 3)), [
+      ['key', 224, true], ['key', 8, true], ['key', 225, true],
+      ['key', 224, false], ['key', 8, false], ['key', 225, false]
+    ]);
+  }
+  process.stdout.write('adapter regression: framework quality and FPS handoff, SDL controller mode changes and unplug release\n');
+  {
+    // Polling starts in the browser launcher, before native SDL is ready.
+    const events = [];
+    const app = fixture(source, dataManifest, { native: {
+      ...sideNative(),
+      sourceWasmControllerInput(kind, code, down) { events.push([kind, code, down]); return true; }
+    }, onMain(module) {
+      const { address } = bridgeHeap(module);
+      module.sourceWasmBridgeReady(address, 8224, 1);
+    } });
+    await app.init();
+    const gamepad = { key: 'device:12345678' };
+    const frame = actions => app.adapter.controllerFrame({ actions, gamepad });
+    frame({ jump: 1, menu: 1 });
+    await app.start();
+    const module = app.modules[0];
+    module.sourceWasmState(1, 1, 0);
+    frame({ jump: 1, menu: 1, forward: 1 });
+    app.adapter.controllerChanged({ activeIndex: null, selection: 'auto', controllers: [gamepad] });
+    module.sourceWasmState(2, 2, 0);
+    frame({ jump: 1, menu: 1, forward: 1 });
+    assert.deepEqual(events, [], 'launcher buttons must not navigate the first menu');
+    frame({ menu: 1 });
+    frame({ menu: 1, jump: 1 });
+    frame({ menu: 1, jump: 1 });
+    frame({});
+    assert.deepEqual(events, [['key', 40, true], ['key', 40, false]], 'fresh confirmation works while Start stays held');
+  }
   {
     const app = fixture(source, dataManifest, { native: sideNative(), onMain(module) {
       const { address } = bridgeHeap(module);

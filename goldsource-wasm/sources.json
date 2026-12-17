@@ -19,30 +19,30 @@
       "name": "webxash3d-fwgs",
       "upstream": "https://github.com/yohimik/webxash3d-fwgs",
       "fork": "https://github.com/theodorecharles/webxash3d-fwgs",
-      "usedVia": "npm packages xash3d-fwgs@1.2.2, hlsdk-portable@0.1.2, cs16-client@0.1.2",
+      "usedVia": "npm package xash3d-fwgs@1.2.2 and scripts/build-game-modules.sh",
       "purpose": "Emscripten build of Xash3D-FWGS + HL/CS clients; produces the prebuilt WASM packages the adapter loads.",
-      "notes": "Engine WASM + game client/server DLLs come from these npm packages today. Migrating to build-from-fork is follow-up."
+      "notes": "The engine and menu have local patches. Rebuild the four former npm game modules from the pinned sources and check their hashes."
     },
     {
       "name": "xash3d-fwgs",
       "upstream": "https://github.com/FWGS/xash3d-fwgs",
       "fork": "https://github.com/theodorecharles/xash3d-fwgs",
       "usedVia": "scripts/build-xash-framework.sh (source checkout, patched)",
-      "purpose": "Upstream GoldSource-compatible engine, browser runtime/menu contract and current/legacy save-key hints.",
-      "patches": ["patches/xash-no-quit.patch", "patches/xash-framework-contract.patch", "patches/xash-save-hints.patch"]
+      "purpose": "GoldSource-compatible engine, browser menu integration, save and level transitions, and Uplink's opening autosave.",
+      "patches": ["patches/xash-no-quit.patch", "patches/xash-framework-contract.patch", "patches/xash-save-hints.patch", "patches/xash-config-newline.patch", "patches/xash-uplink-autosave.patch", "patches/xash-save-decals.patch", "patches/xash-save-transitions.patch"]
     },
     {
       "name": "hlsdk-portable",
       "upstream": "https://github.com/FWGS/hlsdk-portable",
       "fork": "https://github.com/theodorecharles/hlsdk-portable",
-      "usedVia": "npm package hlsdk-portable@0.1.2 for Half-Life/Blue Shift; scripts/build-opfor-framework.sh at opfor commit 613eb55d5bcd257219c881297d1d43c1da4a7445 for Opposing Force",
-      "purpose": "Portable Half-Life SDK — the HL/Blue Shift game logic plus the expansion-specific Opposing Force client/server DLLs."
+      "usedVia": "scripts/build-game-modules.sh for Half-Life, scripts/build-expansion-framework.sh with the Blue Shift and Opposing Force commits pinned in games/*/sources.json",
+      "purpose": "Portable Half-Life SDK with separate client and server modules for each expansion."
     },
     {
       "name": "cs16-client",
       "upstream": "https://github.com/yohimik/cs16-client",
       "fork": "https://github.com/theodorecharles/cs16-client",
-      "usedVia": "scripts/build-cs-menu.sh (git clone) + npm package cs16-client@0.1.2",
+      "usedVia": "scripts/build-cs-menu.sh and scripts/build-game-modules.sh with the game manifest pins",
       "purpose": "Counter-Strike 1.6 client. Its 3rdparty/mainui_cpp submodule builds the CS menu."
     },
     {

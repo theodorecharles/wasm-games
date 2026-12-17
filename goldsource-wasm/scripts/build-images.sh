@@ -5,11 +5,11 @@
 set -euo pipefail
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-framework_dir="${WASM_FRAMEWORK_DIR:-/home/ted/Development/wasm-game-framework}"
+framework_dir="${WASM_FRAMEWORK_DIR:-${repo_dir}/../../wasm-game-framework}"
 registry="${DOCKER_REGISTRY:-ghcr.io/theodorecharles}"
 tag="${DOCKER_TAG:-latest}"
 required_framework_version="0.9.6"
-required_framework_commit="ebb1ebe35ad8224a9080279a6529414db42d3284"
+required_framework_commit="5284c74a039f7854bc791a63dabfe19678a96c7a"
 framework_version="$(node -p "require('${framework_dir}/package.json').version")"
 framework_commit="$(git -C "${framework_dir}" rev-parse HEAD)"
 

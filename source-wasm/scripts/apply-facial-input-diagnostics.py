@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Install bounded mouth/audio clocks and sampler-input observations; no behavior changes."""
+import hashlib
 import json
 import pathlib
 import subprocess
@@ -36,6 +37,11 @@ def planned_changes(root):
     for relative, original, replacement in replacements():
         file = root / relative
         text = changes.get(file, file.read_text())
+        # Observe the time actually fed to the phoneme filter in either build.
+        marker = '#endif // SOURCE_WASM_VOICE_CLOCK'
+        if 'source_wasm_facial_frame.inl' in replacement and marker in text:
+            original = marker
+            replacement = marker + '\n#include "source_wasm_facial_frame.inl"'
         if replacement in text:
             if text.count(replacement) != 1 or text.count(original) != replacement.count(original):
                 raise ValueError(f'Ambiguous patched facial/input anchor: {relative}')
@@ -48,7 +54,10 @@ def planned_changes(root):
         file = root / 'public' / name
         expected = (PACKAGE / 'patches/files' / name).read_text()
         if file.exists() and file.read_text() != expected:
-            raise ValueError(f'Existing diagnostic helper differs: {file}')
+            # Upgrade the known pre-static-index probe only.
+            if name != 'source_wasm_input_gamma_draw.inl' or hashlib.sha256(file.read_bytes()).hexdigest() != (
+                    '398806b0ae2971fbc47087363b4a73828ba3bc7bc8e4eb562bc651145cb5c35a'):
+                raise ValueError(f'Existing diagnostic helper differs: {file}')
         changes[file] = expected
     return changes
 

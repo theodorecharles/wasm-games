@@ -270,6 +270,9 @@ const context = {
       setRequestHeader(name, value) { this[name.toLowerCase()] = String(value); }
       overrideMimeType() {}
       send() {
+        assert.equal(this.range, undefined, 'encoded chunks must not carry an HTTP Range');
+        const bounds = new URL(this.url, location.href).searchParams.get('range');
+        this.url = this.url.replace(/&range=\d+-\d+(&retry=\d+)?$/, '');
         if (this.url.endsWith('/whole.bin?b64=1')) {
           this.status = failWhole ? 503 : 200;
           this.responseText = failWhole ? '' : Buffer.from('abcdef').toString('base64');
@@ -284,7 +287,7 @@ const context = {
           assert.equal(this.url, '/owner/hl2/space%20%23/file.bin?b64=1');
           this.status = 200; this.responseText = Buffer.from('spaces').toString('base64'); return;
         }
-        const match = /^bytes=(\d+)-(\d+)$/.exec(this.range || '');
+        const match = /^(\d+)-(\d+)$/.exec(bounds || '');
         if (!this.url.includes('/range.bin?b64=1') || !match) {
           this.status = 500;
           this.responseText = '';
@@ -293,7 +296,7 @@ const context = {
         const start = Number(match[1]);
         const end = Number(match[2]);
         rangeRequests.push([start, end]);
-        this.status = 206;
+        this.status = 200;
         const bytes = Buffer.alloc(end - start + 1);
         for (let i = 0; i < bytes.length; i += 1) bytes[i] = (start + i) & 0xff;
         this.responseText = bytes.toString('base64');

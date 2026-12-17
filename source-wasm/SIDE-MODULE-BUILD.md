@@ -2,9 +2,93 @@
 
 `scripts/build-side-modules.sh` builds a pinned HL2 baseline with separate client, server, engine and support wasm modules. It requires a private source checkout and private output directory outside this repository. It neither applies the existing monolithic patcher nor downloads game data.
 
-The final-presentation patch is applied and checked by the normal build. It uses a cached fullscreen transfer only when actual runtime queries report an sRGB source and linear default framebuffer, preserves alpha and GL state, and retains the original blit on unsupported or failed paths. See [the final presentation audit](FINAL-PRESENTATION-AUDIT.md) for the frozen v12 composition, automated C++/headless GLES validation, and the explicit deferral of final Chrome testing at the user's request.
+The final-presentation patch is applied and checked by the normal build. It uses a cached fullscreen transfer only when actual runtime queries report an sRGB source and linear default framebuffer, preserves alpha and GL state, and retains the original blit on unsupported or failed paths. See [the final presentation audit](FINAL-PRESENTATION-AUDIT.md) for the frozen v12 composition and automated C++ and headless GLES validation.
 
 The reference is [weliveinhell/source-engine at 63f8364](https://github.com/weliveinhell/source-engine/tree/63f8364fe7b22b239e72dfb5f1024665b3a91567). That port was tested upstream with Portal; compiling its HL2 targets does not establish working HL2 gameplay. Source, submodule, SDK and patch hashes are recorded in `side-module-reference.json`.
+
+## Half-Life 2 opening check
+
+The December 15, 2026 local Chrome run covered the native menu, the opening sequence and live play from the train through the security checkpoint in *Point Insertion* at 1280×720. The rest of the chapter was checked using recorded demos. Later chapters and the episodes remain unverified by this run.
+
+For `SOURCE_WASM_GAME=hl2`, `episodic` or `lostcoast`, a full build runs [the HL2 patcher](scripts/apply-hl2-patches.py). Use a full build when first applying these changes. Relinking checks the source patches and reuses existing libraries. See [Episode One and Episode Two](EPISODES-RUNBOOK.md) for the shared episodic modules. [Lost Coast](LOST-COAST.md) has its own build directory and enables its additional scene class on both sides.
+
+Keep `libclient.so`, `libstdshader_dx9.so`, `libengine.so`, `libshaderapidx9.so`, `libmaterialsystem.so`, `libtogl.so`, `libvguimatsurface.so`, `libvphysics.so` and `libGameUI.so` together with the matching `web/game-adapter.js` and generated runtime manifest. The shader device and material system must agree on how to restore a resized WebGL surface. See [HL2 graphics and stress test](HL2-GRAPHICS.md) for the Ultra preset, window sizing and full benchmark results.
+
+The client interpolates the speech time used for facial animation between mixer updates without changing audio playback. An instrumented comparison of the first six one-second windows of the opening speech gave the following results. The counts measure repeated speech timestamps across client frames. The next line starts a new clock.
+
+| Measurement | Baseline | Updated client |
+| --- | ---: | ---: |
+| Repeated speech timestamps | 232 of 364 | 1 of 363 |
+| Largest advance | 46.440 ms | 21.315 ms |
+| Backward steps | 0 | 0 |
+
+The intro shader now selects its existing color conversion for the authored blend when WebGL decodes both sRGB frame textures. The diagnostic draw reported `introscreenspaceeffect_ps20b` with static index 20 and an sRGB target. The opening close-up retained facial detail through the flash. Global brightness settings were unchanged.
+
+To repeat the gameplay check with the regular build, start a new game, reach the train and press F6. Restart Chrome with the same profile and origin and open the save from **Load Game**. Walk forward, save with F6, back up and press F9. Repeat once. Both reloads restored the saved view and kept mouse control. Escape released the pointer and opened the pause menu.
+
+For an object persistence check, pick up a suitcase on the platform, press F6, drop it and press F9. The suitcase should return to the player's hands. Check that a successful save message disappears after about 2.4 seconds, even with two quicksaves in succession. Errors and retry controls must stay visible.
+
+## Local Half-Life 2 demo playback
+
+Chrome completed all 22 files in the *Point Insertion* set from [SourceRuns' HL2DWGBG archive](https://archive.org/details/HL2DWGBG). The engine reported the expected final tick for every file, covering `d1_trainstation_01` through `_04` and a one-tick handoff to `_05`. Brief loading screens between recordings are expected. Demos exercise client rendering, audio and recorded camera movement. Use the live checks above for input, physics, triggers and saves.
+
+Use trusted local recordings for HL2, Episode One or Episode Two with demo protocol 3 and network protocol 24 or 25. All files in a batch must match the selected game. Keep recordings outside the checkout. Each batch accepts up to 32 files, 32 MiB per file and 64 MiB total. In a fresh local Playwright context with `serviceWorkers: 'block'`, stage the recordings in playback order before navigating. Pass the loopback preview root as `localUrl` and an array of private file paths as `files`.
+
+```js
+import { readFileSync } from 'node:fs';
+import { stageDemos, verifyDemoPlayback } from './scripts/hl2-demo.mjs';
+
+const expected = await stageDemos(page, localUrl, files.map(file => readFileSync(file)));
+const lines = [];
+page.on('console', message => {
+  if (message.text().startsWith('[hl2-demo] finished')) lines.push(message.text());
+});
+await page.goto(localUrl);
+await page.click('#play');
+const deadline = Date.now() + 90000 + expected.length * 15000 +
+  expected.reduce((total, file) => total + file.ticks * 15, 0);
+while (lines.length < expected.length && Date.now() < deadline)
+  await page.waitForTimeout(200);
+console.log(verifyDemoPlayback(expected, lines));
+```
+
+Compare each `[hl2-demo] finished t0.dem tick T` line with the expected name and tick in order. The generated names run from `t0` through `tv` to fit the launcher command line. A menu or a timeout before the last line is an incomplete run. A one-tick map handoff can finish before the shell reports a gameplay frame. Check the native completion marker for that file too.
+
+The helper strips recorded console commands and stages the packets and view angles in memory for this page only. The engine uses `+playdemo` for one file or `+startdemos` for a playlist. The test flag `-source-wasm-demo-once` enables completion logging and stops the playlist from looping. Normal launches use the regular menu.
+
+### Browser update check
+
+The December 17 build includes [automatic exposure metering](HL2-GRAPHICS.md#automatic-hdr-exposure)
+in the HL2, episodic and Lost Coast clients. To repeat the update check, save on the
+train and close the game. Update in the same browser profile and use **Load Game**.
+Walk to the standing passenger, press F6, back away and press F9. The earlier save
+and the new quicksave both loaded in foreground Chrome at 2560×1440 Ultra.
+The update reused 3.43 GiB of local content and the run made no network requests
+for game data.
+
+### Crouch-jump playback
+
+For local first-person recordings the helper sets `demo_legacy_rollback 0`.
+This keeps the recorded view angles one tick behind the simulation.
+During a crouch-jump, the player origin and eye offset move in opposite
+directions. Delaying the origin alone can put the camera 36 units below
+standing height just before takeoff. Even with matching ticks, applying
+the linear demo position clears the client's position history and can
+cause a one-frame twitch.
+
+The WebAssembly replay path lets the player entity interpolate both values
+together. It still uses the demo's recorded angles. If any file in the
+playlist comes from a remote server or contains camera edits or cuts,
+the helper leaves the original camera settings in place. Explicit view
+overrides and timedemos also retain their own positioning. Ordinary play
+does not use the replay path.
+
+For a regression check, record a standing crouch, release, then jump and
+press crouch in midair on flat ground. Compare `getpos` eye heights in live
+play and replay. A held crouch should lower the view over about 400 ms
+and raise it over about 200 ms. The jump should start by rising. Use the
+same check on the first `ep1_c17_06` recording from Episode One Done Quick
+around tick 1994. Keep view interpolation enabled and check the final tick.
 
 ## Prepare the private inputs
 
@@ -31,6 +115,12 @@ The SDL audio change dispatches AudioContext access to the main thread. The SDK'
 
 ## Build or relink
 
+The GameUI patch publishes the active VGUI Play, Load or Resume target from `CBasePanel::RunFrame`. The Load Game dialog also reports when it queues a valid selected save. This lets the adapter pair a trusted Enter with the next loading transition while the framework owns pointer capture. The signal contains no save name.
+
+Rebuild the private GameUI library before relinking the main launcher. A relink-only build checks the private patch state. For an incremental private build, `python3 scripts/apply-thread-bridge.py --menu-output NEW_PRIVATE_DIR PRIVATE_SOURCE_ROOT` writes separate patched BasePanel and LoadGameDialog translation units plus a header after checking the source pin. Compile both units using the matching GameUI flags and replace their objects in the original link command. Keep the source checkout and known-good output intact.
+
+The generated launcher passes through `scripts/stage-side-controller.mjs --instrument-swap` during the regular build. This wraps only the side-module import of SDL_GL_SwapWindow on the game pthread. The native presentation counter is shared once with the browser. The script rejects unknown SDK dispatch layouts. A changed Emscripten version needs a new review of the symbol dispatch and runtime contracts.
+
 Within that prepared container:
 
 ```sh
@@ -40,7 +130,13 @@ SOURCE_WASM_JOBS=12 \
 bash /wasm-games/source-wasm/scripts/build-side-modules.sh
 ```
 
-The script runs Waf directly with `--notests -4 --togles --emscripten --build-games=hl2`. Its default build directory is `/source-engine/build-side-hl2`; `SOURCE_WASM_BUILD_DIR` can select another private directory. The reference `emscripten/pkgconfig` directory supplies the SDL configuration. Neither `emscripten/build.sh` nor its Portal pre/post scripts are modified or used.
+The script runs Waf directly with `--notests -4 --togles --emscripten` and the
+game selected by `SOURCE_WASM_GAME` (`hl2` by default, `lostcoast`, `portal` or `episodic`). Its default
+directory is `/source-engine/build-side-${SOURCE_WASM_GAME}`;
+`SOURCE_WASM_BUILD_DIR` can select another private directory. Cached builds and
+output references reject a different game's modules. The reference `emscripten/pkgconfig` supplies
+SDL configuration. Neither `emscripten/build.sh` nor its Portal pre/post scripts
+are modified or used.
 
 Before building, `apply-side-module-patches.py` installs the authored module-name helper and patches the private loader at two checked anchors. It resolves `/game/bin/filesystem_stdio.so`, mod-relative paths and backslash paths to the preloaded basename. The upstream loader only removed an initial `/bin/`, which broke the adapter's absolute VFS paths. Patch application is idempotent and rejects unknown contexts; `--relink-only` verifies that the native patch is already present.
 

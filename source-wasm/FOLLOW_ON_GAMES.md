@@ -1,6 +1,12 @@
 # Follow-on Source games: local data audit
 
-Local installation inventory from September 7, 2026.
+**December 16, 2026** · The shared Half-Life 2 install for build **19307283** includes Lost Coast's game info, archive directory, two archive chunks and four BSPs. The standalone 340 manifest still lists **16425450**. The [Lost Coast build](LOST-COAST.md) completed the campaign in Chrome with normal damage enabled. The client also played all 38,993 ticks of the E3 recording.
+
+**2026-09-12:** [Portal is deployed and Chrome-tested](PORTAL-RUNBOOK.md).
+**December 16, 2026** · [Episode One and Episode Two](EPISODES-RUNBOOK.md) passed individual map checks in Chrome. The shared episodic build also completed the [graphics benchmark](HL2-GRAPHICS.md#episode-results) under both game manifests.
+The September 7 audit below is historical; use the episode runbook for current evidence.
+
+Audited **2026-09-07, America/New_York**. Base Half-Life 2 remains the active task in the earlier build notes; Portal and the HL2 follow-ons are queued. This audit did not download, change branches, extract data, build another game, or change any preview.
 
 Paths under `common/` are relative to the Steam library’s `steamapps/` directory. Manifest files use `steamapps/appmanifest_<AppID>.acf`. A manifest or directory by itself is not proof of a complete, compatible install.
 

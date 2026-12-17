@@ -5,8 +5,9 @@ import path from 'node:path';
 
 const cdpBase = process.env.GOLDSOURCE_CDP || 'http://127.0.0.1:9225';
 const gameBase = process.env.GOLDSOURCE_TEST_URL || 'http://127.0.0.1:4300';
-const timeoutMs = Number(process.env.GOLDSOURCE_TEST_TIMEOUT || 180000);
-const frameTime = String(process.env.GOLDSOURCE_INTRO_FRAME_TIME || '0.1');
+const timeoutMs = Number(process.env.GOLDSOURCE_TEST_TIMEOUT || 600000);
+const frameTime = Number(process.env.GOLDSOURCE_INTRO_FRAME_TIME || 0);
+assert(Number.isFinite(frameTime) && frameTime >= 0, 'Invalid GOLDSOURCE_INTRO_FRAME_TIME');
 const outputIndex = process.argv.indexOf('--output');
 const outputPath = outputIndex < 0 ? '' : String(process.argv[outputIndex + 1] || '').trim();
 if (outputIndex >= 0) assert(outputPath, '--output requires a report path.');
@@ -82,7 +83,7 @@ class CdpPage {
 
   async evaluate(expression) {
     const result = await this.call('Runtime.evaluate', {
-      expression, awaitPromise: true, returnByValue: true
+      expression, awaitPromise: true, returnByValue: true, userGesture: true
     });
     if (result.exceptionDetails) {
       throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text || 'Browser evaluation failed.');
@@ -95,7 +96,7 @@ class CdpPage {
     let last;
     while (Date.now() < deadline) {
       last = await this.evaluate(`(() => ({
-        ready: !document.getElementById('play')?.disabled,
+        ready: document.getElementById('play')?.disabled === false,
         state: document.documentElement.dataset.goldsourceState || '',
         shell: document.documentElement.dataset.shellEngineState || '',
         running: Boolean(globalThis.__csXash?.running),
@@ -118,15 +119,6 @@ class CdpPage {
 async function newPage(url) {
   const target = await json(`${cdpBase}/json/new?${encodeURIComponent(url)}`, { method: 'PUT' });
   return new CdpPage(target).connect();
-}
-
-async function closeStalePages() {
-  for (const target of await json(`${cdpBase}/json/list`)) {
-    if (target.type === 'page' && target.url.startsWith(`${gameBase}/?`) &&
-        (target.url.includes('campaignproof=') || target.url.includes('introproof='))) {
-      await fetch(`${cdpBase}/json/close/${target.id}`).catch(() => undefined);
-    }
-  }
 }
 
 function uniqueInOrder(values) {
@@ -188,14 +180,13 @@ async function proveCampaign(campaign) {
   }
 }
 
-await closeStalePages();
 const browser = await json(`${cdpBase}/json/version`);
 const results = [];
 for (const campaign of campaigns) results.push(await proveCampaign(campaign));
 const report = {
   schemaVersion: 1,
   generatedAt: new Date().toISOString(),
-  browser: { product: browser.Browser, debuggerUrl: browser.webSocketDebuggerUrl },
+  browser: { product: browser.Browser },
   gameBase,
   acceleratedFrameTime: Number(frameTime),
   passed: results.length,

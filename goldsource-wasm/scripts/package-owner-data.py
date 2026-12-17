@@ -10,7 +10,13 @@ import shutil
 import stat
 import zipfile
 
-GAME_DIRS = ("valve", "bshift", "gearbox", "cstrike")
+VARIANTS = {
+    "half-life": "valve",
+    "blue-shift": "bshift",
+    "opposing-force": "gearbox",
+    "counter-strike": "cstrike",
+}
+GAME_DIRS = tuple(VARIANTS.values())
 NATIVE_SUFFIXES = {".dll", ".dylib", ".so", ".exe"}
 USER_FILES = {
     "autoexec.cfg", "cached.wad", "config.cfg", "custom.hpk",
@@ -68,10 +74,17 @@ def build_archive(source: Path, target: Path):
     return {"file": target.name, "files": len(files), "size": target.stat().st_size, "sha256": digest}
 
 
+def game_icon(source: Path, game: str):
+    icon = source / "game.ico"
+    if game == "cstrike" and not icon.is_file():
+        return source / "cstrike.ico"
+    return icon
+
+
 def build_icons(source: Path, output: Path, game: str):
     from PIL import Image
 
-    icon = source / ("cstrike.ico" if game == "cstrike" and not (source / "game.ico").is_file() else "game.ico")
+    icon = game_icon(source, game)
     if not icon.is_file():
         raise FileNotFoundError(f"Required icon is missing: {icon}")
     with Image.open(icon) as image:
@@ -93,23 +106,42 @@ def build_icons(source: Path, output: Path, game: str):
         return result
 
 
-def main():
+def game_dirs(variants):
+    if not variants:
+        return GAME_DIRS
+    selected = {VARIANTS[variant] for variant in variants}
+    # The expansions and Counter-Strike also mount the base resources.
+    return tuple(game for game in GAME_DIRS if game == "valve" or game in selected)
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("install", type=Path, help="Half-Life install containing valve/bshift/gearbox/cstrike")
+    parser.add_argument("install", type=Path, help="Half-Life install containing valve and the selected games")
     parser.add_argument("output", type=Path, help="output directory kept outside the repository")
-    args = parser.parse_args()
+    parser.add_argument("--variant", action="append", choices=VARIANTS,
+                        help="package this game and its base files (repeatable, default: all games)")
+    args = parser.parse_args(argv)
     install = args.install.resolve()
     output = args.output.resolve()
-    if not all((install / game).is_dir() for game in GAME_DIRS):
-        parser.error(f"{install} must contain: {', '.join(GAME_DIRS)}")
+    games = game_dirs(args.variant)
+    for game in games:
+        directory = install / game
+        if not directory.is_dir():
+            parser.error(f"missing game directory: {directory}")
+        if output.is_relative_to(directory.resolve()):
+            parser.error(f"choose an output directory outside {directory}")
+        if not (directory / "liblist.gam").is_file():
+            parser.error(f"missing game descriptor: {directory / 'liblist.gam'}")
+        if not game_icon(directory, game).is_file():
+            parser.error(f"missing icon in {directory}")
 
     report = {}
-    for game in GAME_DIRS:
+    icon_dir = output / "icons"
+    icon_dir.mkdir(parents=True, exist_ok=True)
+    for game in games:
         target = output / f"{game}-owner.pk3"
         report[game] = build_archive(install / game, target)
         descriptor = install / game / "liblist.gam"
-        if not descriptor.is_file():
-            raise FileNotFoundError(f"Required game descriptor is missing: {descriptor}")
         descriptor_target = output / f"{game}-liblist.gam"
         shutil.copyfile(descriptor, descriptor_target)
         report[game]["descriptor"] = {
@@ -117,11 +149,11 @@ def main():
             "size": descriptor_target.stat().st_size,
             "sha256": hashlib.sha256(descriptor_target.read_bytes()).hexdigest(),
         }
-        icon = install / game / ("cstrike.ico" if game == "cstrike" and not (install / game / "game.ico").is_file() else "game.ico")
+        icon = game_icon(install / game, game)
         icon_target = output / "owner-icons" / f"{game}.ico"
         icon_target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(icon, icon_target)
-        report[game]["icons"] = build_icons(install / game, output, game)
+        report[game]["icons"] = build_icons(install / game, icon_dir, game)
     print(json.dumps(report, indent=2, sort_keys=True))
 
 

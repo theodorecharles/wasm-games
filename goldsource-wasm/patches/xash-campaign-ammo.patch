@@ -1,0 +1,160 @@
+diff --git a/engine/server/server.h b/engine/server/server.h
+--- a/engine/server/server.h
++++ b/engine/server/server.h
+@@ -505,4 +505,5 @@
+ //
+ void SV_Physics( void );
++qboolean SV_IsAmmoTrigger( const edict_t *ent );
+ qboolean SV_InitPhysicsAPI( void );
+ void SV_CheckVelocity( edict_t *ent );
+diff --git a/engine/server/sv_phys.c b/engine/server/sv_phys.c
+--- a/engine/server/sv_phys.c
++++ b/engine/server/sv_phys.c
+@@ -784,4 +784,16 @@
+ }
+ 
++// Standard campaign ammo has a 32 x 32 x 16 pickup trigger. Its center can
++// be clear even when that box overlaps a wall or the shelf above it.
++qboolean SV_IsAmmoTrigger( const edict_t *ent )
++{
++	return svs.maxclients == 1 && ent->v.movetype == MOVETYPE_TOSS &&
++		ent->v.solid == SOLID_TRIGGER && !FBitSet( ent->v.flags, FL_KILLME | FL_DORMANT ) &&
++		!FBitSet( ent->v.effects, EF_NODRAW ) &&
++		ent->v.mins[0] == -16 && ent->v.mins[1] == -16 && ent->v.mins[2] == 0 &&
++		ent->v.maxs[0] == 16 && ent->v.maxs[1] == 16 && ent->v.maxs[2] == 16 &&
++		!Q_strnicmp( SV_ClassName( ent ), "ammo_", 5 );
++}
++
+ /*
+ ============
+@@ -809,4 +821,15 @@
+ 
+ 	trace = SV_Move( ent->v.origin, ent->v.mins, ent->v.maxs, end, type, ent, monsterClip );
++
++	// An all-solid sweep can still have fraction 1. Repeating that move
++	// under gravity sinks a pickup through the floor. In this case only,
++	// sweep the base of the model and keep the full trigger for touches.
++	if( trace.allsolid && !blocked && !lpush[0] && !lpush[1] && lpush[2] < 0 &&
++		SV_IsAmmoTrigger( ent ) )
++	{
++		trace_t point = SV_Move( ent->v.origin, vec3_origin, vec3_origin, end, type, ent, monsterClip );
++		if( !point.startsolid && !point.allsolid )
++			trace = point;
++	}
+ 
+ 	if( trace.fraction != 0.0f )
+diff --git a/engine/server/sv_save.c b/engine/server/sv_save.c
+--- a/engine/server/sv_save.c
++++ b/engine/server/sv_save.c
+@@ -1688,4 +1688,105 @@
+ }
+ 
++// Older saves can contain pickups that have already fallen through a
++// shelf. Keep the existing entities, including their normal touch handlers.
++typedef struct
++{
++	edict_t *ent;
++	vec3_t spawn;
++	int matches;
++} ammo_placement_t;
++
++static void RestoreAmmoPlacement( ammo_placement_t *item )
++{
++	edict_t *ent = item->ent;
++	trace_t box, floor;
++
++	if( item->matches != 1 || item->spawn[2] <= ent->v.origin[2] )
++		return;
++
++	// Require both the original trigger overlap and a static floor
++	// between the two positions. A pickup can have landed on a lower
++	// shelf, so testing solid contents at the saved origin isn't enough.
++	SV_ClipMoveToEntity( EDICT_NUM( 0 ), item->spawn, ent->v.mins, ent->v.maxs, item->spawn, &box );
++	if( !box.allsolid )
++		return;
++	SV_ClipMoveToEntity( EDICT_NUM( 0 ), item->spawn, vec3_origin, vec3_origin, ent->v.origin, &floor );
++	if( floor.allsolid || floor.startsolid || floor.fraction >= 1.0f ||
++		floor.plane.normal[2] <= 0.7f || floor.endpos[2] <= ent->v.origin[2] + 0.03125f )
++		return;
++
++	VectorCopy( item->spawn, ent->v.origin );
++	ClearBits( ent->v.flags, FL_ONGROUND );
++	ent->v.groundentity = NULL;
++	SV_LinkEdict( ent, false );
++}
++
++static void RestoreAmmoTriggers( SAVERESTOREDATA *saved )
++{
++	ammo_placement_t *items = NULL;
++	int i, count = 0;
++	char *data;
++	string key;
++	char value[2048];
++
++	if( svs.maxclients != 1 || !sv.worldmodel || !sv.worldmodel->entities )
++		return;
++
++	for( i = 0; i < saved->tableCount; i++ )
++	{
++		edict_t *ent = saved->pTable[i].pent;
++		if( !SV_IsValidEdict( ent ) || !SV_IsAmmoTrigger( ent ) ||
++			!VectorIsNull( ent->v.velocity ) || !VectorIsNull( ent->v.basevelocity ))
++			continue;
++		if( !items )
++			items = Mem_Calloc( host.mempool, saved->tableCount * sizeof( *items ));
++		items[count++].ent = ent;
++	}
++	if( !count )
++		return;
++
++	// Scan the entity lump once. Class and both horizontal coordinates
++	// must match exactly. Leave stacked or ambiguous placements alone.
++	data = sv.worldmodel->entities;
++	while(( data = COM_ParseFile( data, key, sizeof( key ))) != NULL )
++	{
++		string name = "", origin = "";
++		vec3_t pos;
++		char *start = origin;
++		if( Q_strcmp( key, "{" ))
++			goto done;
++		for( ;; )
++		{
++			if(( data = COM_ParseFile( data, key, sizeof( key ))) == NULL )
++				goto done;
++			if( !Q_strcmp( key, "}" ))
++				break;
++			if(( data = COM_ParseFile( data, value, sizeof( value ))) == NULL )
++				goto done;
++			if( !Q_stricmp( key, "classname" ))
++				Q_strncpy( name, value, sizeof( name ));
++			else if( !Q_stricmp( key, "origin" ))
++				Q_strncpy( origin, value, sizeof( origin ));
++		}
++		if( Q_strnicmp( name, "ammo_", 5 ) || !origin[0] || !COM_ParseVector( &start, pos, 3 ))
++			continue;
++
++		for( i = 0; i < count; i++ )
++		{
++			edict_t *ent = items[i].ent;
++			if( pos[0] != ent->v.origin[0] || pos[1] != ent->v.origin[1] ||
++				Q_stricmp( name, SV_ClassName( ent )))
++				continue;
++			VectorCopy( pos, items[i].spawn );
++			items[i].matches++;
++		}
++	}
++
++	for( i = 0; i < count; i++ )
++		RestoreAmmoPlacement( &items[i] );
++done:
++	Mem_Free( items );
++}
++
+ /*
+ =============
+@@ -1754,4 +1855,5 @@
+ 	}
+ 
++	RestoreAmmoTriggers( pSaveData );
+ 	LoadClientState( pSaveData, level, changelevel, false );
+ 

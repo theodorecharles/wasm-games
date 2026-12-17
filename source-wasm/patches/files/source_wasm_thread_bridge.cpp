@@ -54,6 +54,38 @@ int ReadState() {
     return engineClient->IsPaused() ? 4 : 3;
 }
 
+// The launcher offers this preset for Half-Life 2 and its episodes. Snapshot the
+// active values so leaving Ultra restores the user's earlier choices.
+static void ApplyUltraDetail(bool selected) {
+    struct Detail { const char *name; int value, previous; bool set; };
+    static Detail settings[] = {
+        { "mat_forceaniso", 16, 0, false },
+        { "mat_trilinear", 1, 0, false },
+        { "mat_bumpmap", 1, 0, false },
+        { "mat_specular", 1, 0, false },
+        { "mat_colorcorrection", 1, 0, false },
+        { "mat_motion_blur_enabled", 0, 0, false },
+        { "r_WaterDrawRefraction", 1, 0, false },
+        { "r_3dsky", 1, 0, false },
+        { "r_shadows", 1, 0, false },
+        { "r_shadowrendertotexture", 1, 0, false },
+        { "r_waterforceexpensive", 1, 0, false },
+        { "r_waterforcereflectentities", 1, 0, false }
+    };
+    for (Detail &setting : settings) {
+        if (selected == setting.set) continue;
+        ConVar *var = g_pCVar->FindVar(setting.name);
+        if (!var) continue;
+        if (selected) {
+            setting.previous = var->GetInt();
+            if (setting.previous != setting.value) var->SetValue(setting.value);
+        } else if (var->GetInt() == setting.value && setting.value != setting.previous) {
+            var->SetValue(setting.previous);
+        }
+        setting.set = selected;
+    }
+}
+
 bool ApplyPreferences(char *payload) {
     char *profile = strchr(payload, '\n');
     if (!profile || !g_pCVar) return false;
@@ -64,9 +96,10 @@ bool ApplyPreferences(char *payload) {
         const unsigned char c = payload[i];
         if (c < 32 || c > 126 || c == '<' || c == '>' || c == '"' || c == '`') return false;
     }
+    const bool ultra = !strcmp(profile, "ultra");
     int selected;
     if (!strcmp(profile, "default")) selected = 0;
-    else if (!strcmp(profile, "quality")) selected = 1;
+    else if (ultra || !strcmp(profile, "quality")) selected = 1;
     else if (!strcmp(profile, "performance")) selected = 2;
     else return false;
     const char *names[] = { "name", "mat_picmip", "r_rootlod", "mat_reducefillrate" };
@@ -78,6 +111,7 @@ bool ApplyPreferences(char *payload) {
     }
     variables[0]->SetValue(payload);
     for (int i = 1; i < 4; ++i) variables[i]->SetValue(values[selected][i - 1]);
+    ApplyUltraDetail(ultra);
     return true;
 }
 }

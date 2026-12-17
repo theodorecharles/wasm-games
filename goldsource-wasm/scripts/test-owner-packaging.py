@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Exercise the real owner packager using generated, non-retail fixtures."""
 import importlib.util
+import contextlib
+import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 spec = importlib.util.spec_from_file_location("owner_packager", Path(__file__).with_name("package-owner-data.py"))
@@ -16,6 +19,49 @@ stage_spec.loader.exec_module(stager)
 
 
 class OwnerPackagingTests(unittest.TestCase):
+    def test_campaign_packages_match_declared_paths(self):
+        manifest = Path(__file__).resolve().parents[1] / "web/wasm-game-data.json"
+        variants = json.loads(manifest.read_text())["variants"]
+        self.assertEqual(packager.game_dirs(None), ("valve", "bshift", "gearbox", "cstrike"))
+        self.assertEqual(packager.game_dirs(["opposing-force", "blue-shift", "blue-shift"]),
+                         ("valve", "bshift", "gearbox"))
+
+        # Keep Pillow optional for the fixture suite. Exercise all path selection
+        # and actual archive, descriptor and source icon I/O in the CLI.
+        def fixture_icons(source, output, game):
+            for size in (192, 512):
+                (output / f"{game}-icon-{size}.png").write_bytes(b"fixture")
+            return {}
+
+        with tempfile.TemporaryDirectory() as temp, patch.object(packager, "build_icons", fixture_icons):
+            for variant, name in packager.VARIANTS.items():
+                with self.subTest(variant=variant):
+                    root = Path(temp, variant)
+                    install, output = root / "install", root / "data/goldsource"
+                    for game in {"valve", name}:
+                        src = install / game
+                        src.mkdir(parents=True)
+                        (src / "liblist.gam").write_text(game)
+                        (src / ("cstrike.ico" if game == "cstrike" else "game.ico")).write_bytes(b"icon")
+                    report = io.StringIO()
+                    with contextlib.redirect_stdout(report):
+                        packager.main([str(install), str(output), "--variant", variant])
+                    self.assertEqual(set(json.loads(report.getvalue())), {"valve", name})
+                    for entry in variants[variant]["files"]:
+                        self.assertTrue((root / "data" / entry["path"]).is_file(), entry["path"])
+                    self.assertEqual((output / "owner-icons" / f"{name}.ico").read_bytes(), b"icon")
+
+    def test_missing_expansion_leaves_no_partial_package(self):
+        with tempfile.TemporaryDirectory() as temp:
+            install, output = Path(temp, "install"), Path(temp, "output")
+            (install / "valve").mkdir(parents=True)
+            (install / "valve/liblist.gam").touch()
+            (install / "valve/game.ico").touch()
+            with contextlib.redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit):
+                packager.main([str(install), str(output), "--variant", "blue-shift"])
+            self.assertIn("bshift", error.getvalue())
+            self.assertFalse(output.exists())
+
     def test_random_access_archives_are_stored(self):
         with tempfile.TemporaryDirectory(prefix="goldsource-owner-test-") as root:
             root = Path(root)

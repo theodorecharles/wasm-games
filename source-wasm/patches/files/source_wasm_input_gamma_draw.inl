@@ -28,8 +28,9 @@
             m_boundDrawFBO ? GL_COLOR_ATTACHMENT0 : GL_BACK,
             GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING, &encoding);
         const float *tone = m_programParamsF[kGLMFragmentProgram].m_values[30];
-        printf("[source-input] bucket=%d shader=%.70s combo=%d program=%u fbo=%u encoding=0x%x decodeExtension=%d tone=%g,%g,%g,%g",
-            bucket, shader, fragment ? fragment->m_labelCombo : -1, m_pBoundPair->m_program,
+        printf("[source-input] bucket=%d shader=%.70s staticIndex=%d combo=%d program=%u fbo=%u encoding=0x%x decodeExtension=%d tone=%g,%g,%g,%g",
+            bucket, shader, fragment ? fragment->m_labelIndex : -1,
+            fragment ? fragment->m_labelCombo : -1, m_pBoundPair->m_program,
             m_boundDrawFBO ? m_boundDrawFBO->m_name : 0, unsigned(encoding), int(gGL->m_bHave_GL_EXT_texture_sRGB_decode),
             double(tone[0]), double(tone[1]), double(tone[2]), double(tone[3]));
         for (int sampler = 0; fragment && sampler < GLM_SAMPLER_COUNT; ++sampler) {

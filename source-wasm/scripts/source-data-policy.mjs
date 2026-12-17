@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, lstatSync, openSync, readSync, closeSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { verifiedCampaignRecipe } from './hl2-campaigns.js';
 
 export const HL2_STEAM_ROOT = process.env.HL2_STEAM_ROOT
   || '/home/ted/.steam/debian-installation/steamapps/common/Half-Life 2';
@@ -143,7 +144,12 @@ export const BROWSER_POLICY_RELS = Object.freeze([
   'hl2/gameinfo.txt',
   'hl2/steam.inf',
   'portal/gameinfo.txt',
-  'portal/steam.inf'
+  'portal/steam.inf',
+  'episodic/gameinfo.txt',
+  'episodic/steam.inf',
+  'ep2/gameinfo.txt',
+  'ep2/steam.inf',
+  'lostcoast/gameinfo.txt'
 ]);
 
 export function describeFileSlim(ownerRoot, relPath) {
@@ -201,12 +207,22 @@ export async function buildVariantPolicy(variant, ownerRoot, rels, options = {})
 }
 
 export function ownerRootRecipe(ownerRoot) {
-  if (existsSync(path.join(ownerRoot, 'portal', 'gameinfo.txt'))) {
-    return 'steam-portal-v1';
-  }
   const receipt = path.join(ownerRoot, '.source-wasm-owner.json');
   if (existsSync(receipt)) {
     const owner = JSON.parse(readFileSync(receipt, 'utf8'));
+    const campaign = verifiedCampaignRecipe(owner);
+    if (campaign) return campaign;
+    if (owner.recipe === 'steam-portal-legacy-shaders-v1') {
+      if (owner.buildId !== '19017868' || owner.appId !== 400 || owner.crcVerified !== true
+          || owner.shaderAppId !== 220 || owner.shaderBuildId !== '12694556') throw new Error('unexpected Portal shader receipt');
+      return owner.recipe;
+    }
+    if (owner.recipe === 'steam-portal-loose-v1') {
+      if (owner.buildId !== '19017868' || owner.appId !== 400 || owner.crcVerified !== true) {
+        throw new Error('unexpected Portal owner-data receipt');
+      }
+      return owner.recipe;
+    }
     if (owner.recipe === 'steam-legacy-loose-v1') {
       if (owner.buildId !== '12694556' || owner.beta !== 'steam_legacy' || owner.appId !== 220) {
         throw new Error('unexpected Steam legacy owner-data receipt');
@@ -214,6 +230,7 @@ export function ownerRootRecipe(ownerRoot) {
       return owner.recipe;
     }
   }
+  if (existsSync(path.join(ownerRoot, 'portal', 'gameinfo.txt'))) return 'steam-portal-v1';
   if (isLooseOwnerRoot(ownerRoot)) return 'goty-2014-plus-legacy-shaders-v1';
   return 'steam-legacy-hl2-v1';
 }
@@ -225,7 +242,8 @@ export async function buildRootPolicy(ownerRoot = HL2_OWNER_ROOT, options = {}) 
   }
   const loose = isLooseOwnerRoot(ownerRoot);
   const byVariant = loose
-    ? { hl2: walkOwnerFiles(ownerRoot) }
+    ? { [['lostcoast', 'ep2', 'episodic', 'portal', 'hl2'].find(game => existsSync(path.join(ownerRoot, game, 'gameinfo.txt')))]: walkOwnerFiles(ownerRoot)
+      .filter(rel => !rel.split('/').some(part => part.startsWith('.'))) }
     : variantFileRels(ownerRoot);
   const version = ownerRootRecipe(ownerRoot);
   const variants = {};

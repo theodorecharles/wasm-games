@@ -1,5 +1,7 @@
 # GoldSrc campaign browser proof
 
+For the three single-player games, see the [December campaign results and test instructions](../CAMPAIGNS.md). These include the separate Blue Shift build, Uplink checkpoint checks, a restore after restarting Chrome and coverage of 186 maps.
+
 ## Current repair checkpoint
 
 [Counter-Strike managed-match menu](CS-MANAGED-MENU-2026-09-06.md) is installed

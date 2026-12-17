@@ -1,0 +1,77 @@
+diff --git a/engine/server/sv_save.c b/engine/server/sv_save.c
+--- a/engine/server/sv_save.c
++++ b/engine/server/sv_save.c
+@@ -890,5 +890,5 @@
+ =============
+ */
+-static SAVERESTOREDATA *LoadSaveData( const char *level )
++static SAVERESTOREDATA *LoadSaveData( const char *level, qboolean optional )
+ {
+ 	int		tokenSize, tableCount;
+@@ -902,4 +902,9 @@
+ 
+ 	Q_snprintf( name, sizeof( name ), DEFAULT_SAVE_DIRECTORY "%s.HL1", level );
++	// A first visit has no stored map state. Still report read failures
++	// for existing files, explicit loads and the level we just left.
++	if( optional && !FS_FileExists( name, true ))
++		return NULL;
++
+ 	Con_Printf( "Loading game from %s...\n", name );
+ 
+@@ -1168,5 +1173,10 @@
+ 		trace_t	tr;
+ 
+-		Con_Printf( S_ERROR "RestoreDecal: couldn't restore entity index %i\n", entry->entityIndex );
++		// An origin brush stores local coordinates. Without the brush
++		// they cannot identify a matching surface in another level.
++		if( !FBitSet( flags, FDECAL_USE_LANDMARK ))
++			return;
++
++		Con_Reportf( "RestoreDecal: tracing adjacent surface for entity %i\n", entry->entityIndex );
+ 
+ 		VectorCopy( entry->position, testspot );
+@@ -1187,5 +1197,12 @@
+ 			{
+ 				entityIndex = pfnIndexOfEdict( tr.ent );
+-				if( entityIndex > 0 ) modelIndex = tr.ent->v.modelindex;
++				if( entityIndex > 0 )
++				{
++					if( !CanProjectBrushDecal( tr.ent, false ))
++						return;
++					modelIndex = tr.ent->v.modelindex;
++					// The trace returned a world-space point on a new brush.
++					ClearBits( flags, FDECAL_LOCAL_SPACE );
++				}
+ 				SV_CreateDecal( &sv.signon, tr.endpos, decalIndex, entityIndex, modelIndex, flags, entry->scale );
+ 			}
+@@ -1488,5 +1505,7 @@
+ 					pent = SV_CreateNamedEntity( pent, pTable->classname );
+ 				}
+-				else if(( pTable->id > 0 ) && ( pTable->id < svs.maxclients + 1 ))
++				// Inactive neighbors can have a removed player slot. Only
++				// restore or validate the player transferring into this map.
++				else if( active && pTable->id > 0 && pTable->id <= svs.maxclients )
+ 				{
+ 					edict_t	*ed = EDICT_NUM( pTable->id );
+@@ -1496,5 +1515,5 @@
+ 
+ 					// create the player
+-					if( active && SV_IsValidEdict( ed ))
++					if( SV_IsValidEdict( ed ))
+ 						pent = SV_CreateNamedEntity( ed, pTable->classname );
+ 				}
+@@ -1684,5 +1703,5 @@
+ 	int		i;
+ 
+-	pSaveData = LoadSaveData( level );
++	pSaveData = LoadSaveData( level, changelevel );
+ 	if( !pSaveData ) return 0; // couldn't load the file
+ 
+@@ -2011,5 +2030,6 @@
+ 		if( test < i ) continue;
+ 
+-		pSaveData = LoadSaveData( currentLevelData.levelList[i].mapName );
++		pSaveData = LoadSaveData( currentLevelData.levelList[i].mapName,
++			Q_stricmp( currentLevelData.levelList[i].mapName, pOldLevel ) != 0 );
+ 
+ 		if( pSaveData )

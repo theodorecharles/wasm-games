@@ -23,7 +23,9 @@ if (!existsSync(path.join(HL2_OWNER_ROOT, 'hl2', 'gameinfo.txt'))
 
 const version = ownerRootRecipe(HL2_OWNER_ROOT);
 const variants = {};
-for (const variant of ['hl2', 'portal']) {
+const selectedGame = process.env.SOURCE_WASM_GAME;
+if (selectedGame && !['hl2', 'portal', 'episodic', 'ep2', 'lostcoast'].includes(selectedGame)) throw new Error('Unknown SOURCE_WASM_GAME');
+for (const variant of selectedGame ? [selectedGame] : ['hl2', 'portal', 'episodic', 'ep2', 'lostcoast']) {
   const files = BROWSER_POLICY_RELS
     .filter((rel) => rel.startsWith(`${variant}/`))
     .filter((rel) => existsSync(path.join(HL2_OWNER_ROOT, rel)))
@@ -32,7 +34,7 @@ for (const variant of ['hl2', 'portal']) {
     variants[variant] = { namespace: `source-${variant}`, version, files };
   }
 }
-if (!variants.hl2 && !variants.portal) {
+if (!Object.keys(variants).length) {
   throw new Error(`owner root has no browser policy files: ${HL2_OWNER_ROOT}`);
 }
 const browser = toBrowserPolicy({

@@ -17,11 +17,15 @@ def replace_once(text, original, replacement, label):
 
 
 arguments = sys.argv[1:]
+menu_output = None
+if len(arguments) == 3 and arguments[0] == "--menu-output":
+    menu_output = pathlib.Path(arguments[1]).resolve()
+    arguments = arguments[2:]
 check_only = arguments[:1] == ["--check"]
 if check_only:
     arguments = arguments[1:]
 if len(arguments) != 1:
-    raise SystemExit("Usage: apply-thread-bridge.py [--check] PRIVATE_SOURCE_ROOT")
+    raise SystemExit("Usage: apply-thread-bridge.py [--check | --menu-output NEW_PRIVATE_DIR] PRIVATE_SOURCE_ROOT")
 root = pathlib.Path(arguments[0]).resolve()
 package = pathlib.Path(__file__).resolve().parent.parent
 reference = json.loads((package / "side-module-reference.json").read_text())
@@ -67,8 +71,38 @@ patch("appframework/sdlmgr.cpp",
       '\t\t// Browser capture is owned by the framework. SDL still observes\n\t\t// pointerlockchange and delivers actual relative/absolute mouse events.\n#ifndef __EMSCRIPTEN__\n\t\tSDL_SetWindowGrab( m_Window, bWindowGrab );\n\t\tSDL_SetRelativeMouseMode( bRelativeMouseMode );\n#endif', "framework pointer capture ownership")
 for name in ("source_wasm_thread_bridge.h", "source_wasm_thread_bridge.cpp"):
     changes[root / "engine" / name] = (package / "patches/files" / name).read_text()
+patch("gameui/BasePanel.cpp", '#include "tier0/memdbgon.h"',
+      '#ifdef __EMSCRIPTEN__\n#include <emscripten.h>\n#include "vgui/IPanel.h"\n#include "source_wasm_menu_target.h"\n#endif\n#include "tier0/memdbgon.h"',
+      "VGUI target publisher")
+patch("gameui/BasePanel.cpp", "void CBasePanel::RunFrame()\n{\n\tInvalidateLayout();",
+      "void CBasePanel::RunFrame()\n{\n#ifdef __EMSCRIPTEN__\n\tSourceWasmMenuTarget(GetModuleName());\n#endif\n\tInvalidateLayout();",
+      "VGUI capture target refresh")
+target_header = "source_wasm_menu_target.h"
+changes[root / "gameui" / target_header] = (package / "patches/files" / target_header).read_text()
+patch("gameui/LoadGameDialog.cpp", '#include "tier0/memdbgon.h"',
+      '#ifdef __EMSCRIPTEN__\n#include <emscripten.h>\n#endif\n#include "tier0/memdbgon.h"',
+      "load selection publisher include")
+queue_load = "engine->ClientCmd_Unrestricted( sz );"
+patch("gameui/LoadGameDialog.cpp", queue_load, queue_load + '''
+#ifdef __EMSCRIPTEN__
+                // Reuse the v3 menu channel. Its original receiver safely
+                // ignores non-integer targets. No save name crosses threads.
+                EM_ASM({
+                    postMessage({cmd: 'callHandler', handler: 'sourceWasmMenuTarget',
+                        args: [{kind: 'loadAccepted', stamp: Date.now()}]});
+                });
+#endif''', "validated Load Game command")
 
 # All anchors and the pin are checked before any private file is changed.
+if menu_output:
+    if package.parent in menu_output.parents or root in menu_output.parents:
+        raise SystemExit("Choose a new private output outside the source trees")
+    menu_output.mkdir(mode=0o700)
+    for file, text in changes.items():
+        if file.parent == root / "gameui":
+            (menu_output / file.name).write_text(text)
+    print(f"Prepared separate GameUI sources at {menu_output}")
+    raise SystemExit(0)
 missing = [file for file, text in changes.items() if not file.is_file() or file.read_text() != text]
 if check_only:
     if missing:

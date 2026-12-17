@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, mkdir, readdir, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -8,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const framework = process.env.WASM_FRAMEWORK_DIR || process.env.WASM_GAME_FRAMEWORK_ROOT || '/home/ted/Development/wasm-game-framework';
+const framework = process.env.WASM_FRAMEWORK_DIR || process.env.WASM_GAME_FRAMEWORK_ROOT || path.resolve(root, '../../wasm-game-framework');
 const passwordAuth = path.join(framework, 'server', 'password-auth.js');
 
 function freePort() {
@@ -171,6 +172,11 @@ server.listen(Number(process.env.WASM_GAME_HTTP_PORT), '127.0.0.1');
   const index = JSON.parse(indexResponse.body.toString('utf8'));
   assert.deepEqual(index.schema, 1);
   assert.equal(index.recipe, 'goty-2014-plus-legacy-shaders-v1');
+  assert.match(index.revision, /^[a-f0-9]{64}$/);
+  assert.equal(index.policySha256['hl2/gameinfo.txt'], createHash('sha256').update('GameInfo\n{\n}\n').digest('hex'));
+  assert.equal((await request(publicPort, '/owner/hl2/small.bin?rev=old', { headers: authHeaders })).status, 409);
+  const raw = await request(publicPort, '/owner/hl2/small.bin?rev=' + index.revision, { headers: authHeaders });
+  assert.equal(raw.body.toString('ascii'), '0123456789');
   const indexed = new Set(index.files.map(row => row[0]));
   assert.ok(indexed.has('hl2/gameinfo.txt'));
   assert.ok(indexed.has('hl2/small.bin'));

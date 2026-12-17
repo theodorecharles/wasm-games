@@ -1,0 +1,54 @@
+diff --git a/engine/server/server.h b/engine/server/server.h
+--- a/engine/server/server.h
++++ b/engine/server/server.h
+@@ -127,4 +127,5 @@
+ 	qboolean		background;	// this is background map
+ 	qboolean		loadgame;		// client begins should reuse existing entity
++	qboolean		autosave_on_connect; // cleared with the rest of the level state
+ 	double		time;		// sv.time += sv.frametime
+ 	double		time_residual;	// unclamped
+diff --git a/engine/server/sv_cmds.c b/engine/server/sv_cmds.c
+--- a/engine/server/sv_cmds.c
++++ b/engine/server/sv_cmds.c
+@@ -490,4 +490,13 @@
+ 	if( sv_autosave.value )
+ 		SV_SaveGame( "autosave" );
++}
++
++// Uplink requests an autosave in its map config, before a client exists.
++// Only support that specific request. Do not store or replay command text.
++static void SV_AutoSaveOnConnect_f( void )
++{
++	if( Cmd_Argc() == 2 && !Q_stricmp( Cmd_Argv( 1 ), "autosave" ) &&
++		svs.maxclients == 1 && !sv.background && !sv.loadgame && !CL_Active() )
++		sv.autosave_on_connect = true;
+ }
+ 
+@@ -1073,4 +1082,5 @@
+ 		Cmd_AddCommand( "savequick", SV_QuickSave_f, "save the game to the quicksave" );
+ 		Cmd_AddCommand( "autosave", SV_AutoSave_f, "save the game to 'autosave' file" );
++		Cmd_AddRestrictedCommand( "ui_cmd_on_connect", SV_AutoSaveOnConnect_f, "request an initial single-player autosave" );
+ 	}
+ 	else if( host.type == HOST_DEDICATED )
+@@ -1112,4 +1122,5 @@
+ 		Cmd_RemoveCommand( "savequick" );
+ 		Cmd_RemoveCommand( "autosave" );
++		Cmd_RemoveCommand( "ui_cmd_on_connect" );
+ 	}
+ 	else if( host.type == HOST_DEDICATED )
+diff --git a/engine/server/sv_main.c b/engine/server/sv_main.c
+--- a/engine/server/sv_main.c
++++ b/engine/server/sv_main.c
+@@ -706,4 +706,12 @@
+ 	// let everything in the world think and move
+ 	if( !SV_RunGameFrame ()) return;
++
++	// The local client is active and the first simulation step has run.
++	if( sv.autosave_on_connect && sv.simulating && CL_Active() )
++	{
++		sv.autosave_on_connect = false;
++		if( sv_autosave.value && !sv.loadgame && !sv.background && svs.maxclients == 1 )
++			SV_SaveGame( "autosave" );
++	}
+ 
+ 	// send messages back to the clients that had packets read this frame

@@ -4,10 +4,16 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build:native": "bash scripts/build-xash-framework.sh && bash scripts/build-opfor-framework.sh && bash scripts/build-cs-menu.sh",
+    "build:game-modules": "bash scripts/build-game-modules.sh",
+    "build:native": "npm run build:game-modules && bash scripts/build-xash-framework.sh && bash scripts/build-opfor-framework.sh && bash scripts/build-expansion-framework.sh bshift && bash scripts/build-cs-menu.sh",
     "build:web": "node scripts/build-web.mjs",
+    "pretest": "node scripts/test-xash-webgl.mjs && node scripts/test-campaign-files.mjs && node scripts/test-save-index.mjs",
     "build": "npm run build:native && npm run build:web",
     "test:campaign-intros": "node scripts/test-campaign-intros-browser.mjs",
+    "test:campaign-maps": "node scripts/test-campaign-maps.mjs",
+    "test:bshift-locker": "python3 scripts/test-bshift-locker.py",
+    "test:bshift-landing": "python3 scripts/test-bshift-landing.py",
+    "test:bshift-tuner": "python3 scripts/test-bshift-tuner.py",
     "test:cs-bots": "node scripts/test-cs-bots-runtime.mjs",
     "test:cs-recovery": "node scripts/test-cs-host-recovery.mjs",
     "test:cs-bridge": "node scripts/test-cs-bridge-runtime.mjs",
@@ -16,16 +22,17 @@
     "test:gateway": "NODE_PATH=server/node_modules node scripts/test-signaling-gateway.cjs",
     "test:owner-packaging": "python3 scripts/test-owner-packaging.py",
     "test:save-hints": "node scripts/test-save-hints.mjs",
+    "test:save-decals": "python3 scripts/test-save-decals.py",
+    "test:campaign-ammo": "python3 scripts/test-campaign-ammo.py",
     "test:cs-menu-globals": "node scripts/test-cs-menu-globals.mjs",
     "test:cs-managed-menu": "node scripts/test-cs-managed-menu.mjs",
-    "test": "node scripts/verify-site-contract.mjs && node scripts/test-adapter-contract.mjs && node scripts/test-cs-endpoint-policy.mjs && node scripts/test-cs-connection-cleanup.mjs && node scripts/test-input-proof.mjs && node scripts/test-cs-host-contract.mjs && python3 scripts/test-owner-packaging.py && node scripts/test-save-hints.mjs && node scripts/test-cs-menu-globals.mjs && node scripts/test-cs-managed-menu.mjs && node ${WASM_FRAMEWORK_DIR:-/home/ted/Development/wasm-game-framework}/scripts/check-game-package.js ${GOLDSOURCE_WEB_DIR:-web}"
+    "test": "node scripts/verify-site-contract.mjs && node scripts/test-adapter-contract.mjs && node scripts/test-cs-endpoint-policy.mjs && node scripts/test-cs-connection-cleanup.mjs && node scripts/test-input-proof.mjs && node scripts/test-cs-host-contract.mjs && python3 scripts/test-owner-packaging.py && node scripts/test-save-hints.mjs && node scripts/test-cs-menu-globals.mjs && node scripts/test-cs-managed-menu.mjs && node ${WASM_FRAMEWORK_DIR:-../../wasm-game-framework}/scripts/check-game-package.js ${GOLDSOURCE_WEB_DIR:-web}"
   },
   "dependencies": {
-    "cs16-client": "0.1.2",
-    "hlsdk-portable": "0.1.2",
     "xash3d-fwgs": "1.2.2"
   },
   "devDependencies": {
-    "esbuild": "0.25.5"
+    "esbuild": "0.25.5",
+    "playwright-core": "1.65.2"
   }
 }

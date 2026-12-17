@@ -1,0 +1,77 @@
+diff --git a/engine/server/sv_save.c b/engine/server/sv_save.c
+--- a/engine/server/sv_save.c
++++ b/engine/server/sv_save.c
+@@ -1073,4 +1073,48 @@
+ }
+ 
++// Decals outlive breakable brushes. Their edict can be freed or reused
++// for a dropped weapon by the time the player saves.
++static qboolean CanProjectBrushDecal( edict_t *owner, qboolean adjacent )
++{
++	const model_t *model;
++	// An adjacent map can replace a brush with world geometry. In that
++	// case RestoreDecal traces the original impact plane on the new map.
++	if( !SV_IsValidEdict( owner ))
++		return adjacent;
++	if( owner->v.modelindex <= 0 )
++		return false;
++	model = SV_ModelHandle( owner->v.modelindex );
++	return model && model->type == mod_brush;
++}
++
++#if !XASH_DEDICATED
++static int KeepAttachedDecals( SAVERESTOREDATA *data, decallist_t *list, int count )
++{
++	int i, kept = 0;
++
++	// Custom game code can restore other types of decals.
++	if( svgame.physFuncs.pfnRestoreDecal )
++		return count;
++
++	for( i = 0; i < count; i++ )
++	{
++		int index = list[i].entityIndex;
++		if( index && !FBitSet( list[i].flags, FDECAL_STUDIO ))
++		{
++			if( index < 0 || index >= data->tableCount )
++				continue;
++			if( !CanProjectBrushDecal( EdictFromTable( data, index ), false ))
++				continue;
++		}
++
++		// Preserve depth order, including world and studio decals.
++		if( kept != i )
++			list[kept] = list[i];
++		kept++;
++	}
++	return kept;
++}
++#endif
++
+ /*
+ =============
+@@ -1091,4 +1135,8 @@
+ 		return;
+ 
++	// EdictFromTable clamps out-of-range indices to unrelated entities.
++	if( entry->entityIndex < 0 || entry->entityIndex >= pSaveData->tableCount )
++		return;
++
+ 	// restore entity and model index
+ 	pEdict = EdictFromTable( pSaveData, entry->entityIndex );
+@@ -1099,4 +1147,9 @@
+ 	// studio decals are handled at game-side
+ 	if( FBitSet( flags, FDECAL_STUDIO ))
++		return;
++
++	// Older saves may still contain marks on destroyed brushes. Never
++	// project those onto a reused slot or the world at local coordinates.
++	if( entry->entityIndex && !CanProjectBrushDecal( pEdict, adjacent ))
+ 		return;
+ 
+@@ -1205,4 +1258,5 @@
+ 
+ 		header.decalCount = ref.dllFuncs.R_CreateDecalList( decalList );
++		header.decalCount = KeepAttachedDecals( pSaveData, decalList, header.decalCount );
+ 
+ 		if( !changelevel ) // sounds won't going across transition

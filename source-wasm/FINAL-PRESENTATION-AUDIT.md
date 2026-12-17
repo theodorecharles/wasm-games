@@ -1,6 +1,6 @@
 # Final presentation encoding audit
 
-The user reported an overly dark image in v8/v9 after the demonstrated duplicate scene-output encoding was removed. The final **v12present** candidate adds a conditional presentation transfer while preserving that scene correction. The user then explicitly requested deployment and stopping, with **no more Chrome testing**. Final-release Chrome verification is deferred; the automated checks and runtime guard below define the stopping point.
+The image in v8/v9 appeared overly dark after the duplicate scene-output encoding was removed. The **v12present** candidate added a conditional presentation transfer while preserving that scene correction. This historical audit covers the automated checks and runtime guard. The [later Chrome check](SIDE-MODULE-BUILD.md#half-life-2-opening-check) covers the updated Half-Life 2 opening.
 
 The pinned native path is `IDirect3DDevice9::Present` → `GLMContext::Present` → `GLMContext::Blit2` with a null destination texture. `gl_blitmode` defaults to 1. Blit2 binds the source as the read framebuffer and framebuffer 0 as the draw framebuffer, selects `GL_BACK`, then calls `glBlitFramebuffer`; equal dimensions select `GL_NEAREST`. The active Wasm `CSDLMgr::ShowPixels` subsequently swaps the SDL window. Source locations are `togles/linuxwin/dxabstract.cpp:2930`, `togles/linuxwin/glmgr.cpp:906`, `:1176`, `:2204`, and `appframework/sdlmgr.cpp:1218` in the private pinned tree. Line numbers can move as diagnostics are applied.
 

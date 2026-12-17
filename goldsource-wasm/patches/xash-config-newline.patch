@@ -1,0 +1,23 @@
+diff --git a/engine/common/host.c b/engine/common/host.c
+--- a/engine/common/host.c
++++ b/engine/common/host.c
+@@ -514,12 +514,11 @@
+ 		Con_Printf( "execing %s\n", Cmd_Argv( 1 ));
+ 
+-	// adds \n at end of the file
+-	// FS_LoadFile always null terminates
+-	if( f[len - 1] != '\n' )
+-	{
+-		Cbuf_InsertTextLen( f, len, len + 1 );
+-		Cbuf_InsertTextLen( "\n", 1, 1 );
+-	}
+-	else Cbuf_InsertTextLen( f, len, len );
++	// InsertText prepends. Submit the script and its final newline together
++	// so the last command cannot absorb the next map's load command.
++	// FS_LoadFile provides one trailing NUL, which this length-based copy
++	// can reuse for the newline without changing the file on disk.
++	if( len > 0 && f[len - 1] != '\n' )
++		f[len++] = '\n';
++	Cbuf_InsertTextLen( (const char *)f, len, len );
+ 
+ 	Mem_Free( f );

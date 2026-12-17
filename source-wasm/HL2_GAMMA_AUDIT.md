@@ -1,5 +1,7 @@
 # HL2 brightness audit — v4/v5 reference runtime
 
+For the December 2026 intro shader change and Chrome observations, see the [Half-Life 2 opening check](SIDE-MODULE-BUILD.md#half-life-2-opening-check).
+
 Read-only source audit, 2026-09-07. Source references use commit `63f8364fe7b22b239e72dfb5f1024665b3a91567` plus the recorded native patches. No gamma adjustment, native edit, build, or browser interaction was performed for this audit.
 
 ## Confirmed state defect
@@ -68,6 +70,14 @@ The concrete residual concern is the **space in which effects run**. `Engine_Pos
 | `r_shader_srgb=1` in `hardwareconfig.cpp:892` and `TransitionTable.cpp:523–528` | Selects shader-baked conversion while requesting hardware writes off. This differs from the observed setting of zero and is not corrected by controlling the translator suffix. |
 
 No post-process, blend, sampler or clear behavior was patched during this audit.
+
+## HDR exposure follow-up, 2026-12-17
+
+The WebGL query returned a boolean for each luminance range. This gave every
+occupied range equal weight, pinning the exposure to the lower limit in
+scenes such as Episode Two's opening train. The HL2 family now samples
+the scene before bloom. See the [measurement and reproduction steps](HL2-GRAPHICS.md#automatic-hdr-exposure).
+This changes the HDR histogram independently of output encoding.
 
 ## Stopping-point status, 2026-09-08 UTC
 

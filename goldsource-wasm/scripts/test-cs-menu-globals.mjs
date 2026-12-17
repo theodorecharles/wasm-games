@@ -9,12 +9,13 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const menuFile = process.env.CS_MENU_WASM || path.join(root, 'native/cs-menu-framework.wasm');
-const clientFiles = fs.readdirSync(path.join(root, 'web/artifacts'))
+const artifacts = path.resolve(process.env.GOLDSOURCE_WEB_DIR || path.join(root, 'web'), 'artifacts');
+const clientFiles = fs.readdirSync(artifacts)
   .filter(name => /^client_emscripten_wasm32-.*\.wasm$/.test(name))
-  .filter(name => WebAssembly.Module.exports(new WebAssembly.Module(fs.readFileSync(path.join(root, 'web/artifacts', name))))
+  .filter(name => WebAssembly.Module.exports(new WebAssembly.Module(fs.readFileSync(path.join(artifacts, name))))
     .some(item => item.name === '_Z21HUD_InitClientWeaponsv'));
 assert.equal(clientFiles.length, 1, 'one unmodified CS client');
-const clientFile = path.join(root, 'web/artifacts', clientFiles[0]);
+const clientFile = path.join(artifacts, clientFiles[0]);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function exercise(file, expectPrivate) {

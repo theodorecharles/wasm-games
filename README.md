@@ -1,15 +1,15 @@
 # WASM Games
 
-WebAssembly ports, engine patches and browser tests for PC and console games. The [game list](#game-list) covers **63 games, expansions and modes**. Single-player and multiplayer have separate rows when they use different builds.
+WebAssembly ports, engine patches and browser tests for PC and console games. The [game list](#game-list) covers **64 games, expansions and modes**. Single-player and multiplayer have separate rows when they use different builds.
 
 ## Game list
 
-Last reviewed December 14, 2026. A check covers the action in the last column. Full campaigns, all maps and every hardware configuration remain outside that scope.
+The library was reviewed December 14, 2026. On December 17 the three GoldSrc campaigns passed [save and mouse checks](goldsource-wasm/CAMPAIGNS.md), and Half-Life 2, both episodes and Lost Coast passed a further [HDR and save check](source-wasm/HL2-GRAPHICS.md#automatic-hdr-exposure). Each check covers the actions in the last column. Loading maps individually leaves continuous campaign progression unverified.
 
 | Status | Entries | What it means |
 | --- | ---: | --- |
-| **Checked** | 36 | A recent Chrome run reached gameplay and responded to input. |
-| **Preview** | 24 | A partial build or an earlier test shows playable features. The current build needs another pass. |
+| **Checked** | 42 | A recent Chrome run reached gameplay and responded to input. |
+| **Preview** | 19 | A partial build or an earlier test shows playable features. The current build needs another pass. |
 | **Pending** | 3 | The main play loop still needs a successful browser test. |
 
 [Games A–F](#a-to-f) · [Games G–M](#g-to-m) · [Games N–Z](#n-to-z) · [Local builds](#local-builds)
@@ -42,12 +42,13 @@ Last reviewed December 14, 2026. A check covers the action in the last column. F
 | Grand Theft Auto (DOS demo) | Checked | Walked along the West Park sidewalk. Only the demo is covered. |
 | [Grand Theft Auto III](gta-iii-wasm/README.md) | Checked | Entered a car in *Give Me Liberty* and drove from Callahan Bridge to Trenton with sound. |
 | [Grand Theft Auto: Vice City](gta-vice-city-wasm/README.md) | Checked | Restored the hotel save and reached the clothes shop objective in *The Party*. Audio can stall. |
-| Half-Life | Preview | An earlier run restored a manual save. |
-| Half-Life 2 | Preview | The campaign opens. Animation and lighting still need work. |
-| Half-Life 2: Episode One | Preview | Earlier checks covered the opening and a save reload. |
-| Half-Life 2: Episode Two | Preview | Earlier checks covered the opening and a save reload. |
-| Half-Life: Blue Shift | Preview | An earlier run restored a save during the tram ride. |
-| Half-Life: Opposing Force | Checked | Moved through the hospital to the cabinet. |
+| [Half-Life](goldsource-wasm/CAMPAIGNS.md#half-life) | Checked | Rode the tram into Anomalous Materials and finished [Uplink](goldsource-wasm/CAMPAIGNS.md#uplink) on Medium. Checked saves on 96 campaign, seven training and three Uplink maps. |
+| [Half-Life 2](source-wasm/SIDE-MODULE-BUILD.md#half-life-2-opening-check) | Checked | Walked from the train through the security checkpoint, reloaded a save while carrying a suitcase and replayed all 22 *Point Insertion* demo files in Chrome. |
+| [Half-Life 2: Episode One](source-wasm/EPISODES-RUNBOOK.md) | Checked | Crossed into the second map with Alyx after the van ride. Walked, saved and reloaded on all 15 maps individually. Played all 41 available *Episode One Done Quick* demos across 14 maps. Three recordings are missing. |
+| [Half-Life 2: Episode Two](source-wasm/EPISODES-RUNBOOK.md) | Checked | Escaped the train wreck, crossed the mine and restored the White Forest radio link. Replayed a drive in *Under the Radar*. Walked, saved and reloaded on all 18 campaign maps individually. |
+| [Half-Life 2: Lost Coast](source-wasm/LOST-COAST.md) | Checked | Finished with normal damage, replayed the E3 demo and checked all 14 commentary nodes. The 4K Ultra stress test averaged 93.76 FPS and preserved campaign saves. |
+| [Half-Life: Blue Shift](goldsource-wasm/CAMPAIGNS.md#blue-shift) | Checked | Finished the campaign on Medium through the credits and automatic return to the menu. Checked saves on all 37 maps. |
+| [Half-Life: Opposing Force](goldsource-wasm/CAMPAIGNS.md#opposing-force) | Checked | Played from the Osprey through the hospital, canyon and power station. Recovered the Desert Eagle, cleared the tunnel ambush and verified both radio calls. Checked saves on all 43 maps. |
 | Halo Dive (PlayStation 2) | Checked | Steered through the first gates. |
 | Heretic | Checked | Crossed the first threshold and returned. |
 | Hexen | Checked | Walked through the opening hall. |

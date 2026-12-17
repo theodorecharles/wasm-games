@@ -7,6 +7,10 @@ const vm = require('node:vm');
 const { Writable } = require('node:stream');
 const { setImmediate: tick } = require('node:timers/promises');
 const { rangeFor, MAX_BASE64_BYTES } = require('../scripts/owner-file');
+const { serveOwnerFile } = require('../scripts/owner-file');
+const http = require('node:http');
+const fsp = require('node:fs/promises');
+const os = require('node:os');
 
 test('owner ranges handle closed, open, suffix, clipped and invalid requests', () => {
   assert.equal(rangeFor(undefined, 10), null);
@@ -20,6 +24,39 @@ test('owner ranges handle closed, open, suffix, clipped and invalid requests', (
     assert.throws(() => rangeFor(header, 10), /Invalid range/, header);
   }
   assert.throws(() => rangeFor('bytes=0-', 0), /Invalid range/);
+});
+
+test('concurrent raw transfers and disconnects leave no stale file descriptor ownership', { timeout: 15000 }, async t => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'owner-stream-'));
+  const filename = path.join(dir, 'bytes.bin'), bytes = Buffer.alloc(512 * 1024, 0x5a);
+  await fsp.writeFile(filename, bytes);
+  const errors = [];
+  const server = http.createServer((request, response) => {
+    serveOwnerFile(request, response, filename, headers => headers).catch(error => {
+      errors.push(error); response.destroy();
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await fsp.rm(dir, { recursive: true }); });
+  const url = `http://127.0.0.1:${server.address().port}/owner/bytes.bin`;
+  for (let batch = 0; batch < 20; batch++) {
+    await Promise.all(Array.from({ length: 16 }, (_, i) => new Promise((resolve, reject) => {
+      const abort = i % 3 === 0;
+      const request = http.get(url, { agent: false }, response => {
+        let length = 0;
+        response.on('data', chunk => {
+          length += chunk.length;
+          if (!chunk.every(byte => byte === 0x5a)) reject(Error('Corrupt transfer'));
+          if (abort) { response.destroy(); resolve(); }
+        });
+        response.on('end', () => { try { assert.equal(length, bytes.length); resolve(); } catch (error) { reject(error); } });
+        response.on('error', error => { if (!abort) reject(error); });
+      });
+      request.on('error', reject);
+    })));
+  }
+  await tick();
+  assert.deepEqual(errors, [], 'completed/aborted streams must not double-close recycled descriptors');
 });
 
 class Response extends Writable {
@@ -73,8 +110,8 @@ function fixture(options = {}) {
     state,
     maxReaders: module.exports.MAX_BASE64_READERS,
     maxTransfers: module.exports.MAX_OWNER_TRANSFERS,
-    serve(response, { range = 'bytes=0-7', method = 'GET', ifRange } = {}) {
-      return module.exports.serveOwnerFile({ method, url: '/owner/test.bin?b64=1',
+    serve(response, { range = 'bytes=0-7', method = 'GET', ifRange, encodedRange } = {}) {
+      return module.exports.serveOwnerFile({ method, url: '/owner/test.bin?b64=1' + (encodedRange === undefined ? '' : '&range=' + encodedRange),
         headers: { range, 'if-range': ifRange } }, response, '/fixture', value => value);
     }
   };
@@ -93,6 +130,7 @@ test('base64 range boundary, partial reads, no-store and HEAD without allocation
   assert.equal(response.headers['Cache-Control'], 'no-store');
   assert.equal(response.headers['Content-Length'], 12);
   assert.equal(response.headers['Content-Range'], undefined);
+  assert.equal(response.headers['Accept-Ranges'], 'none');
   assert.deepEqual([...Buffer.from(response.body().toString(), 'base64')], [0, 1, 2, 3, 4, 5, 6, 7]);
   assert.equal(f.state.reads, 3, 'short reads are completed, never silently padded');
   assert.deepEqual(f.state.allocations, [8]);
@@ -124,6 +162,20 @@ test('unbounded, oversized, malformed and stale encoded requests fail before all
   assert.equal(f.state.reads, 0);
   assert.deepEqual(f.state.allocations, []);
   assert.equal(f.state.opens, f.state.closes);
+});
+
+test('URL-bounded encoded chunks survive absent Range and stale validators without relaxing limits', async () => {
+  const f = fixture();
+  const response = new Response();
+  await f.serve(response, { range: '', ifRange: '"old"', encodedRange: '2-7' });
+  assert.equal(response.status, 200);
+  assert.deepEqual([...Buffer.from(response.body().toString(), 'base64')], [2, 3, 4, 5, 6, 7]);
+  for (const [encodedRange, status] of [['0-', 416], ['0-7&range=8-15', 416], [`0-${MAX_BASE64_BYTES}`, 413]]) {
+    const failed = new Response();
+    await f.serve(failed, { encodedRange });
+    assert.equal(failed.status, status);
+  }
+  assert.deepEqual(f.state.allocations, [6]);
 });
 
 test('encoded concurrency stays bounded until slow responses drain or abort', async () => {

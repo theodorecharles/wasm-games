@@ -16,7 +16,14 @@ esac
 : "${SOURCE_ENGINE_ROOT:?Set SOURCE_ENGINE_ROOT to the private pinned source checkout}"
 : "${SOURCE_WASM_WEB_DIR:?Set SOURCE_WASM_WEB_DIR to a private artifact directory}"
 engine_root="$(realpath "${SOURCE_ENGINE_ROOT}")"
-build_dir="$(realpath -m "${SOURCE_WASM_BUILD_DIR:-${engine_root}/build-side-hl2}")"
+variant="${SOURCE_WASM_GAME:-hl2}"
+game="${variant}"
+case "${game}" in
+  hl2|portal|episodic) ;;
+  lostcoast) game=hl2 ;;
+  *) echo 'SOURCE_WASM_GAME must be hl2, portal, episodic or lostcoast' >&2; exit 2 ;;
+esac
+build_dir="$(realpath -m "${SOURCE_WASM_BUILD_DIR:-${engine_root}/build-side-${variant}}")"
 web_dir="$(realpath -m "${SOURCE_WASM_WEB_DIR}")"
 install_dir="${build_dir}/install"
 jobs="${SOURCE_WASM_JOBS:-12}"
@@ -27,6 +34,23 @@ for private_dir in "${engine_root}" "${build_dir}" "${web_dir}"; do
     "${repo_root}/"*) echo "Native source and artifacts must stay outside this checkout: ${private_dir}" >&2; exit 1 ;;
   esac
 done
+python3 - "${build_dir}" "${web_dir}" "${game}" "${variant}" <<'PY'
+import json
+import pathlib
+import re
+import sys
+build, output = map(pathlib.Path, sys.argv[1:3])
+game, variant = sys.argv[3:]
+for module in ['client', 'server']:
+    cache = build / f'c4che/game/{module}_cache.py'
+    if cache.exists():
+        match = re.search(r"^GAMES = ['\"]([^'\"]+)['\"]", cache.read_text(), re.M)
+        if not match or match[1] != game:
+            raise SystemExit('Use a separate build directory for each Source game')
+reference = output / 'side-module-reference.json'
+if reference.exists() and json.loads(reference.read_text()).get('buildGame', 'hl2') != variant:
+    raise SystemExit('Use a separate artifact directory for each Source game')
+PY
 for required in emcc em++ emar emranlib python3 git node sha256sum; do
   command -v "${required}" >/dev/null || { echo "Missing build tool: ${required}" >&2; exit 1; }
 done
@@ -65,6 +89,13 @@ PY
 export CC=emcc CXX=em++ AR=emar RANLIB=emranlib
 export PKG_CONFIG_PATH="${engine_root}/emscripten/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
 cd "${engine_root}"
+if [[ "${variant}" == lostcoast ]]; then
+  if (( relink_only )); then
+    python3 "${script_dir}/apply-lostcoast.py" --check "${engine_root}"
+  else
+    python3 "${script_dir}/apply-lostcoast.py" "${engine_root}"
+  fi
+fi
 if [[ "${relink_only}" -eq 0 ]]; then
   python3 "${script_dir}/apply-side-module-patches.py" "${engine_root}"
   python3 "${script_dir}/apply-thread-bridge.py" "${engine_root}"
@@ -76,8 +107,15 @@ if [[ "${relink_only}" -eq 0 ]]; then
   python3 "${script_dir}/apply-server-cvar-patches.py" "${engine_root}"
   python3 "${script_dir}/apply-scene-token-patches.py" "${engine_root}"
   python3 "${script_dir}/apply-audio-contract-patches.py" "${engine_root}"
+  if [[ "${game}" == hl2 || "${game}" == episodic ]]; then
+    python3 "${script_dir}/apply-hl2-patches.py" "${engine_root}"
+    # Lost Coast uses the HL2 build. Its hinged gate also exercises IVP.
+    python3 "${script_dir}/apply-episodic-physics.py" "${engine_root}"
+  fi
+  python3 "${script_dir}/apply-program-log-patches.py" "${engine_root}"
+  python3 "${script_dir}/apply-vgui-input-patches.py" "${engine_root}"
   python3 waf configure -T release --notests -4 --togles --emscripten \
-    --disable-warns --build-games=hl2 --prefix="${install_dir}" -o "${build_dir}"
+    --disable-warns --build-games="${game}" --prefix="${install_dir}" -o "${build_dir}"
   python3 waf install -j "${jobs}"
 else
   python3 "${script_dir}/apply-side-module-patches.py" --check "${engine_root}"
@@ -90,10 +128,18 @@ else
   python3 "${script_dir}/apply-server-cvar-patches.py" --check "${engine_root}"
   python3 "${script_dir}/apply-scene-token-patches.py" --check "${engine_root}"
   python3 "${script_dir}/apply-audio-contract-patches.py" --check "${engine_root}"
+  if [[ "${game}" == hl2 || "${game}" == episodic ]]; then
+    python3 "${script_dir}/apply-hl2-patches.py" --check "${engine_root}"
+  fi
+  python3 "${script_dir}/apply-program-log-patches.py" --check "${engine_root}"
+  python3 "${script_dir}/apply-vgui-input-patches.py" --check "${engine_root}"
+fi
+if [[ "${game}" == hl2 || "${game}" == episodic ]]; then
+  python3 "${script_dir}/apply-episodic-physics.py" --check "${engine_root}" --library "${install_dir}/libvphysics.so"
 fi
 [[ -f "${build_dir}/launcher_main/libhl2_launcher.a" ]] || { echo 'Missing launcher archive; run the full build first' >&2; exit 1; }
 
-python3 - "${reference_file}" "${install_dir}" <<'PY'
+python3 - "${reference_file}" "${install_dir}" "${variant}" <<'PY'
 import json
 import pathlib
 import sys
@@ -107,6 +153,10 @@ for name in actual:
     with (directory / name).open('rb') as file:
         if file.read(8) != b'\x00asm\x01\x00\x00\x00':
             raise SystemExit(f'Expected wasm side module: {name}')
+        if name in ('libclient.so', 'libserver.so') and sys.argv[3] in ('hl2', 'lostcoast'):
+            has_scene = b'DT_WeaponOldManHarpoon\0' in file.read()
+            if has_scene != (sys.argv[3] == 'lostcoast'):
+                raise SystemExit(f'Wrong Lost Coast scene support in {name}, run a full build')
 PY
 
 mkdir -p "${web_dir}"
@@ -130,9 +180,27 @@ emcc \
   -L "${install_dir}" "${build_dir}/launcher_main/libhl2_launcher.a" \
   "${side_libraries[@]}" -o "${stage_dir}/source-engine.js"
 
+node "${script_dir}/stage-side-controller.mjs" --instrument-swap "${stage_dir}/source-engine.js" "${variant}"
 node --check "${stage_dir}/source-engine.js"
 cp "${install_dir}"/*.so "${stage_dir}/"
-cp "${reference_file}" "${stage_dir}/side-module-reference.json"
+python3 - "${reference_file}" "${stage_dir}/side-module-reference.json" "${variant}" <<'PY'
+import json
+import pathlib
+import sys
+reference = json.loads(pathlib.Path(sys.argv[1]).read_text())
+reference['buildGame'] = sys.argv[3]
+if reference['buildGame'] in ('hl2', 'episodic', 'lostcoast'):
+    reference['nativePatches'].extend(['client-voice-clock', 'intro-shader-color-space', 'hl2-demo-playback',
+                                       'standalone-entity-length', 'hl2-window-resize', 'hl2-map-check',
+                                       'finite-animation-timing', 'finite-spatial-rays', 'rollermine-glow-cache',
+                                       'finite-constraint-impulses', 'hl2-demo-view', 'hardware-test-save-guard',
+                                       'web-hdr-exposure', 'web-commentary-resume', 'web-caption-resize'])
+if reference['buildGame'] == 'lostcoast':
+    reference['nativePatches'].append('lost-coast-fisherman')
+if reference['buildGame'] in ('hl2', 'episodic', 'lostcoast'):
+    reference['nativePatches'].extend(['episode-sdl-output', 'episode-optional-modules'])
+pathlib.Path(sys.argv[2]).write_text(json.dumps(reference, indent=2) + '\n')
+PY
 (
   cd "${stage_dir}"
   sha256sum source-engine.js source-engine.wasm *.so side-module-reference.json > SHA256SUMS

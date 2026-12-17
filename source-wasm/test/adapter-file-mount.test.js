@@ -21,15 +21,21 @@ function adapterFixture(source, original) {
       this.url = new URL(url); assert.equal(this.url.searchParams.get('b64'), '1');
     }
     overrideMimeType(type) { assert.equal(type, 'text/plain; charset=us-ascii'); }
-    setRequestHeader(name, value) { assert.equal(name, 'Range'); this.range = value; }
+    setRequestHeader() { assert.fail('encoded chunks must not carry HTTP Range'); }
     send() {
-      const match = /^bytes=(\d+)-(\d+)$/.exec(this.range); assert.ok(match);
+      const match = /^(\d+)-(\d+)$/.exec(this.url.searchParams.get('range')); assert.ok(match);
       const start = Number(match[1]), end = Number(match[2]);
       assert.ok(end - start + 1 <= CHUNK);
       state.requests.push([start, end]);
+      if (state.retryChecks) assert.equal(this.url.searchParams.get('retry'), state.requests.length === 1 ? null : String(state.requests.length - 1));
       if (state.onSend) state.onSend();
       this.status = state.mode === 'http' ? 503 : 200;
       this.responseText = state.mode === 'base64' ? '!!invalid!!' : selected(start, end).toString('base64');
+      if (state.truncateOnce && state.requests.length === 1) {
+        // Reproduce the public EP2 failure: 1 MiB of base64 text decodes
+        // to only 786,432 bytes of a requested 1 MiB owner chunk.
+        this.responseText = this.responseText.slice(0, CHUNK);
+      }
     }
   }
   const scope = {
@@ -89,7 +95,12 @@ async function run(source = fs.readFileSync(adapterPath, 'utf8')) {
   for (const mode of ['short', 'long', 'base64', 'http']) {
     const f = adapterFixture(source, Buffer.from('original')); f.state.mode = mode;
     assert.throws(() => f.syncFetchFile('/owner/bad', 8), /byte count mismatch|Invalid base64|HTTP 503/, mode);
+    assert.equal(f.state.requests.length, 3, 'persistent errors stop after three attempts');
   }
+  const recovery = adapterFixture(source, binary);
+  recovery.state.truncateOnce = true; recovery.state.retryChecks = true;
+  assert.deepEqual(Buffer.from(recovery.syncFetchRange('/owner/music.mp3', 0, CHUNK - 1)), binary.subarray(0, CHUNK));
+  assert.deepEqual(recovery.state.requests, [[0, CHUNK - 1], [0, CHUNK - 1]], 'discard the truncated chunk and retry the same raw bounds');
   const noDecoder = adapterFixture(source, Buffer.from('original')); noDecoder.scope.atob = undefined;
   assert.throws(() => noDecoder.syncFetchFile('/owner/bad', 8), /Base64 decoding is required/);
   const prefetch = adapterFixture(source, binary), lazy = prefetch.createRangeLazyContents('/owner/range', binary.length);

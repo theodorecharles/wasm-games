@@ -42,6 +42,42 @@ module.exports = async function runWorkerErrorTests(source, dataManifest) {
     return Object.assign(app, pool);
   }
   {
+    const events = new EventTarget();
+    const gesture = () => events.dispatchEvent(new Event('wasm-game-framework-user-gesture'));
+    let resumes = 0, stops = 0, closes = 0, cursor = null;
+    const app = setup({ events });
+    await app.init(); await app.start();
+    const module = app.modules[0];
+    module.PThread.terminateAllThreads = () => stops++;
+    module.sourceWasmControllerInput = () => true;
+    module.sourceWasmState(1, 2, 0);
+    app.adapter.controllerFrame({ actions: { lookX: 1, lookY: -1 }, deltaMs: 20 },
+      { shell: { setControllerCursor(point) { cursor = point; } } });
+    assert.equal(cursor.normalizedX, 657 / 1280);
+    assert.equal(cursor.normalizedY, 343 / 720);
+    app.adapter.controllerChanged({ activeIndex: null });
+    assert.equal(cursor, null);
+    gesture();
+    module.SDL2 = { audioContext: {
+      state: 'running', resume() { resumes++; return Promise.resolve(); }, close() { closes++; }
+    } };
+    gesture(); assert.equal(resumes, 0);
+    module.SDL2.audioContext.state = 'suspended';
+    gesture(); assert.equal(resumes, 1);
+    module.SDL2.audioContext.state = 'interrupted';
+    gesture(); assert.equal(resumes, 2);
+    module.sourceWasmState(2, 3, 1);
+    module.sourceWasmGraphicsLost();
+    assert.deepEqual(app.calls.slice(-2), ['state:paused', 'state:crashed']);
+    assert.equal(app.adapter.readEngineState(), 'crashed');
+    assert.equal(app.adapter.readCaptureIntent(), false);
+    assert.equal(module.sourceWasmState(3, 3, 1), false);
+    app.adapter.contextLost(); app.adapter.contextRestored(); gesture();
+    assert.equal(closes, 1);
+    assert.equal(stops, 1);
+    assert.equal(resumes, 2, 'after shutdown, gestures cannot resume the old context');
+  }
+  {
     const app = setup(); await app.init(); await app.start();
     const module = app.modules[0], worker = app.pool.unusedWorkers[0], onmessage = worker.onmessage;
     assert.equal(worker.onerror, app.originalError); assert.equal(worker.listeners.size, 1);
@@ -66,6 +102,39 @@ module.exports = async function runWorkerErrorTests(source, dataManifest) {
     worker.error('future pthread failed');
     assert.equal(app.adapter.readEngineState(), 'crashed');
     assert.equal(app.pool.unusedWorkers[0].listeners.size, 0, 'failure removes listeners from the rest of the pool');
+  }
+  for (const fault of ['worker', 'compile']) {
+    // Emscripten publishes PThread on the options object before it awaits
+    // compilation. Neither preRun nor the SDK's onerror exists at this point.
+    const worker = new BrowserWorker();
+    let release, reject, stopped = 0, attempts = 0;
+    const compilation = new Promise((resolve, fail) => { release = resolve; reject = fail; });
+    const app = setup({
+      compile(options) {
+        if (++attempts !== 1) return;
+        options.sourceWasmRuntime = 'pthread-side-module-v1';
+        options.PThread = { unusedWorkers: [worker], terminateAllThreads() { stopped++; } };
+        return compilation;
+      }
+    });
+    await app.init();
+    const rejected = assert.rejects(app.start(), /early failure/);
+    await settle();
+    assert.equal(worker.listeners.size, 1);
+    if (fault === 'worker') worker.error('early failure');
+    else reject(Error('early failure'));
+    await rejected;
+    assert.equal(worker.listeners.size, 0);
+    assert.equal(stopped, 1);
+    assert.equal(app.modules.length, 0);
+    assert(!app.calls.includes('attach'));
+    await app.start();
+    release();
+    await settle();
+    worker.error('stale failure');
+    assert.equal(app.adapter.readEngineState(), 'loading');
+    assert.equal(app.modules.length, 1, 'a late compiler cannot initialize the abandoned runtime');
+    assert.equal(app.calls.filter(call => call === 'main').length, 1);
   }
   {
     let releaseFactory;
