@@ -35,6 +35,10 @@ void SD_SetMusicMode(SMMode mode) { MusicMode=mode; }
 void SD_SetSoundMode(SDMode mode) { SoundMode=mode; }
 void SD_SetDigiDevice(SDSMode mode) { DigiMode=mode; }
 bool IN_GameplayKeyDown(int key) { return key>=0 && key<SDLK_LAST && keyboard[key]; }
+bool WolfWebConfigFailed=false, commitAllowed=true, reported=false;
+bool WolfWebCommit(const char *temp,const char *path) { return commitAllowed && rename(temp,path)==0; }
+void Message(const char *) { reported=true; }
+void IN_Ack() {}
 #include "config-production.h"
 
 int main(int argc, char **argv) {
@@ -63,6 +67,9 @@ int main(int argc, char **argv) {
     check("view-size-round-trip",viewsize==12);
     check("mouse-sensitivity-round-trip",mouseadjustment==8);
     check("sound-settings-round-trip",MusicMode==smm_Off && SoundMode==sdm_PC && DigiMode==sds_Off);
+    commitAllowed=false; arrows(); SaveBrowserConfig(); commitAllowed=true;
+    ReadConfig();
+    check("failed-commit-reported-and-old-config-retained",WolfWebConfigFailed && reported && dirscan[0]=='t');
     custom();WriteConfig();truncate(file,fullSize-sizeof(uint32_t));arrows();ReadConfig();
     check("unversioned-custom-directions-preserved",dirscan[0]=='t' && dirscan[3]=='f');
     wasd();WriteConfig();truncate(file,fullSize-sizeof(uint32_t));ReadConfig();

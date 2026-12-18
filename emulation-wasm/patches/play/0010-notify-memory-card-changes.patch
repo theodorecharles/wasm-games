@@ -1,0 +1,81 @@
+diff --git i/Source/iop/Iop_McServ.cpp w/Source/iop/Iop_McServ.cpp
+index 4ef7854..56717c0 100644
+--- i/Source/iop/Iop_McServ.cpp
++++ w/Source/iop/Iop_McServ.cpp
+@@ -1,6 +1,7 @@
+ #include <assert.h>
+ #include <stdio.h>
+ #include <algorithm>
++#include <atomic>
+ #include <cstring>
+ #include <states/XmlStateFile.h>
+ #include <xml/Utils.h>
+@@ -21,6 +22,13 @@
+ 
+ using namespace Iop;
+ 
++// The IOP writes on the VM worker. Only the browser thread accesses IDBFS.
++static std::atomic<bool> s_cardChanged{false};
++extern "C" bool PlayConsumeCardChange()
++{
++	return s_cardChanged.exchange(false);
++}
++
+ #define CLUSTER_SIZE 0x400
+ 
+ #define LOG_NAME ("iop_mcserv")
+@@ -224,10 +232,12 @@ bool CMcServ::Invoke(uint32 method, uint32* args, uint32 argsSize, uint32* ret,
+ 	case 0x71:
+ 		// Operation Winback 2 expects a delay here, otherwise it hangs trying to read or write a save file
+ 		Open(args, argsSize, ret, retSize, ram);
++		if(static_cast<int32>(ret[0]) >= 0) s_cardChanged = true;
+ 		break;
+ 	case CMD_ID_CLOSE:
+ 	case 0x72:
+ 		Close(args, argsSize, ret, retSize, ram);
++		if(static_cast<int32>(ret[0]) >= 0) s_cardChanged = true;
+ 		break;
+ 	case CMD_ID_SEEK:
+ 		Seek(args, argsSize, ret, retSize, ram);
+@@ -241,10 +251,12 @@ bool CMcServ::Invoke(uint32 method, uint32* args, uint32 argsSize, uint32* ret,
+ 	case 0x74:
+ 		// Operation Winback 2 expects a delay here, otherwise it hangs trying to write a save file
+ 		Write(args, argsSize, ret, retSize, ram);
++		if(static_cast<int32>(ret[0]) >= 0) s_cardChanged = true;
+ 		break;
+ 	case 0x0A:
+ 	case 0x7A:
+ 		Flush(args, argsSize, ret, retSize, ram);
++		if(static_cast<int32>(ret[0]) >= 0) s_cardChanged = true;
+ 		break;
+ 	case CMD_ID_CHDIR:
+ 		ChDir(args, argsSize, ret, retSize, ram);
+@@ -256,10 +268,12 @@ bool CMcServ::Invoke(uint32 method, uint32* args, uint32 argsSize, uint32* ret,
+ 	case CMD_ID_SETFILEINFO:
+ 	case 0x7C:
+ 		SetFileInfo(args, argsSize, ret, retSize, ram);
++		if(static_cast<int32>(ret[0]) >= 0) s_cardChanged = true;
+ 		break;
+ 	case CMD_ID_DELETE:
+ 	case 0x79:
+ 		Delete(args, argsSize, ret, retSize, ram);
++		if(static_cast<int32>(ret[0]) >= 0) s_cardChanged = true;
+ 		break;
+ 	case CMD_ID_GETENTSPACE:
+ 		GetEntSpace(args, argsSize, ret, retSize, ram);
+@@ -275,6 +289,7 @@ bool CMcServ::Invoke(uint32 method, uint32* args, uint32 argsSize, uint32* ret,
+ 		break;
+ 	case 0x1B:
+ 		WriteFast(args, argsSize, ret, retSize, ram);
++		if(static_cast<int32>(ret[0]) >= 0) s_cardChanged = true;
+ 		break;
+ 	case 0xFE:
+ 	case 0x70:
+@@ -1008,6 +1023,7 @@ void CMcServ::WriteFast(uint32* args, uint32 argsSize, uint32* ret, uint32 retSi
+ 
+ 	result += static_cast<uint32>(file->Write(dst, cmd->size));
+ 	ret[0] = result;
++	file->Flush();
+ }
+ 
+ void CMcServ::Init(uint32* args, uint32 argsSize, uint32* ret, uint32 retSize, uint8* ram)

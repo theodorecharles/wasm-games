@@ -1,0 +1,124 @@
+diff --git a/src/PC/client_mp/cl_main_mp.c b/src/PC/client_mp/cl_main_mp.c
+index 8658196..84cae34 100644
+--- a/src/PC/client_mp/cl_main_mp.c
++++ b/src/PC/client_mp/cl_main_mp.c
+@@ -340,7 +340,16 @@ static void CL_SendPureChecksums(void);
+ 
+ void CL_SwitchToLocalClient(int clientNum)
+ {
+-
++#ifdef COD2_DOWNSTREAM_WASM
++    /* The browser port has one local player. Both direct references and
++       imported aliases must point to the same active state. */
++    if (clientNum != 0) {
++        Com_Error(0, "Unexpected local client index %d", clientNum);
++        return;
++    }
++    cl = &clients[clientNum];
++    clc = &clientConnections[clientNum];
++#endif
+ }
+ 
+ Bool CL_GetLocalClientActive(int clientNum)
+diff --git a/src/PC/win32/cinematics.c b/src/PC/win32/cinematics.c
+index ceccd86..c382bf2 100644
+--- a/src/PC/win32/cinematics.c
++++ b/src/PC/win32/cinematics.c
+@@ -1,5 +1,13 @@
+ #include "common_types.h"
+ #include "imports.h"
++
++/* The imported symbol is the address of the active connection pointer.
++   Writing a state code into that slot destroys the connection itself. */
++static connstate_t *ROQ_ConnectionState(void)
++{
++    clientConnection_t *connection = *(clientConnection_t **)imp_clc;
++    return &connection->state;
++}
+ extern clientStatic_t cls;
+ 
+ extern void Com_DPrintf(const char *fmt, ...);
+@@ -166,7 +174,7 @@ static void RoQPrepMcomp(long int xoff, long int yoff)
+ static void RoQShutdown(void)
+ {
+     int h;
+-    int *clcState;
++    connstate_t *clcState;
+     char *nextMapStr;
+     void (*rendererCallback)(void);
+ 
+@@ -186,7 +194,7 @@ static void RoQShutdown(void)
+         }
+ 
+         if (cinTable[currentHandle].alterGameState) {
+-            clcState = (int *)(void *)imp_clc;
++            clcState = ROQ_ConnectionState();
+             *clcState = cinTable[currentHandle].previousGameState;
+             CL_handle = -1;
+             if (*clcState == 0) {
+@@ -234,7 +242,7 @@ e_status ROQ_StopCinematicFromHandle(int handle)
+         return FMV_EOF;
+     }
+     if (cinTable[currentHandle].alterGameState) {
+-        if (*(int *)(void *)imp_clc != 1) {
++        if (*ROQ_ConnectionState() != CA_CINEMATIC) {
+             return cinTable[currentHandle].status;
+         }
+     }
+@@ -690,9 +698,9 @@ int ROQ_PlayCinematic(const char *arg, int x, int y, int w, int h, int systemBit
+     Com_DPrintf("trFMV::play(), playing %s\n", arg);
+ 
+     if (cinTable[currentHandle].alterGameState) {
+-        int *clcState = (int *)(void *)imp_clc;
++        connstate_t *clcState = ROQ_ConnectionState();
+         cinTable[currentHandle].previousGameState = (connstate_t)*clcState;
+-        *clcState = 1;
++        *clcState = CA_CINEMATIC;
+     }
+ 
+     Con_Close();
+@@ -842,7 +850,7 @@ void ROQ_CloseAllVideos(void)
+         if (!cinTable[currentHandle].buf) {
+             continue;
+         }
+-        if (!cinTable[currentHandle].alterGameState || *(int *)(void *)imp_clc == 1) {
++        if (!cinTable[currentHandle].alterGameState || *ROQ_ConnectionState() == CA_CINEMATIC) {
+             cinTable[currentHandle].status = FMV_EOF;
+             RoQShutdown();
+         }
+@@ -859,7 +867,7 @@ void ROQ_StopCinematic(void)
+             currentHandle = h;
+             Com_DPrintf("trFMV::stop(), closing %s\n", cinTable[currentHandle].fileName);
+             if (cinTable[currentHandle].buf) {
+-                if (!cinTable[currentHandle].alterGameState || *(int *)(void *)imp_clc == 1) {
++                if (!cinTable[currentHandle].alterGameState || *ROQ_ConnectionState() == CA_CINEMATIC) {
+                     cinTable[currentHandle].status = FMV_EOF;
+                     RoQShutdown();
+                 }
+@@ -899,7 +907,7 @@ e_status ROQ_RunCinematicFromHandle(int handle)
+     currentHandle = handle;
+ 
+     if (cinTable[handle].alterGameState) {
+-        if (*(int *)(void *)imp_clc != 1) {
++        if (*ROQ_ConnectionState() != CA_CINEMATIC) {
+             return cinTable[handle].status;
+         }
+     }
+@@ -1392,7 +1400,7 @@ void ROQ_PlayCinematic_f(void)
+     int h;
+ 
+     Com_DPrintf("CL_PlayCinematic_f\n");
+-    argc = *(int *)(void *)imp_clc;
++    argc = *ROQ_ConnectionState();
+ 
+     if (argc == 1) {
+ 
+@@ -1402,7 +1410,7 @@ void ROQ_PlayCinematic_f(void)
+                 currentHandle = h;
+                 Com_DPrintf("trFMV::stop(), closing %s\n", cinTable[currentHandle].fileName);
+                 if (cinTable[currentHandle].buf) {
+-                    if (!cinTable[currentHandle].alterGameState || *(int *)(void *)imp_clc == 1) {
++                    if (!cinTable[currentHandle].alterGameState || *ROQ_ConnectionState() == CA_CINEMATIC) {
+                         cinTable[currentHandle].status = FMV_EOF;
+                         RoQShutdown();
+                     }

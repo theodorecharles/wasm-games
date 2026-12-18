@@ -1,0 +1,47 @@
+diff --git a/src/processor/wdc65816.cpp b/src/processor/wdc65816.cpp
+--- a/src/processor/wdc65816.cpp
++++ b/src/processor/wdc65816.cpp
+@@ -1507,7 +1507,30 @@
+ //both the accumulator and index registers can independently be in either 8-bit or 16-bit mode.
+ //controlled via the M/X flags, this changes the execution details of various instructions.
+ void WDC65816::instruction() {
++#if defined(__EMSCRIPTEN__)
++  // Each handler specializes the original switch for one opcode. This
++  // avoids a 256-way Asyncify rewind path on every memory access.
++  using Handler = void (WDC65816::*)();
++  #define CASE(n) &WDC65816::execute<n>
++  #define ROW(n) CASE(n), CASE(n+1), CASE(n+2), CASE(n+3), CASE(n+4), CASE(n+5), CASE(n+6), CASE(n+7)
++  #define HEX(n) ROW(n), ROW(n+8)
++  static constexpr Handler handlers[] = {
++    HEX(0x00), HEX(0x10), HEX(0x20), HEX(0x30), HEX(0x40), HEX(0x50), HEX(0x60), HEX(0x70),
++    HEX(0x80), HEX(0x90), HEX(0xa0), HEX(0xb0), HEX(0xc0), HEX(0xd0), HEX(0xe0), HEX(0xf0)
++  };
++  #undef HEX
++  #undef ROW
++  #undef CASE
++  const uint8_t opcode = fetch();
++  (this->*handlers[opcode])();
++}
++
++template<uint8_t Opcode>
++void WDC65816::execute() {
++  switch(Opcode) {
++#else
+   switch(fetch()) {
++#endif
+     //emulation mode lacks BRK vector; uses IRQ vector instead
+     case 0x00: return Interrupt(EF ? (r16)0xfffe : (r16)0xffe6);
+     case 0x01: return MF ? IndexedIndirectRead8(&WDC65816::algorithmORA8) : IndexedIndirectRead16(&WDC65816::algorithmORA16);
+diff --git a/src/processor/wdc65816.hpp b/src/processor/wdc65816.hpp
+--- a/src/processor/wdc65816.hpp
++++ b/src/processor/wdc65816.hpp
+@@ -235,6 +235,9 @@
+   void PushEffectiveRelativeAddress();
+ 
+   void instruction();
++#if defined(__EMSCRIPTEN__)
++  template<uint8_t Opcode> void execute();
++#endif
+ 
+   void serialize(serializer&);
+ 

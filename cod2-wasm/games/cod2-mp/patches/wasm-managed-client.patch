@@ -1,0 +1,97 @@
+diff --git a/src/PC/win32/win_net.c b/src/PC/win32/win_net.c
+index 813d088..3b049cc 100644
+--- a/src/PC/win32/win_net.c
++++ b/src/PC/win32/win_net.c
+@@ -8,6 +8,12 @@
+ #include <unistd.h>
+ #include <errno.h>
+ 
++#ifdef COD2_DOWNSTREAM_WASM
++#include <emscripten/emscripten.h>
++#include <fcntl.h>
++static int managedPeer;
++#endif
++
+ static qboolean usingSocks;
+ static qboolean networkingEnabled;
+ static const dvar_t *net_noudp;
+@@ -67,6 +73,21 @@ void NET_Config(qboolean enableNetworking);
+ void NET_Init(void);
+ void NET_Restart(void);
+ 
++#ifdef COD2_DOWNSTREAM_WASM
++/* The worker invokes this only after the same-origin supervisor reports
++   the requested server ready. Commands and destinations are fixed here.
++   The normal client still owns connection state and authentication. */
++EMSCRIPTEN_KEEPALIVE int cod2_join_managed(void)
++{
++    extern void Cbuf_AddText(const char *text);
++    if (!networkingEnabled || !ip_socket || ip_socket == -1)
++        return 0;
++    managedPeer = 1;
++    Cbuf_AddText("connect 127.0.0.1:28960\n");
++    return 1;
++}
++#endif
++
+ qboolean Sys_IsLANAddress(netadr_t adr)
+ {
+     int i;
+@@ -311,6 +332,13 @@ Bool Sys_SendPacket(int length, const void *data, netadr_t to)
+     int ret;
+     int err;
+ 
++#ifdef COD2_DOWNSTREAM_WASM
++    /* A browser cannot send arbitrary UDP datagrams or LAN broadcasts. */
++    if (!managedPeer || to.type != NA_IP || to.port != htons(28960) ||
++        to.ip[0] != 127 || to.ip[1] || to.ip[2] || to.ip[3] != 1)
++        return 0;
++#endif
++
+     if (to.type != NA_BROADCAST && to.type != NA_IP) {
+         Com_Error(0, "Sys_SendPacket: bad address type");
+         return 0;
+@@ -406,6 +434,16 @@ void NET_OpenIP(void)
+             goto next_check;
+         }
+ 
++#ifdef COD2_DOWNSTREAM_WASM
++        /* SOCKFS supports fcntl. Darwin FIONBIO and SO_BROADCAST are
++           unavailable in a browser and are unnecessary for unicast. */
++        if (fcntl(newsocket, F_SETFL, O_NONBLOCK) == -1) {
++            Com_Printf("UDP_OpenSocket: nonblocking mode: %s\n", strerror(errno));
++            closesocket(newsocket);
++            ip_socket = 0;
++            goto next_check;
++        }
++#else
+         if (ioctlsocket(newsocket, 0x8004667e, (unsigned long *)&_true) == -1) {
+             Com_Printf("WARNING: UDP_OpenSocket: ioctl FIONBIO: %s\n", strerror(errno));
+             ip_socket = 0;
+@@ -419,6 +457,7 @@ void NET_OpenIP(void)
+             goto next_check;
+         }
+ 
++#endif
+         {
+             struct sockaddr_in address;
+ 
+@@ -461,6 +500,10 @@ void NET_OpenIP(void)
+         if (ip_socket) {
+             Dvar_SetInt(port, i + port->current.integer);
+ 
++#ifdef COD2_DOWNSTREAM_WASM
++            /* WebSocket transport has no host interfaces or SOCKS relay. */
++            Com_Printf("Browser datagram socket bound to port %d\n", boundPort);
++#else
+             if (net_socksEnabled->current.enabled) {
+ 
+                 int sockPort;
+@@ -742,6 +785,7 @@ void NET_OpenIP(void)
+                     close(tmpSocket);
+                 }
+             }
++#endif
+             return;
+         }
+     }

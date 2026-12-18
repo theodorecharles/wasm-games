@@ -1,0 +1,33 @@
+diff --git a/SurrealEngine/GameApp.cpp b/SurrealEngine/GameApp.cpp
+index 6408182..075b94b 100644
+--- a/SurrealEngine/GameApp.cpp
++++ b/SurrealEngine/GameApp.cpp
+@@ -24,6 +24,7 @@ int GameApp::main(Array<std::string> args)
+ #ifdef __EMSCRIPTEN__
+ 	setenv("HOME", "/save", 0);
+ 	setenv("ZWIDGET_DISPLAY_BACKEND", "SDL2", 1);
++	std::string browserPlayer;
+ #endif
+ 
+ 	Array<std::string> normalized;
+@@ -33,6 +34,10 @@ int GameApp::main(Array<std::string> args)
+ 		{
+ 			if (args[i] == "--game")
+ 				normalized.push_back(args[i + 1]);
++#ifdef __EMSCRIPTEN__
++			else if (args[i] == "--name")
++				browserPlayer = args[i + 1];
++#endif
+ 			else if (args[i] == "--home")
+ 			{
+ #ifdef __EMSCRIPTEN__
+@@ -83,6 +88,9 @@ int GameApp::main(Array<std::string> args)
+ 		std::cout << "SurrealEngine: launching " << info.gameName << " v" << info.gameVersionString
+ 			<< " from " << info.gameRootFolder << std::endl;
+ 		static Engine* live = new Engine(info);
++		// Configuration now exists, and neither the entry map nor the player
++		// login URL has been constructed yet.
++		Openut_PrepareLaunch(browserPlayer.c_str());
+ 		std::cout << "SurrealEngine: engine constructed, entering run loop" << std::endl;
+ 		live->Run();
+ 		return 0;

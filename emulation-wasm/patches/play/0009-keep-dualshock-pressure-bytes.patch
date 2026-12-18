@@ -1,0 +1,204 @@
+diff --git i/Source/PadInterface.h w/Source/PadInterface.h
+index 9719ad2..7db4da5 100644
+--- i/Source/PadInterface.h
++++ w/Source/PadInterface.h
+@@ -8,6 +8,32 @@ class CPadInterface
+ public:
+ 	virtual ~CPadInterface() = default;
+ 	virtual void SetButtonState(unsigned int, PS2::CControllerInfo::BUTTON, bool, uint8*) = 0;
++	virtual void SetButtonPressure(unsigned int player, PS2::CControllerInfo::BUTTON button, uint8 pressure, uint8* ram)
++	{
++		SetButtonState(player, button, pressure != 0, ram);
++	}
++	// DualShock 2 packet order: right, left, up, down, triangle, circle,
++	// cross, square, L1, R1, L2, R2. No pressure for Start/Select/L3/R3.
++	static int GetPressureIndex(PS2::CControllerInfo::BUTTON button)
++	{
++		using Pad = PS2::CControllerInfo;
++		switch(button)
++		{
++		case Pad::DPAD_RIGHT: return 0;
++		case Pad::DPAD_LEFT: return 1;
++		case Pad::DPAD_UP: return 2;
++		case Pad::DPAD_DOWN: return 3;
++		case Pad::TRIANGLE: return 4;
++		case Pad::CIRCLE: return 5;
++		case Pad::CROSS: return 6;
++		case Pad::SQUARE: return 7;
++		case Pad::L1: return 8;
++		case Pad::R1: return 9;
++		case Pad::L2: return 10;
++		case Pad::R2: return 11;
++		default: return -1;
++		}
++	}
+ 	virtual void SetAxisState(unsigned int, PS2::CControllerInfo::BUTTON, uint8, uint8*) = 0;
+ 	virtual void GetVibration(unsigned int, uint8& largeMotor, uint8& smallMotor) = 0;
+ 	static uint32 GetButtonMask(PS2::CControllerInfo::BUTTON);
+diff --git i/Source/iop/Iop_PadMan.cpp w/Source/iop/Iop_PadMan.cpp
+index 1431e95..2488ee9 100644
+--- i/Source/iop/Iop_PadMan.cpp
++++ w/Source/iop/Iop_PadMan.cpp
+@@ -95,13 +95,18 @@ void CPadMan::LoadState(Framework::CZipArchiveReader& archive)
+ }
+ 
+ void CPadMan::SetButtonState(unsigned int padNumber, CControllerInfo::BUTTON button, bool pressed, uint8* ram)
++{
++	SetButtonPressure(padNumber, button, pressed ? 255 : 0, ram);
++}
++
++void CPadMan::SetButtonPressure(unsigned int padNumber, CControllerInfo::BUTTON button, uint8 pressure, uint8* ram)
+ {
+ 	if(padNumber >= MAX_PADS) return;
+ 
+ 	uint32 padDataAddress = m_padDataAddress[padNumber];
+ 	if(padDataAddress == 0) return;
+ 
+-	ExecutePadDataFunction(std::bind(&CPadMan::PDF_SetButtonState, PLACEHOLDER_1, button, pressed),
++	ExecutePadDataFunction(std::bind(&CPadMan::PDF_SetButtonState, PLACEHOLDER_1, button, pressure),
+ 	                       ram + padDataAddress, PADNUM);
+ }
+ 
+@@ -281,10 +286,10 @@ void CPadMan::PDF_InitializeStruct1(CPadDataInterface* padData)
+ 
+ 	//Set pad mode
+ 	padData->SetData(0, 0);
+-	padData->SetData(1, PAD_MODE_DUALSHOCK << 4);
++	padData->SetData(1, 0x79);
+ 
+ 	//EX struct initialization
+-	padData->SetModeCurId(PAD_MODE_DUALSHOCK << 4);
++	padData->SetModeCurId(0x79);
+ 	padData->SetModeCurOffset(0);
+ 	padData->SetModeTable(0, PAD_MODE_DUALSHOCK);
+ 	padData->SetNumberOfModes(4);
+@@ -294,16 +299,18 @@ void CPadMan::PDF_SetMode(CPadDataInterface* padData, uint8 mode)
+ {
+ 	assert(mode < 0x0F);
+ 	padData->SetData(0, 0);
+-	padData->SetData(1, mode << 4);
++	const uint8 id = (mode == PAD_MODE_DUALSHOCK) ? 0x79 : 0x41;
++	padData->SetData(1, id);
++	padData->SetModeCurId(id);
+ }
+ 
+-void CPadMan::PDF_SetButtonState(CPadDataInterface* pPadData, CControllerInfo::BUTTON nButton, bool nPressed)
++void CPadMan::PDF_SetButtonState(CPadDataInterface* pPadData, CControllerInfo::BUTTON nButton, uint8 pressure)
+ {
+ 	uint16 nStatus = (pPadData->GetData(2) << 8) | (pPadData->GetData(3));
+ 	uint32 buttonMask = GetButtonMask(nButton);
+ 
+ 	nStatus &= ~buttonMask;
+-	if(!nPressed)
++	if(!pressure)
+ 	{
+ 		nStatus |= buttonMask;
+ 	}
+@@ -312,6 +319,8 @@ void CPadMan::PDF_SetButtonState(CPadDataInterface* pPadData, CControllerInfo::B
+ 
+ 	pPadData->SetData(2, static_cast<uint8>(nStatus >> 8));
+ 	pPadData->SetData(3, static_cast<uint8>(nStatus >> 0));
++	const int index = GetPressureIndex(nButton);
++	if(index >= 0) pPadData->SetData(8 + index, pressure);
+ }
+ 
+ void CPadMan::PDF_SetAxisState(CPadDataInterface* padData, CControllerInfo::BUTTON axis, uint8 axisValue)
+diff --git i/Source/iop/Iop_PadMan.h w/Source/iop/Iop_PadMan.h
+index 4fb63f8..0b8dff3 100644
+--- i/Source/iop/Iop_PadMan.h
++++ w/Source/iop/Iop_PadMan.h
+@@ -27,6 +27,7 @@ namespace Iop
+ 		void SaveState(Framework::CZipArchiveWriter&) const override;
+ 		void LoadState(Framework::CZipArchiveReader&) override;
+ 		void SetButtonState(unsigned int, PS2::CControllerInfo::BUTTON, bool, uint8*) override;
++		void SetButtonPressure(unsigned int, PS2::CControllerInfo::BUTTON, uint8, uint8*) override;
+ 		void SetAxisState(unsigned int, PS2::CControllerInfo::BUTTON, uint8, uint8*) override;
+ 		void GetVibration(unsigned int padId, uint8& largeMotor, uint8& smallMotor) override{};
+ 
+@@ -207,7 +208,7 @@ namespace Iop
+ 		static void PDF_InitializeStruct0(CPadDataInterface*);
+ 		static void PDF_InitializeStruct1(CPadDataInterface*);
+ 		static void PDF_SetMode(CPadDataInterface*, uint8);
+-		static void PDF_SetButtonState(CPadDataInterface*, PS2::CControllerInfo::BUTTON, bool);
++		static void PDF_SetButtonState(CPadDataInterface*, PS2::CControllerInfo::BUTTON, uint8);
+ 		static void PDF_SetAxisState(CPadDataInterface*, PS2::CControllerInfo::BUTTON, uint8);
+ 	};
+ 
+diff --git i/Source/iop/Iop_Sio2.cpp w/Source/iop/Iop_Sio2.cpp
+index 2d0d891..14510c3 100644
+--- i/Source/iop/Iop_Sio2.cpp
++++ w/Source/iop/Iop_Sio2.cpp
+@@ -60,6 +60,7 @@ void CSio2::Reset()
+ 	memset(m_ctrl2, 0, sizeof(m_ctrl2));
+ 	m_stat6C = 0;
+ 	memset(&m_padState, 0, sizeof(m_padState));
++	m_buttonPressure = {};
+ 	for(auto& padInfo : m_padState)
+ 	{
+ 		padInfo.buttonState = 0xFFFF;
+@@ -120,13 +121,20 @@ void CSio2::SaveState(Framework::CZipArchiveWriter& archive)
+ }
+ 
+ void CSio2::SetButtonState(unsigned int padNumber, PS2::CControllerInfo::BUTTON button, bool pressed, uint8* ram)
++{
++	SetButtonPressure(padNumber, button, pressed ? 255 : 0, ram);
++}
++
++void CSio2::SetButtonPressure(unsigned int padNumber, PS2::CControllerInfo::BUTTON button, uint8 pressure, uint8* ram)
+ {
+ 	if(padNumber >= MAX_PADS) return;
+ 
+ 	auto& padState = m_padState[padNumber];
+ 	auto buttonMask = static_cast<uint16>(GetButtonMask(button));
+ 	padState.buttonState &= ~buttonMask;
+-	if(!pressed)
++	const int index = GetPressureIndex(button);
++	if(index >= 0) m_buttonPressure[padNumber][index] = pressure;
++	if(!pressure)
+ 	{
+ 		padState.buttonState |= buttonMask;
+ 	}
+@@ -356,21 +364,8 @@ void CSio2::ProcessController(unsigned int portId, size_t outputOffset, uint32 d
+ 
+ 				if(dstSize == 21)
+ 				{
+-					//Pressure stuff
+-					m_outputBuffer[outputOffset + 0x09] = ((padState.buttonState & 0x2000) == 0) ? 0xFF : 0x00; //Left
+-					m_outputBuffer[outputOffset + 0x0A] = ((padState.buttonState & 0x8000) == 0) ? 0xFF : 0x00; //Right
+-					m_outputBuffer[outputOffset + 0x0B] = ((padState.buttonState & 0x1000) == 0) ? 0xFF : 0x00; //Up
+-					m_outputBuffer[outputOffset + 0x0C] = ((padState.buttonState & 0x4000) == 0) ? 0xFF : 0x00; //Down
+-
+-					m_outputBuffer[outputOffset + 0x0D] = ((padState.buttonState & 0x0010) == 0) ? 0xFF : 0x00; //Triangle
+-					m_outputBuffer[outputOffset + 0x0E] = ((padState.buttonState & 0x0020) == 0) ? 0xFF : 0x00; //Circle
+-					m_outputBuffer[outputOffset + 0x0F] = ((padState.buttonState & 0x0040) == 0) ? 0xFF : 0x00; //Cross
+-					m_outputBuffer[outputOffset + 0x10] = ((padState.buttonState & 0x0080) == 0) ? 0xFF : 0x00; //Square
+-
+-					m_outputBuffer[outputOffset + 0x11] = ((padState.buttonState & 0x0004) == 0) ? 0xFF : 0x00; //L1
+-					m_outputBuffer[outputOffset + 0x12] = ((padState.buttonState & 0x0008) == 0) ? 0xFF : 0x00; //R1
+-					m_outputBuffer[outputOffset + 0x13] = ((padState.buttonState & 0x0001) == 0) ? 0xFF : 0x00; //L2
+-					m_outputBuffer[outputOffset + 0x14] = ((padState.buttonState & 0x0002) == 0) ? 0xFF : 0x00; //R2
++					const auto& pressure = m_buttonPressure[padId];
++					std::copy(pressure.begin(), pressure.end(), m_outputBuffer.begin() + outputOffset + 9);
+ 				}
+ 			}
+ 			CLog::GetInstance().Print(LOG_NAME, "Pad %d: ReadData();\r\n", padId);
+diff --git i/Source/iop/Iop_Sio2.h w/Source/iop/Iop_Sio2.h
+index fc07be7..1210387 100644
+--- i/Source/iop/Iop_Sio2.h
++++ w/Source/iop/Iop_Sio2.h
+@@ -32,6 +32,7 @@ namespace Iop
+ 		uint32 ReceiveDmaOut(uint8*, uint32, uint32, uint32);
+ 
+ 		void SetButtonState(unsigned int, PS2::CControllerInfo::BUTTON, bool, uint8*) override;
++		void SetButtonPressure(unsigned int, PS2::CControllerInfo::BUTTON, uint8, uint8*) override;
+ 		void SetAxisState(unsigned int, PS2::CControllerInfo::BUTTON, uint8, uint8*) override;
+ 		void GetVibration(unsigned int padId, uint8& largeMotor, uint8& smallMotor) override;
+ 
+@@ -99,5 +100,7 @@ namespace Iop
+ 		ByteBufferType m_outputBuffer;
+ 
+ 		std::array<PADSTATE, MAX_PADS> m_padState;
++		// Keep live pressure samples outside the serialized PADSTATE layout.
++		std::array<std::array<uint8, 12>, MAX_PADS> m_buttonPressure{};
+ 	};
+ }

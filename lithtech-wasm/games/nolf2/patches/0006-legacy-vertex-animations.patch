@@ -1,0 +1,154 @@
+--- a/runtime/model/src/model.h
++++ b/runtime/model/src/model.h
+@@ -401,7 +401,7 @@
+ 
+ 	CDefVertexLst*		GetVertexData( uint32 frame )
+ 	{
+-		ASSERT(m_pVertexChannel);
++		if (!m_pVertexChannel) return LTNULL;
+ 		return &m_pVertexChannel[frame];
+ 	}
+ 
+--- a/runtime/model/src/model_load.cpp
++++ b/runtime/model/src/model_load.cpp
+@@ -547,7 +547,8 @@
+ 		}
+ 
+ 		file >> m_iRenderStyle;
+-		file >> m_nRenderPriority;
++		if (nFileVersion == 18) m_nRenderPriority = 0;
++		else file >> m_nRenderPriority;
+ 
+         file >> render_object_type ;
+ 
+@@ -565,7 +566,7 @@
+ 		// load used node list.
+ 		m_pRenderObjects[i]->m_UsedNodeListSize = 0;
+ 		
+-		file >> m_pRenderObjects[i]->m_UsedNodeListSize;
++		if (nFileVersion != 18) file >> m_pRenderObjects[i]->m_UsedNodeListSize;
+ 			
+ 		if( m_pRenderObjects[i]->m_UsedNodeListSize != 0 )
+ 		{
+@@ -741,6 +742,86 @@
+ //  This is really puff right now, b/c it has to support
+ // both ltb and abc.
+ // ----------------------------------------------------------------
++// v18 single-piece vertex animation. Older models have a shorter allocation
++// table and LOD descriptor, and a saved self relation. Validate this complete
++// layout before dispatching to the ordinary model loader. Keep the general
++// minimum unchanged for all other records.
++class LegacyVertexLayout {
++    ILTStream& file;
++    uint32 end;
++    bool skip(uint32 n) {
++        uint32 at=0;
++        return file.GetPos(&at)==LT_OK && at<=end && n<=end-at && file.SeekTo(at+n)==LT_OK;
++    }
++    bool word(uint32 expected) {
++        uint32 x;
++        return file.Read(&x,4)==LT_OK && x==expected;
++    }
++    bool emptyString() {
++        uint16 n;
++        return file.Read(&n,2)==LT_OK && n==0;
++    }
++    bool byte(uint8 expected) {
++        uint8 x;
++        return file.Read(&x,1)==LT_OK && x==expected;
++    }
++    bool singleTrack() {
++        uint32 counts[14];
++        if (file.Read(counts,sizeof(counts))!=LT_OK) return false;
++        uint32 frames=counts[0], points=counts[6];
++        if (!frames || frames>65535 || !points || points>65536 ||
++            counts[1]!=1 || counts[2]!=1 || counts[3]!=1 || counts[4]!=1 ||
++            counts[7]!=0 || counts[8]!=1 || counts[9]!=0 || counts[10]!=0 ||
++            counts[11]!=2 || counts[12]>510 || frames>0x1000000u/(12u*points) ||
++            counts[13]!=frames*points*12u) return false;
++        char piece[256],root[256],track[256],binding[256];
++        if (!emptyString() || !skip(4) || !word(0) || !word(1) ||
++            file.ReadString(piece,sizeof(piece))!=LT_OK || !*piece ||
++            !word(1) || !skip(12) || !word(1) || !skip(20) ||
++            !word(CRenderObject::eVAMesh)) return false;
++        uint32 size=0,nv=0;
++        if (file.Read(&size,4)!=LT_OK || size<48 || file.Read(&nv,4)!=LT_OK ||
++            nv<points || nv>65536 || !counts[5] || counts[5]>1000000 ||
++            size!=48u+32u*nv+6u*counts[5]+4u*(nv-points) ||
++            !word(points) || !word(counts[5]) || !word(0) || !word(0) ||
++            !word(0x13) || !word(0) || !word(0) || !word(0) ||
++            !word(0) || !word(0) || !skip(size-44)) return false;
++        // Root, no children, no weights, one self binding with identity pose.
++        uint16 node=1;
++        if (file.ReadString(root,sizeof(root))!=LT_OK || strcmp(piece,root) ||
++            file.Read(&node,2)!=LT_OK || node || !byte(0) || !skip(64) ||
++            !word(0) || !word(0) || !word(1) || !word(42)) return false;
++        for (int i=0;i<6;++i) if (!word(0)) return false;
++        if (!word(0x3f800000u) || !word(1) || !skip(12) ||
++            file.ReadString(track,sizeof(track))!=LT_OK || !*track ||
++            strlen(piece)+strlen(track)!=counts[12] ||
++            !word(0) || !skip(4) || !word(frames)) return false;
++        uint32 last=0;
++        for (uint32 i=0;i<frames;++i) {
++            uint32 time=0;
++            if (file.Read(&time,4)!=LT_OK || (i ? time<=last : time!=0) ||
++                !emptyString()) return false;
++            last=time;
++        }
++        if (!byte(1)) return false;
++        for (uint32 i=0;i<frames;++i)
++            if (!word(points) || !skip(points*12u)) return false;
++        uint32 at=0;
++        return word(0) && word(1) && file.ReadString(binding,sizeof(binding))==LT_OK &&
++               !strcmp(track,binding) && skip(24) && file.GetPos(&at)==LT_OK &&
++               at==end && file.ErrorStatus()==LT_OK;
++    }
++public:
++    explicit LegacyVertexLayout(ILTStream& stream) : file(stream),end(0) {}
++    bool valid() {
++        uint32 at=0;
++        if (file.GetPos(&at)!=LT_OK || file.GetLen(&end)!=LT_OK ||
++            at!=24 || end>32u*1024u*1024u) return false;
++        const bool valid=singleTrack();
++        return file.SeekTo(at)==LT_OK && valid;
++    }
++};
++
+ LTRESULT Model::Load(ModelLoadRequest *pRequest, const char* pFilename)
+ {
+ 	LTRESULT dRet, dResult;
+@@ -808,7 +889,8 @@
+ 	file >> m_FileVersion;
+ 
+ 	// make sure we can support the file format.
+-	if( m_FileVersion < (MIN_MODEL_FILE_VERSION))
++	if (m_FileVersion < MIN_MODEL_FILE_VERSION &&
++        !(m_FileVersion == 18 && LTBHeader.m_iVersion == 9 && LegacyVertexLayout(file).valid()))
+ 	{
+ 		char msg[ kErrMsgSize ];
+ 		LTSNPrintF(msg, sizeof(msg), "fileversion %d is not supported.", m_FileVersion );
+@@ -1020,6 +1102,12 @@
+ 		}
+ 	}
+ 
++	// Legacy self binding has a save index and one identity relation.
++	if (m_FileVersion == 18 && file.SeekTo(file.GetPos() + 32) != LT_OK) {
++		dRet = LT_ERROR;
++		goto Error;
++	}
++
+ 	// Load animations.
+ 	file >> nAnims;
+ 
+--- a/runtime/model/src/modelallocations.cpp
++++ b/runtime/model/src/modelallocations.cpp
+@@ -55,7 +55,8 @@
+ 	str >> m_nStrings;
+ 	str >> m_StringLengths;
+ 	str >> m_VertAnimDataSize;
+-	str >> m_nAnimData;
++	if (FileVersion == 18) m_nAnimData = 0;
++	else str >> m_nAnimData;
+ 	
+ 	return str.ErrorStatus() == LT_OK;
+ }

@@ -10,22 +10,26 @@ const pointer = process.argv.includes('--pointer');
 const site = path.resolve(args[0] || path.join(__dirname, '../web/dist'));
 const data = path.resolve(args[1] || process.env.DOSBOX_DATA_ROOT || '/home/ted/wasm-game-data/dosbox');
 const keys = [
-  { code: 27, at: 7000, holdMs: 200 },
-  { code: 27, at: 13000, holdMs: 200 },
+  // Space skips the EA movie and title screen without triggering Control
+  // Central's "Exit to system?" modal if the intro already ended on fast CPUs.
+  { code: 32, at: 7000, holdMs: 200 },
+  { code: 32, at: 11000, holdMs: 200 },
   // Control Central: select Drive, accept the default player name.
   ...(pointer ? [] : [
+    { code: 274, at: 15000, holdMs: 150 },
     { code: 274, at: 16000, holdMs: 150 },
     { code: 274, at: 17000, holdMs: 150 },
-    { code: 274, at: 18000, holdMs: 150 },
-    { code: 13, at: 20000, holdMs: 150 }
+    { code: 13, at: 19000, holdMs: 150 }
   ]),
   { code: 13, at: 24000, holdMs: 150 },
   { code: 13, at: 28000, holdMs: 150 },
   // The native controls menu defines A/Z for shifting and Up for throttle.
-  // Engage first gear from neutral, accelerate, then briefly steer right.
+  // Engage first gear from neutral (retry once after race load settles),
+  // accelerate, then briefly steer right.
   { code: 97, at: 35000, holdMs: 150 },
-  { code: 273, at: 37000, holdMs: 15000 },
-  { code: 275, at: 47000, holdMs: 500 }
+  { code: 97, at: 39000, holdMs: 150 },
+  { code: 273, at: 40000, holdMs: 14000 },
+  { code: 275, at: 48000, holdMs: 500 }
 ];
 execFileSync(process.execPath, [
   path.join(__dirname, 'test-installed-runtime.js'), site, 'nfs', data, '60000'

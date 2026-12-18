@@ -9,6 +9,8 @@
   });
   let delegate = null;
   let delegatePromise = null;
+  let launchGesture = null;
+  let joining = false;
 
   function loadScript(source) {
     return new Promise((resolve, reject) => {
@@ -35,23 +37,51 @@
       globalThis.WasmGameAdapter = familyAdapter;
       return delegate;
     })();
-    return delegatePromise;
+    try { return await delegatePromise; }
+    catch (error) {
+      globalThis.WasmGameAdapter = familyAdapter;
+      delegatePromise = null;
+      throw error;
+    }
   }
 
   const familyAdapter = Object.freeze({
     async init(context) {
       const selected = await loadDelegate(context);
-      return selected.init?.(context);
+      await selected.init?.(context);
+      // Only dedicated launches bypass a native menu. Keep their trusted
+      // gesture through form submission, before loading any large PAK files.
+      context.elements?.form?.addEventListener('click', event => {
+        const direct = event.target?.id === 'join-deathmatch' ||
+          (event.target === context.elements.play && ['quake2-xatrix', 'quake2-rogue'].includes(context.variant));
+        launchGesture = direct && event.isTrusted ? { event, expires: performance.now() + 500 } : null;
+      }, true);
+      context.elements?.canvas?.ownerDocument?.addEventListener('keydown', event => {
+        if (event.key === 'Escape') joining = false;
+      }, true);
     },
     async start(context) {
-      const selected = await loadDelegate(context);
-      return selected.start(context);
+      const gesture = launchGesture;
+      launchGesture = null;
+      try {
+        if (gesture && performance.now() <= gesture.expires) {
+          joining = true;
+          // The framework keeps the capture target visible under its overlay.
+          context.showLoading();
+          context.setEngineState('loading', { capture: true, event: gesture.event });
+        }
+        const selected = delegate || await loadDelegate(context);
+        return await selected.start(context);
+      } finally {
+        joining = false;
+      }
     },
     readEngineState(context) {
+      if (joining) return 'loading';
       return delegate?.readEngineState?.(context) || 'launcher';
     },
     readCaptureIntent(context) {
-      return delegate?.readCaptureIntent?.(context) === true;
+      return joining || delegate?.readCaptureIntent?.(context) === true;
     },
     resize(detail, context) { return delegate?.resize?.(detail, context); },
     captureLost(detail, context) { return delegate?.captureLost?.(detail, context); },

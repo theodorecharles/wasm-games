@@ -7,7 +7,7 @@ framework_dir="${WASM_FRAMEWORK_DIR:-$workspace_dir/wasm-game-framework}"
 namespace="${DOCKER_NAMESPACE:-}"
 tag="${DOCKER_TAG:-dev}"
 required_framework_version="0.9.6"
-required_framework_commit="ebb1ebe35ad8224a9080279a6529414db42d3284"
+required_framework_commit="5284c74a039f7854bc791a63dabfe19678a96c7a"
 framework_version="$(node -p "require('${framework_dir}/package.json').version")"
 framework_commit="$(git -C "${framework_dir}" rev-parse HEAD)"
 
@@ -27,8 +27,12 @@ if [[ -n "${namespace}" ]]; then
 fi
 
 native_build="${ZANDRONUM_NATIVE_BUILD_DIR:-${repo_dir}/.work/zandronum-native}"
-if [[ ! -x "${native_build}/zandronum-server" ]]; then
+if [[ ! -s "${repo_dir}/web/dist/zandronum.wasm" || ! -s "${repo_dir}/web/dist/zandronum.js" ]]; then
     "${repo_dir}/scripts/build-zandronum.sh"
+elif [[ ! -x "${native_build}/zandronum-server" ]] ||
+   ! (cd "${repo_dir}" && sha256sum -c "${native_build}/admission-source.sha256") ||
+   ! (cd "${native_build}" && sha256sum -c admission-binary.sha256); then
+    IDTECH1_NATIVE_ONLY=1 "${repo_dir}/scripts/build-zandronum.sh"
 fi
 
 bot_bins="${IDTECH1_NATIVE_BOT_DIR:-${repo_dir}/.work/classic-bots-native/bin}"
@@ -46,7 +50,14 @@ cleanup() {
 trap cleanup EXIT INT TERM
 mkdir -p "${context}/game-site" "${context}/server" "${context}/zandronum" "${context}/classic-bots"
 cp -a "${repo_dir}/web/." "${context}/game-site/"
+# An incremental image may reuse JS from an earlier browser build. Install
+# the reviewed stop hook in the image context only, leaving web/dist intact.
+for loader in crispy-doom crispy-heretic crispy-hexen dsda-doom zandronum; do
+    node "${repo_dir}/wasm/stop-runtime/link.mjs" --package \
+        "${repo_dir}/web/dist/${loader}.js" "${context}/game-site/dist/${loader}.js"
+done
 cp "${repo_dir}/server/package.json" "${repo_dir}/server/package-lock.json" \
+   "${repo_dir}/server/admission.js" \
    "${repo_dir}/server/supervisor.js" "${repo_dir}/server/classic-match.js" "${repo_dir}/server/classic-ws-proxy.js" \
    "${repo_dir}/server/zandronum-ws-proxy.js" "${context}/server/"
 cp "${native_build}/zandronum-server" "${native_build}/zandronum.pk3" \
@@ -56,6 +67,7 @@ cp "${bot_bins}/classic-bot-doom" "${bot_bins}/classic-bot-heretic" \
    "${bot_bins}/classic-bot-hexen" "${bot_bins}/source.sha256" \
    "${bot_bins}/binaries.sha256" "${context}/classic-bots/"
 cp "${repo_dir}/docker/Dockerfile" "${context}/Dockerfile"
+cp "${repo_dir}/patches/chocolate-admission.patch" "${context}/"
 
 build() {
     local image="$1"
@@ -79,6 +91,7 @@ build() {
        test -x /opt/classic-bots/classic-bot-heretic && \
        test -x /opt/classic-bots/classic-bot-hexen && \
        test -f /opt/idtech1-server/classic-match.js && \
+       test -f /opt/idtech1-server/admission.js && \
        test -f /opt/idtech1-server/supervisor.js && \
        test ! -e /opt/shared-shell/wolfwasm-shell.js && \
        test ! -e /opt/game-site/index.html && \

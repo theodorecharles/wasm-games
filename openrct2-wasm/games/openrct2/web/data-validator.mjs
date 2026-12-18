@@ -4,12 +4,12 @@ function reject(error) {
 
 const requiredDirectories = Object.freeze(['Data', 'ObjData', 'Scenarios', 'Tracks']);
 const rct1Directories = Object.freeze(['RCT1/Data', 'RCT1/Scenarios', 'RCT1/Tracks']);
-const encodedCasePath = /^((?:RCT1\/)?(?:Data|ObjData|Scenarios|Tracks))\/__case__\/([0-9a-f]+)$/;
+const encodedCasePath = /^(.+)\/__case__\/([0-9a-f]+)$/;
 
 function decodedName(name) {
   const value = String(name || '').replaceAll('\\', '/');
   const match = value.match(encodedCasePath);
-  if (!match) return value;
+  if (!match) return value.includes('/__case__/') ? null : value;
   if (match[2].length % 2 !== 0) return null;
   try {
     const bytes = Uint8Array.from(match[2].match(/../g) || [], pair => Number.parseInt(pair, 16));
@@ -21,6 +21,31 @@ function decodedName(name) {
   }
 }
 
+// Use exactly the same decoded destinations for validation and WORKERFS.
+// RCT1 and RCT2 can both have user-created scenario and track subfolders.
+export function installationFiles(files, nameOf = file => file.name) {
+  const decoded = new Map();
+  const directories = new Set();
+  for (const file of files) {
+    const original = nameOf(file);
+    const name = decodedName(original);
+    if (!name) throw new Error(`invalid case-preservation path: ${original}`);
+    const parts = name.split('/');
+    if (parts.some(part => !part || part === '.' || part === '..' || part.includes('\0')) ||
+        ![...requiredDirectories, ...rct1Directories].some(directory => name.startsWith(`${directory}/`))) {
+      throw new Error(`unexpected installation path: ${name}`);
+    }
+    if (decoded.has(name) || directories.has(name)) throw new Error(`duplicate installation path: ${name}`);
+    for (let i = 1; i < parts.length; i++) {
+      const directory = parts.slice(0, i).join('/');
+      if (decoded.has(directory)) throw new Error(`duplicate installation path: ${directory}`);
+      directories.add(directory);
+    }
+    decoded.set(name, file);
+  }
+  return decoded;
+}
+
 function uint32le(bytes, offset) {
   return (bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24)) >>> 0;
 }
@@ -28,15 +53,11 @@ function uint32le(bytes, offset) {
 export async function validateRct2Installation({ files }) {
   if (!Array.isArray(files) || !files.length) return reject('the installation bundle is empty');
 
-  const decoded = new Map();
-  for (const file of files) {
-    const name = decodedName(file.name);
-    if (!name) return reject(`invalid case-preservation path: ${file.name}`);
-    if (![...requiredDirectories, ...rct1Directories].some(directory => name.startsWith(`${directory}/`))) {
-      return reject(`unexpected installation path: ${name}`);
-    }
-    if (decoded.has(name)) return reject(`duplicate installation path: ${name}`);
-    decoded.set(name, file);
+  let decoded;
+  try {
+    decoded = installationFiles(files);
+  } catch (error) {
+    return reject(error.message);
   }
 
   for (const directory of requiredDirectories) {
@@ -77,7 +98,7 @@ export async function validateRct2Installation({ files }) {
     primary: g1.name,
     label: hasRct1 ? 'RollerCoaster Tycoon 1 + 2' : 'RollerCoaster Tycoon 2',
     identity: 'rct2-installation',
-    version: 'directory-tree-v2',
+    version: 'directory-tree-v3',
     metadata: Object.freeze({ format: 'openrct-directory-tree', fileCount: files.length, rct1: hasRct1 })
   });
 }

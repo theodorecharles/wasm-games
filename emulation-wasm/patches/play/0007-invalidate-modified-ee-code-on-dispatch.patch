@@ -1,0 +1,119 @@
+diff --git a/Source/GenericMipsExecutor.h b/Source/GenericMipsExecutor.h
+--- a/Source/GenericMipsExecutor.h
++++ b/Source/GenericMipsExecutor.h
+@@ -67,6 +67,15 @@
+ 		{
+ 			uint32 address = m_context.m_State.nPC & m_addressMask;
+ 			auto block = m_blockLookup.FindBlockAt(address);
++#ifdef __EMSCRIPTEN__
++			// Wasm has no page write protection and no direct block links.
++			// Validate at dispatch so CPU stores and DMA writes are both visible.
++			if(m_blockCategory == BLOCK_CATEGORY_PS2_EE && !block->IsEmpty() && IsStaleBlock(block))
++			{
++				ClearActiveBlocksInRange(address, block->GetEndAddress() + 4, false);
++				continue;
++			}
++#endif
+ 			block->Execute();
+ 		}
+ 		m_context.m_State.nHasException &= ~MIPS_EXCEPTION_STATUS_QUOTADONE;
+@@ -125,6 +134,9 @@
+ #endif
+ 
+ protected:
++#ifdef __EMSCRIPTEN__
++	virtual bool IsStaleBlock(const CBasicBlock*) const { return false; }
++#endif
+ 	typedef std::unordered_set<BasicBlockPtr> BlockStore;
+ 
+ 	bool HasBlockAt(uint32 address) const
+diff --git a/Source/ee/EeBasicBlock.h b/Source/ee/EeBasicBlock.h
+--- a/Source/ee/EeBasicBlock.h
++++ b/Source/ee/EeBasicBlock.h
+@@ -1,6 +1,9 @@
+ #pragma once
+ 
+ #include "BasicBlock.h"
++#ifdef __EMSCRIPTEN__
++#include <vector>
++#endif
+ 
+ class CEeBasicBlock : public CBasicBlock
+ {
+@@ -9,6 +12,10 @@
+ 
+ 	void SetFpRoundingMode(Jitter::CJitter::ROUNDINGMODE);
+ 	void SetIsIdleLoopBlock();
++
++#ifdef __EMSCRIPTEN__
++	std::vector<uint32> sourceInstructions;
++#endif
+ 
+ protected:
+ 	void CompileProlog(CMipsJitter*) override;
+diff --git a/Source/ee/EeExecutor.h b/Source/ee/EeExecutor.h
+--- a/Source/ee/EeExecutor.h
++++ b/Source/ee/EeExecutor.h
+@@ -41,6 +41,9 @@
+ 	BasicBlockPtr BlockFactory(CMIPS&, uint32, uint32) override;
+ 
+ private:
++#ifdef __EMSCRIPTEN__
++	bool IsStaleBlock(const CBasicBlock*) const override;
++#endif
+ 	typedef std::map<CachedBlockKey, BasicBlockPtr> CachedBlockMap;
+ 	CachedBlockMap m_cachedBlocks;
+ 
+diff --git a/Source/ee/EeExecutor.cpp b/Source/ee/EeExecutor.cpp
+--- a/Source/ee/EeExecutor.cpp
++++ b/Source/ee/EeExecutor.cpp
+@@ -143,6 +143,14 @@
+ 	CGenericMipsExecutor::ClearActiveBlocksInRange(start, end, executing);
+ }
+ 
++#ifdef __EMSCRIPTEN__
++bool CEeExecutor::IsStaleBlock(const CBasicBlock* block) const
++{
++	const auto& code = static_cast<const CEeBasicBlock*>(block)->sourceInstructions;
++	return !code.empty() && memcmp(code.data(), m_ram + block->GetBeginAddress(), code.size() * sizeof(uint32)) != 0;
++}
++#endif
++
+ BasicBlockPtr CEeExecutor::BlockFactory(CMIPS& context, uint32 start, uint32 end)
+ {
+ 	uint32 blockSize = (end - start) + 4;
+@@ -162,6 +170,17 @@
+ 		uint32 opcode = m_context.m_pMemoryMap->GetInstruction(address);
+ 		blockMemory[index] = opcode;
+ 	}
++
++	auto createBlock = [&]() {
++		auto block = std::make_shared<CEeBasicBlock>(context, start, end, m_blockCategory);
++#ifdef __EMSCRIPTEN__
++		if(end < PS2::EE_RAM_SIZE)
++		{
++			block->sourceInstructions.assign(blockMemory, blockMemory + blockSize / sizeof(uint32));
++		}
++#endif
++		return block;
++	};
+ 
+ 	auto xxHash = XXH3_128bits(blockMemory, blockSize);
+ 	uint128 hash;
+@@ -206,14 +225,14 @@
+ 			}
+ 			else
+ 			{
+-				auto result = std::make_shared<CEeBasicBlock>(context, start, end, m_blockCategory);
++				auto result = createBlock();
+ 				result->CopyFunctionFrom(basicBlock);
+ 				return result;
+ 			}
+ 		}
+ 	}
+ 
+-	auto result = std::make_shared<CEeBasicBlock>(context, start, end, m_blockCategory);
++	auto result = createBlock();
+ 	if(blockFpRoundingModeOverride.has_value())
+ 	{
+ 		result->SetFpRoundingMode(blockFpRoundingModeOverride.value());

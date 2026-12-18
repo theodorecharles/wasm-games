@@ -1,6 +1,10 @@
 #define SDL_MAIN_HANDLED
 
 #include "emulation_host.h"
+#include "browser_frame_clock.h"
+#if defined(EMULATION_VARIANT_SNES)
+#include "snes_audio.h"
+#endif
 
 #include <SDL.h>
 #include <emscripten.h>
@@ -20,7 +24,13 @@
 
 namespace {
 
+// Nestopia and bsnes expose exactly five input slots. A PSX game can
+// activate two four-port multitaps, even with one player connected.
+#if defined(EMULATION_VARIANT_PS1)
+constexpr unsigned kPorts = 8;
+#else
 constexpr unsigned kPorts = 5;
+#endif
 constexpr unsigned kButtons = 32;
 constexpr unsigned kAxes = 8;
 constexpr size_t kAudioRingFrames = 48000 * 2;
@@ -34,12 +44,12 @@ constexpr unsigned kMaxCatchupFrames = 3;
 constexpr emulation_system kBuiltSystem = EMULATION_SYSTEM_SNES;
 constexpr const char *kSystemName = "snes";
 constexpr const char *kCoreSystemName = "snes";
-constexpr unsigned kMaxCatchupFrames = 1;
+constexpr unsigned kMaxCatchupFrames = 3;
 #elif defined(EMULATION_VARIANT_PS1)
 constexpr emulation_system kBuiltSystem = EMULATION_SYSTEM_PS1;
 constexpr const char *kSystemName = "ps1";
 constexpr const char *kCoreSystemName = "psx";
-constexpr unsigned kMaxCatchupFrames = 1;
+constexpr unsigned kMaxCatchupFrames = 3;
 #else
 #error A Jolly Good emulation variant must be selected
 #endif
@@ -48,13 +58,23 @@ struct Host {
     bool initialized = false;
     bool game_loaded = false;
     bool running = false;
+    bool context_lost = false;
+    SDL_ScaleMode scale_mode = SDL_ScaleModeNearest;
     bool first_frame = false;
-    bool texture_error_reported = false;
+    unsigned presentation_failures = 0;
     uint64_t frames = 0;
     uint64_t audio_frames_produced = 0;
     double frames_per_second = 60.0;
-    double previous_time_ms = 0.0;
-    double accumulated_ms = 0.0;
+    BrowserFrameClock clock;
+    uint64_t core_frames = 0;
+    double core_ms = 0.0;
+    uint64_t underrun_frames = 0;
+#if defined(EMULATION_VARIANT_SNES)
+    SnesAudioGate audio_gate;
+#else
+    DirectAudioGate audio_gate;
+#endif
+    uint64_t priming_frames = 0;
     int output_width = 960;
     int output_height = 720;
     int pending_state_operation = 0;
@@ -111,6 +131,20 @@ EM_JS(void, browser_persistence_dirty, (int immediate), {
     }
 });
 
+EM_JS(void, browser_video_error, (), {
+    if (typeof Module.emulationVideoError === 'function') Module.emulationVideoError();
+});
+
+#if defined(EMULATION_VARIANT_SNES)
+EM_JS(void, browser_audio_refill, (), {
+    if (typeof Module.emulationAudioRefill === 'function') Module.emulationAudioRefill();
+});
+
+EM_JS(void, browser_audio_reset, (), {
+    if (typeof Module.emulationAudioReset === 'function') Module.emulationAudioReset();
+});
+#endif
+
 void core_log(int level, const char *format, ...) {
     const char *prefix = level == JG_LOG_ERR ? "error" :
         level == JG_LOG_WRN ? "warning" : level == JG_LOG_DBG ? "debug" : "info";
@@ -130,7 +164,17 @@ void frametime_changed(void *, double fps) {
     }
 }
 
-void rumble_changed(void *, int, float, size_t) {}
+EM_JS(void, browser_rumble, (int port, float strength, double duration_ms), {
+    if (typeof Module.emulationRumble === 'function') {
+        Module.emulationRumble(port, strength, duration_ms);
+    }
+});
+
+void rumble_changed(void *, int port, float strength, size_t duration_ms) {
+    if (port == 0 && strength > 0.0f && duration_ms) {
+        browser_rumble(port, strength, static_cast<double>(duration_ms));
+    }
+}
 
 void push_audio_frame(int16_t left, int16_t right) {
     if (host.audio_queued_frames == kAudioRingFrames) {
@@ -146,6 +190,9 @@ void push_audio_frame(int16_t left, int16_t right) {
 }
 
 int16_t float_to_s16(float sample) {
+#if defined(EMULATION_VARIANT_SNES)
+    sample = snesLimitPeak(sample);
+#endif
     const float clamped = std::max(-1.0f, std::min(1.0f, sample));
     return static_cast<int16_t>(clamped * (clamped < 0.0f ? 32768.0f : 32767.0f));
 }
@@ -181,7 +228,32 @@ void core_audio(void *, size_t samples) {
 void sdl_audio(void *, Uint8 *stream, int length) {
     auto *output = reinterpret_cast<int16_t *>(stream);
     const size_t requested_frames = static_cast<size_t>(length) / (sizeof(int16_t) * 2);
+#if defined(EMULATION_VARIANT_SNES)
+    if (!host.audio_gate.ready(host.audio_queued_frames, requested_frames,
+            host.audio ? host.audio->rate : 48000)) {
+        std::memset(stream, 0, length);
+        if (host.core_frames) {
+            // Preserve the existing total, distinguishing startup/load delays
+            // from gaps that occur once the guest audio is already playing.
+            host.underrun_frames += requested_frames;
+            host.priming_frames += requested_frames;
+        }
+        return;
+    }
     size_t supplied = 0;
+#else
+    size_t supplied = host.audio_gate.prefix(host.audio_queued_frames, requested_frames,
+        host.audio ? host.audio->rate : 48000, kMaxCatchupFrames,
+        host.audio_gate.started ? 0.0 : emscripten_get_now());
+    if (supplied) {
+        std::memset(output, 0, supplied * 2 * sizeof(int16_t));
+        if (host.core_frames) {
+            host.priming_frames += supplied;
+            host.underrun_frames += supplied;
+        }
+        if (supplied == requested_frames) return;
+    }
+#endif
     while (supplied < requested_frames && host.audio_queued_frames) {
         const size_t source = host.audio_read * 2;
         output[supplied * 2] = host.audio_ring[source];
@@ -189,6 +261,9 @@ void sdl_audio(void *, Uint8 *stream, int length) {
         host.audio_read = (host.audio_read + 1) % kAudioRingFrames;
         --host.audio_queued_frames;
         ++supplied;
+    }
+    if (supplied < requested_frames) {
+        host.underrun_frames += requested_frames - supplied;
     }
     std::memset(output + supplied * 2, 0,
         (requested_frames - supplied) * sizeof(int16_t) * 2);
@@ -238,30 +313,43 @@ bool ensure_texture() {
         SDL_TEXTUREACCESS_STREAMING, static_cast<int>(host.video->w), static_cast<int>(host.video->h));
     host.texture_width = host.video->w;
     host.texture_height = host.video->h;
-    if (host.texture) SDL_SetTextureBlendMode(host.texture, SDL_BLENDMODE_NONE);
-    else if (!host.texture_error_reported) {
-        std::fprintf(stderr, "[emulation-wasm] SDL texture creation failed for %ux%u: %s\n",
-            host.video->w, host.video->h, SDL_GetError());
-        host.texture_error_reported = true;
+    if (host.texture) {
+        SDL_SetTextureBlendMode(host.texture, SDL_BLENDMODE_NONE);
+        SDL_SetTextureScaleMode(host.texture, host.scale_mode);
     }
     return host.texture != nullptr;
 }
 
-void render_frame() {
-    if (!host.video || !host.video->buf) return;
-    if (!ensure_texture()) return;
-    if (!host.first_frame) {
-        std::fprintf(stdout,
-            "[emulation-wasm] presenting %ux%u video at %dx%d\n",
-            host.video->w, host.video->h, host.output_width, host.output_height);
+void presentation_failed(const char* operation) {
+    if (host.context_lost || !host.running) return;
+    if (++host.presentation_failures == 1) {
+        std::fprintf(stderr, "[emulation-wasm] SDL %s failed: %s\n", operation, SDL_GetError());
     }
+    // Allow transient failures during display changes. A persistent failure
+    // must not silently leave the game running behind a frozen display.
+    if (host.presentation_failures >= 3) {
+        host.running = false;
+        browser_video_error();
+    }
+}
+
+void render_frame() {
+    if (!host.video || !host.video->buf) return presentation_failed("frame buffer");
+    if (!ensure_texture()) return presentation_failed("texture creation");
     const auto *source = static_cast<const uint8_t *>(host.video->buf) +
         (static_cast<size_t>(host.video->y) * host.video->p + host.video->x) * 4;
-    SDL_UpdateTexture(host.texture, nullptr, source, static_cast<int>(host.video->p * 4));
-    SDL_SetRenderDrawColor(host.renderer, 0, 0, 0, 255);
-    SDL_RenderClear(host.renderer);
-    SDL_RenderCopy(host.renderer, host.texture, nullptr, nullptr);
+    if (SDL_UpdateTexture(host.texture, nullptr, source, static_cast<int>(host.video->p * 4)) < 0)
+        return presentation_failed("texture upload");
+    if (SDL_SetRenderDrawColor(host.renderer, 0, 0, 0, 255) < 0 || SDL_RenderClear(host.renderer) < 0)
+        return presentation_failed("clear");
+    if (SDL_RenderCopy(host.renderer, host.texture, nullptr, nullptr) < 0)
+        return presentation_failed("copy");
     SDL_RenderPresent(host.renderer);
+    host.presentation_failures = 0;
+    if (!host.first_frame) {
+        std::fprintf(stdout, "[emulation-wasm] presenting %ux%u video at %dx%d\n",
+            host.video->w, host.video->h, host.output_width, host.output_height);
+    }
     ++host.frames;
     if (!host.first_frame || host.frames % 120 == 0) {
         browser_frame_presented(static_cast<int>(host.video->w), static_cast<int>(host.video->h),
@@ -276,8 +364,15 @@ unsigned keyboard_button(SDL_Keycode key) {
         case SDLK_DOWN: case SDLK_s: return EMULATION_BUTTON_DPAD_DOWN;
         case SDLK_LEFT: case SDLK_a: return EMULATION_BUTTON_DPAD_LEFT;
         case SDLK_RIGHT: case SDLK_d: return EMULATION_BUTTON_DPAD_RIGHT;
+#if defined(EMULATION_VARIANT_PS1)
+        // The DualShock profile maps J/K/L to Square/Cross/Circle.
+        case SDLK_j: return EMULATION_BUTTON_FACE_WEST;
+        case SDLK_k: return EMULATION_BUTTON_FACE_SOUTH;
+        case SDLK_l: return EMULATION_BUTTON_FACE_EAST;
+#else
         case SDLK_j: return EMULATION_BUTTON_FACE_SOUTH;
         case SDLK_k: return EMULATION_BUTTON_FACE_EAST;
+#endif
         case SDLK_u: return EMULATION_BUTTON_FACE_WEST;
         case SDLK_i: return EMULATION_BUTTON_FACE_NORTH;
         case SDLK_q: return EMULATION_BUTTON_LEFT_SHOULDER;
@@ -314,7 +409,7 @@ void poll_events() {
 }
 
 void main_loop(void *) {
-    if (!host.running) return;
+    if (!host.running || host.context_lost) return;
     poll_events();
     if (host.pending_state_operation) {
         const int operation = host.pending_state_operation;
@@ -324,28 +419,65 @@ void main_loop(void *) {
             ? emulation_host_save_state(slot)
             : emulation_host_load_state(slot);
         host.state_operation_status = result ? operation + 1 : -operation;
+        if (operation == 2 && result) {
+            // Never play samples from the previous timeline after loading.
+            if (host.audio_device) SDL_LockAudioDevice(host.audio_device);
+            host.audio_read = host.audio_write = host.audio_queued_frames = 0;
+            host.audio_gate.reset();
+            if (host.audio_device) SDL_UnlockAudioDevice(host.audio_device);
+#if defined(EMULATION_VARIANT_SNES)
+            // Discard output already scheduled on the previous timeline.
+            browser_audio_reset();
+#endif
+            host.clock.reset();
+        }
         return;
     }
     const double now = emscripten_get_now();
-    if (!host.previous_time_ms) host.previous_time_ms = now - (1000.0 / host.frames_per_second);
-    host.accumulated_ms += std::min(100.0, now - host.previous_time_ms);
-    host.previous_time_ms = now;
     const double interval = 1000.0 / host.frames_per_second;
+#if defined(EMULATION_VARIANT_SNES)
+    host.clock.advance(now, interval);
+#else
+    host.clock.advance(now, interval, true);
+#endif
     unsigned executed = 0;
-    while (host.accumulated_ms >= interval && executed < kMaxCatchupFrames) {
+    while (executed < kMaxCatchupFrames && host.clock.take(interval)) {
         jg_exec_frame();
-        host.accumulated_ms -= interval;
+#if defined(EMULATION_VARIANT_SNES)
+        // Publish existing ring data between catch-up frames. Do not wait,
+        // request more emulation or increase the scheduler's target lead.
+        browser_audio_refill();
+#endif
+        ++host.core_frames;
         ++executed;
+        // Leave the UI and audio callback time to run on slow hardware.
+        const double spent = emscripten_get_now() - now;
+        if (BrowserFrameClock::budgetSpent(spent, executed, interval)) break;
     }
-    if (!host.first_frame && !executed) {
-        jg_exec_frame();
-        ++executed;
+#if !defined(EMULATION_VARIANT_SNES)
+    if (!host.audio_gate.started)
+        host.audio_gate.observe(now, executed, executed ? emscripten_get_now() - now : 0.0);
+#endif
+    if (executed) {
+        host.core_ms += emscripten_get_now() - now;
+        render_frame();
     }
-    if (executed) render_frame();
+}
+
+bool create_renderer() {
+    host.renderer = SDL_CreateRenderer(host.window, -1,
+        SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (!host.renderer) host.renderer = SDL_CreateRenderer(host.window, -1, SDL_RENDERER_ACCELERATED);
+    if (!host.renderer) host.renderer = SDL_CreateRenderer(host.window, -1, SDL_RENDERER_SOFTWARE);
+    if (!host.renderer) {
+        std::fprintf(stderr, "[emulation-wasm] SDL renderer creation failed: %s\n", SDL_GetError());
+        return false;
+    }
+    return true;
 }
 
 bool initialize_sdl() {
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, host.scale_mode == SDL_ScaleModeLinear ? "linear" : "nearest");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_EVENTS) != 0) {
         std::fprintf(stderr, "[emulation-wasm] SDL initialization failed: %s\n", SDL_GetError());
         return false;
@@ -357,14 +489,7 @@ bool initialize_sdl() {
         std::fprintf(stderr, "[emulation-wasm] SDL window creation failed: %s\n", SDL_GetError());
         return false;
     }
-    host.renderer = SDL_CreateRenderer(host.window, -1,
-        SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
-    if (!host.renderer) host.renderer = SDL_CreateRenderer(host.window, -1, SDL_RENDERER_ACCELERATED);
-    if (!host.renderer) host.renderer = SDL_CreateRenderer(host.window, -1, SDL_RENDERER_SOFTWARE);
-    if (!host.renderer) {
-        std::fprintf(stderr, "[emulation-wasm] SDL renderer creation failed: %s\n", SDL_GetError());
-        return false;
-    }
+    if (!create_renderer()) return false;
 
     SDL_AudioSpec desired{};
     desired.freq = host.audio ? static_cast<int>(host.audio->rate) : 48000;
@@ -398,6 +523,7 @@ unsigned core_button_index(emulation_button button) {
         case EMULATION_BUTTON_FACE_SOUTH: return 7;
         case EMULATION_BUTTON_FACE_WEST: return 8;
         case EMULATION_BUTTON_FACE_EAST: return 9;
+        case EMULATION_BUTTON_ANALOG_MODE: return 10;
         case EMULATION_BUTTON_LEFT_SHOULDER: return 11;
         case EMULATION_BUTTON_LEFT_TRIGGER: return 12;
         case EMULATION_BUTTON_LEFT_STICK: return 13;
@@ -477,10 +603,9 @@ extern "C" int emulation_host_boot(const emulation_boot_options *options) {
     // Some cores create their audio streams while loading/powering a game.
     // Supply the frontend buffers before game_load; the region callback above
     // refreshes the spec before power when a core changes frame timing.
-    jg_setup_video();
     jg_setup_audio();
 
-    for (unsigned port = 0; port < kPorts; ++port) {
+    for (unsigned port = 0; port < kPorts && port < core->numinputs; ++port) {
         host.input[port] = { host.axes[port].data(), host.buttons[port].data(),
             host.coords[port].data(), host.relative[port].data() };
         jg_set_inputstate(&host.input[port], static_cast<int>(port));
@@ -507,7 +632,13 @@ extern "C" int emulation_host_boot(const emulation_boot_options *options) {
         return 0;
     }
     host.game_loaded = true;
+    // Mednafen learns the framebuffer stride from the loaded disc.
+    jg_setup_video();
 
+    // SDL's GLES renderer sets the EGL swap interval while it initializes.
+    // Emscripten needs a registered loop first. main_loop stays idle until
+    // boot succeeds, and startup failures cancel this loop through shutdown.
+    emscripten_set_main_loop_arg(main_loop, nullptr, 0, 0);
     if (!initialize_sdl()) return 0;
 
     const std::string config_file = host.config_path + "/host-v1.cfg";
@@ -550,9 +681,26 @@ extern "C" int emulation_host_commit_save_data(void) {
 
 extern "C" int emulation_host_save_state(unsigned slot) {
     if (!host.game_loaded) return 0;
-    const int saved = jg_state_save(state_file(slot).c_str());
-    if (saved) browser_persistence_dirty(0);
-    return saved;
+    // Mednafen opens the output for truncation before compression finishes.
+    // Commit on the same mount only after the core has closed a nonempty file.
+    const auto path = state_file(slot);
+    const auto temporary = path + ".pending";
+    std::remove(temporary.c_str());
+    bool saved = false;
+    try {
+        if (jg_state_save(temporary.c_str())) {
+            std::ifstream check(temporary, std::ios::binary | std::ios::ate);
+            saved = check && check.tellg() > 0;
+        }
+    } catch (...) {
+        std::fprintf(stderr, "[emulation-wasm] Core failed while writing a snapshot.\n");
+    }
+    if (!saved || std::rename(temporary.c_str(), path.c_str()) != 0) {
+        std::remove(temporary.c_str());
+        return 0;
+    }
+    browser_persistence_dirty(1);
+    return 1;
 }
 
 extern "C" int emulation_host_load_state(unsigned slot) {
@@ -608,6 +756,38 @@ extern "C" EMSCRIPTEN_KEEPALIVE void Emulation_BrowserResize(int width, int heig
     if (host.window) SDL_SetWindowSize(host.window, host.output_width, host.output_height);
 }
 
+extern "C" EMSCRIPTEN_KEEPALIVE void Emulation_BrowserSetScaleMode(int linear) {
+    host.scale_mode = linear ? SDL_ScaleModeLinear : SDL_ScaleModeNearest;
+    if (host.texture && !host.context_lost) SDL_SetTextureScaleMode(host.texture, host.scale_mode);
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE int Emulation_BrowserScaleMode(void) {
+    SDL_ScaleMode mode = host.scale_mode;
+    if (host.texture && !host.context_lost && SDL_GetTextureScaleMode(host.texture, &mode) < 0) return -1;
+    return mode == SDL_ScaleModeLinear ? 1 : 0;
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void Emulation_BrowserContextLost(void) {
+    host.context_lost = true;
+    if (host.audio_device) SDL_PauseAudioDevice(host.audio_device, 1);
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE int Emulation_BrowserContextRestored(void) {
+    if (!host.running || !host.window) return 0;
+    if (!host.context_lost) return 1;
+    // Restored WebGL contexts have no textures or linked SDL shaders.
+    if (host.texture) SDL_DestroyTexture(host.texture);
+    host.texture = nullptr;
+    if (host.renderer) SDL_DestroyRenderer(host.renderer);
+    host.renderer = nullptr;
+    if (!create_renderer() || !ensure_texture()) return 0;
+    host.clock.reset();
+    host.presentation_failures = 0;
+    host.context_lost = false;
+    if (host.audio_device) SDL_PauseAudioDevice(host.audio_device, 0);
+    return 1;
+}
+
 extern "C" EMSCRIPTEN_KEEPALIVE int Emulation_BrowserSaveState(int slot) {
     if (!host.running || host.pending_state_operation || host.state_operation_status == 1) return 0;
     host.pending_state_operation = 1;
@@ -625,10 +805,16 @@ extern "C" EMSCRIPTEN_KEEPALIVE int Emulation_BrowserLoadState(int slot) {
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void Emulation_BrowserShutdown(void) { emulation_host_shutdown(); }
+extern "C" EMSCRIPTEN_KEEPALIVE int Emulation_BrowserHostVersion(void) { return 2; }
 extern "C" EMSCRIPTEN_KEEPALIVE int Emulation_BrowserRuntimeState(void) { return host.running ? 2 : host.initialized ? 1 : 0; }
 extern "C" EMSCRIPTEN_KEEPALIVE int Emulation_BrowserVideoWidth(void) { return host.video ? static_cast<int>(host.video->w) : 0; }
 extern "C" EMSCRIPTEN_KEEPALIVE int Emulation_BrowserVideoHeight(void) { return host.video ? static_cast<int>(host.video->h) : 0; }
 extern "C" EMSCRIPTEN_KEEPALIVE double Emulation_BrowserFrameCount(void) { return static_cast<double>(host.frames); }
+extern "C" EMSCRIPTEN_KEEPALIVE double Emulation_BrowserCoreFrameCount(void) { return static_cast<double>(host.core_frames); }
+extern "C" EMSCRIPTEN_KEEPALIVE double Emulation_BrowserCoreTimeMs(void) { return host.core_ms; }
+extern "C" EMSCRIPTEN_KEEPALIVE double Emulation_BrowserTargetFps(void) { return host.frames_per_second; }
+extern "C" EMSCRIPTEN_KEEPALIVE double Emulation_BrowserAudioPrimingFrames(void) { return static_cast<double>(host.priming_frames); }
+extern "C" EMSCRIPTEN_KEEPALIVE double Emulation_BrowserAudioMissingFrames(void) { return static_cast<double>(host.underrun_frames); }
 extern "C" EMSCRIPTEN_KEEPALIVE double Emulation_BrowserAudioFrameCount(void) { return static_cast<double>(host.audio_frames_produced); }
 extern "C" EMSCRIPTEN_KEEPALIVE int Emulation_BrowserAudioQueued(void) { return static_cast<int>(host.audio_queued_frames); }
 extern "C" EMSCRIPTEN_KEEPALIVE int Emulation_BrowserStateOperationStatus(void) { return host.state_operation_status; }
@@ -638,11 +824,13 @@ int main(int argc, char **argv) {
     const char *media = nullptr;
     const char *firmware = nullptr;
     const char *persistent = nullptr;
+    const char *state_root = nullptr;
     for (int index = 1; index + 1 < argc; index += 2) {
         if (!std::strcmp(argv[index], "--system")) system = argv[index + 1];
         else if (!std::strcmp(argv[index], "--media")) media = argv[index + 1];
         else if (!std::strcmp(argv[index], "--firmware-root")) firmware = argv[index + 1];
         else if (!std::strcmp(argv[index], "--persistent-root")) persistent = argv[index + 1];
+        else if (!std::strcmp(argv[index], "--state-root")) state_root = argv[index + 1];
     }
     if (!system || std::strcmp(system, kSystemName) || !media || !persistent) {
         std::fprintf(stderr, "usage: emulator --system %s --media FILE [--firmware-root DIR] --persistent-root DIR\n", kSystemName);
@@ -650,7 +838,7 @@ int main(int argc, char **argv) {
     }
     const std::string config = std::string(persistent) + "/config";
     const std::string saves = std::string(persistent) + "/saves";
-    const std::string states = std::string(persistent) + "/states";
+    const std::string states = state_root ? std::string(state_root) : std::string(persistent) + "/states";
     const emulation_boot_options options{
         kBuiltSystem, media, firmware, persistent, config.c_str(), saves.c_str(), states.c_str()
     };
@@ -660,6 +848,5 @@ int main(int argc, char **argv) {
         return 1;
     }
     std::printf("[emulation-wasm] %s Jolly Good core running\n", kSystemName);
-    emscripten_set_main_loop_arg(main_loop, nullptr, 0, 0);
     return 0;
 }

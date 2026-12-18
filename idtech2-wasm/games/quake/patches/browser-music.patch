@@ -1,0 +1,74 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -75,7 +75,7 @@
+     WinQuake/wad.c
+     WinQuake/world.c
+     WinQuake/zone.c
+-    WinQuake/cd_null.c
++    WinQuake/cd_emscripten.c
+     WinQuake/sys_emscripten.c
+     WinQuake/vid_emscripten.c
+ )
+--- a/WinQuake/cl_main.c
++++ b/WinQuake/cl_main.c
+@@ -99,6 +99,7 @@
+ void CL_Disconnect (void)
+ {
+ // stop sounds (especially looping!)
++	CDAudio_Stop ();
+ 	S_StopAllSounds (true);
+ 	
+ // bring the console down and fade the colors back to normal
+--- /dev/null
++++ b/WinQuake/cd_emscripten.c
+@@ -0,0 +1,50 @@
++/* Local CD track support for the supplied WinQuake browser build.
++ * GPL-2.0-or-later. The delegate owns all file handles and playback. */
++#include "quakedef.h"
++#include <emscripten.h>
++
++EM_JS(void, Q1_MusicEvent, (int operation, int track, int loop, float gain), {
++    var disc = Module['quakeDisc'];
++    if (!disc) return;
++    switch (operation) {
++    case 0: disc.stop(); break;
++    case 1: disc.play(track, !!loop); break;
++    case 2: disc.pause(); break;
++    case 3: disc.resume(); break;
++    case 4: disc.gain(gain); break;
++    case 5: disc.close(); break;
++    }
++});
++
++static float lastVolume = -1.0f;
++
++void CDAudio_Update(void)
++{
++    if (lastVolume != bgmvolume.value)
++    {
++        lastVolume = bgmvolume.value;
++        Q1_MusicEvent(4, 0, 0, lastVolume);
++    }
++}
++
++void CDAudio_Play(byte track, qboolean looping)
++{
++    CDAudio_Update();
++    if (track < 2 || track > 11)
++        CDAudio_Stop();
++    else
++        Q1_MusicEvent(1, track, looping, lastVolume);
++}
++
++void CDAudio_Stop(void) { Q1_MusicEvent(0, 0, 0, 0); }
++void CDAudio_Pause(void) { Q1_MusicEvent(2, 0, 0, 0); }
++void CDAudio_Resume(void) { Q1_MusicEvent(3, 0, 0, 0); }
++
++int CDAudio_Init(void)
++{
++    lastVolume = -1.0f;
++    CDAudio_Update();
++    return 0;
++}
++
++void CDAudio_Shutdown(void) { Q1_MusicEvent(5, 0, 0, 0); }

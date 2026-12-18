@@ -1,0 +1,105 @@
+<slot name="renderer"></slot>
+@PANEL_STYLE@
+<style>
+@HUD_STYLE@
+  #instruments {
+    position: absolute; inset: 0; overflow: auto; color-scheme: dark;
+    color: #f0f4ff; background: #0d1622; font: 16px/1.55 system-ui, sans-serif;
+    text-align: left; letter-spacing: normal;
+  }
+  #instruments * { box-sizing: border-box; }
+  main { max-width: 1120px; margin: auto; padding: clamp(14px, 3vw, 40px); }
+  label:has(> #resolution) { display: none; }
+  #instruments[data-driving] { overflow: hidden; background: transparent; }
+  #instruments[data-driving] main { padding: 0; }
+  [data-driving] main > :not(#inspector),
+  [data-driving] #inspector > :not(#bench),
+  [data-driving] #bench > :not(#runtime, #feedback),
+  [data-driving] #runtime > p { display: none; }
+  [data-driving] #runtime:has(#views.mapOnly) #viewStatus {
+    display: block; background: #102435; color: #ffcb79;
+    width: fit-content; margin: 3px auto; padding: 2px 6px;
+  }
+  [data-driving] #bench { padding: 0; border: 0; }
+  [data-driving] #runtime { padding: 4px 8px 0; font-size: 14px; text-align: center; }
+  [data-driving] #runtime button, [data-driving] #runtime select {
+    margin: 2px; padding: 4px 9px; min-height: 32px;
+  }
+  #subject {
+    display: inline-block; background: #102435df; padding: 4px 10px; border-radius: 4px;
+    max-width: 40%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle;
+  }
+  #views { position: absolute; inset: 0; display: block; z-index: 0; }
+  #views:focus-visible { outline: 0; }
+  #views.mapOnly { background: #08121e; }
+  #views.mapOnly #local {
+    bottom: 5%; right: 50%; transform: translateX(50%);
+    width: min(92vw, 65vh); max-width: none; border-radius: 4px;
+  }
+  #local {
+    position: absolute; bottom: 16px; right: 16px; width: clamp(130px, 24vmin, 280px);
+    border: 2px solid #416074; border-radius: 12px; box-shadow: 0 2px 14px #0006;
+  }
+  [data-driving] #runtime > :not(#views) { position: relative; z-index: 1; }
+  [data-driving] #runtime #telemetry, [data-driving] #feedback {
+    position: absolute; bottom: 16px; left: 16px; right: calc(32px + clamp(130px, 24vmin, 280px));
+    font-size: 13px; text-align: left; background: #102435e6; padding: 6px 12px; margin: 0;
+    border-radius: 5px; z-index: 1; pointer-events: none;
+  }
+  [data-driving] #runtime:has(#challengeHud:not([hidden])) #telemetry { display: none; }
+  [data-driving] #feedback { background: #102435; z-index: 2; }
+  /* Keep the instruments readable at desktop and TV viewing distances.
+     The launcher and small split-screen view retain their compact layout. */
+  @media (min-width: 1024px) and (min-height: 680px) {
+    #instruments[data-driving] main { max-width: clamp(1120px, 78vw, 1500px); }
+    [data-driving] #runtime {
+      padding-top: clamp(5px, .75vh, 10px);
+      font-size: clamp(16px, 1vw, 19px);
+      line-height: 1.3;
+    }
+    [data-driving] #runtime button, [data-driving] #runtime select {
+      min-height: 44px;
+      padding: 6px clamp(10px, .75vw, 16px);
+      vertical-align: middle;
+      border-color: #628399;
+      background: #142d40;
+      font-weight: 600;
+    }
+    [data-driving] #runtime button:hover:enabled,
+    [data-driving] #runtime select:hover:enabled {
+      border-color: #87f6d8;
+      background: #22475b;
+    }
+    [data-driving] #subject {
+      max-width: 33%;
+      padding: 10px 14px;
+      background: #102435f5;
+    }
+    [data-driving] #feedback,
+    [data-driving] #runtime #telemetry { font-size: clamp(15px, .92vw, 18px); }
+    #challengeHud .run-label { font-size: clamp(13px, 1.08cqi, 16px); }
+    #challengeHud .run-note { font-size: clamp(14px, 1.14cqi, 17px); }
+    #challengeHud .run-clock .run-value { font-size: clamp(28px, 2.4cqi, 36px); }
+    #challengeHud .run-nav .run-value { font-size: clamp(26px, 2.2cqi, 32px); }
+    #challengeHud .run-gap .run-value,
+    #challengeHud .run-lap .run-value { font-size: clamp(21px, 2cqi, 28px); }
+    #challengeHud .run-speed .run-value { font-size: clamp(32px, 3cqi, 44px); }
+  }
+  #touch { display: none; }
+  @media (pointer: coarse) {
+    [data-driving] #runtime #touch {
+      position: absolute; bottom: 5px; left: 0; right: 0; display: flex; justify-content: center;
+    }
+    [data-driving] #runtime #touch button { padding: 4px; flex: 0 1 100px; min-height: 54px; }
+    [data-driving] #local { bottom: 68px; }
+    [data-driving] #feedback { bottom: 68px; }
+    [data-driving] #runtime #telemetry { display: none; }
+  }
+  @media (max-width: 765px), (max-height: 540px) {
+    #subject, #runtime #telemetry { display: none; }
+    [data-driving] #runtime { font-size: 12px; padding-inline: 2px; }
+    [data-driving] #runtime button { padding-inline: 5px; }
+    #challengeHud .run-strip .run-note { display: none; }
+  }
+</style>
+<div id="instruments">@SCREEN@</div>

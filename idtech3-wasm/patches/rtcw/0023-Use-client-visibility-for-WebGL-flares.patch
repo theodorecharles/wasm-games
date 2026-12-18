@@ -1,0 +1,38 @@
+From: Codex <codex@openai.com>
+Date: Fri, 11 Dec 2026 20:25:00 -0500
+Subject: [PATCH] Use client visibility for WebGL single-player flares
+
+WebGL cannot read GL_DEPTH_COMPONENT from the default framebuffer.
+CG_Corona already tests the view against the map and bodies. Keep that
+flag and the native fade, skipping only the second depth check on WebGL.
+
+diff --git a/SP/code/renderer/tr_flares.c b/SP/code/renderer/tr_flares.c
+--- a/SP/code/renderer/tr_flares.c
++++ b/SP/code/renderer/tr_flares.c
+@@ -344,11 +344,15 @@
+ void RB_TestFlare( flare_t *f ) {
++#if !defined(__EMSCRIPTEN__)
+ #ifndef USE_OPENGLES
+ 	float			depth;
+ #endif
++	float			screenZ;
++#endif
+ 	qboolean		visible;
+ 	float			fade;
+-	float			screenZ;
+ 
+ 	backEnd.pc.c_flareTests++;
++	visible = (qboolean)( f->flags & 1 );
+ 
++#if !defined(__EMSCRIPTEN__)
+ 	// doing a readpixels is as good as doing a glFinish(), so
+@@ -367,8 +371,7 @@
+ 
+-	visible = (qboolean)( f->flags & 1 );
+-
+ 	if ( -f->eyeZ - -screenZ  > 24 )
+ 		visible = qfalse;
++#endif
+ 
+ 	if ( visible ) {
+ 		if ( !f->visible ) {

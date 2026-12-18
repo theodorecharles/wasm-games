@@ -130,6 +130,20 @@ export function createMainAudioSink(options = {}) {
   let highWaterQueuedSeconds = 0;
   let lastSequence = 0;
   let sequenceGaps = 0;
+  const scheduled = new Set();
+  let suspended = false;
+  // Suspending freezes the device clock, including already queued sources.
+  // Discard those before starting a new timeline on focus restoration.
+  function clearSchedule() {
+    for (const source of scheduled) {
+      source.onended = null;
+      source.stop();
+      source.disconnect();
+    }
+    scheduled.clear();
+    nextStart = 0;
+    lastSequence = 0;
+  }
   const leadSeconds = Math.max(0.005, Number(options.leadSeconds) || 0.08);
   const maxQueuedSeconds = Math.max(leadSeconds * 2, Number(options.maxQueuedSeconds) || 0.6);
   const report = () => options.onState?.({
@@ -154,9 +168,9 @@ export function createMainAudioSink(options = {}) {
       return false;
     }
     if (context.state === 'closed') return false;
-    if (context.state !== 'running') {
+    if (suspended || context.state !== 'running') {
       dropped++;
-      nextStart = 0;
+      clearSchedule();
       report();
       return false;
     }
@@ -185,7 +199,12 @@ export function createMainAudioSink(options = {}) {
     const source = context.createBufferSource();
     source.buffer = buffer;
     source.connect(context.destination);
+    source.onended = () => {
+      scheduled.delete(source);
+      source.disconnect();
+    };
     source.start(nextStart);
+    scheduled.add(source);
     nextStart += length / sampleRate;
     highWaterQueuedSeconds = Math.max(highWaterQueuedSeconds, nextStart - now);
     buffers++;
@@ -195,19 +214,22 @@ export function createMainAudioSink(options = {}) {
   }
 
   async function resume() {
+    suspended = false;
     if (context.state !== 'closed') await context.resume();
     report();
   }
 
   async function suspend() {
+    suspended = true;
+    clearSchedule();
     if (context.state === 'running') await context.suspend();
-    nextStart = 0;
     report();
   }
 
   async function close() {
-    nextStart = 0;
-    await context.close();
+    suspended = true;
+    clearSchedule();
+    if (context.state !== 'closed') await context.close();
     report();
   }
 

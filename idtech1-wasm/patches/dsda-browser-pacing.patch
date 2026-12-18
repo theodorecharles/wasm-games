@@ -1,0 +1,105 @@
+--- a/prboom2/src/d_main.c
++++ b/prboom2/src/d_main.c
+@@ -114,6 +114,11 @@
+ #include <emscripten/emscripten.h>
+ static unsigned long browser_frame_count;
+ 
++void I_BrowserFramePresented(void)
++{
++  ++browser_frame_count;
++}
++
+ EMSCRIPTEN_KEEPALIVE unsigned long I_BrowserFrameCount(void)
+ {
+   return browser_frame_count;
+@@ -157,6 +162,39 @@
+ EMSCRIPTEN_KEEPALIVE int I_BrowserTargetFPS(void)
+ {
+   return dsda_IntConfig(dsda_config_fps_limit);
++}
++
++EMSCRIPTEN_KEEPALIVE void I_BrowserSetTargetFPS(int fps)
++{
++  if (fps == 60 || fps == 90 || fps == 120)
++    dsda_UpdateIntConfig(dsda_config_fps_limit, fps, false);
++}
++
++// A desktop throttle spins after I_uSleep becomes a browser no-op. Gate
++// animation callbacks instead, retaining fractional periods across frames.
++// A long interruption or a new target starts a fresh schedule.
++static dboolean D_BrowserFrameDue(void)
++{
++  static double next;
++  static int previous_fps;
++  int fps = I_WindowFocused() ? I_BrowserTargetFPS()
++                             : dsda_IntConfig(dsda_config_background_fps_limit);
++  double now = emscripten_get_now();
++  double period;
++
++  if (fps <= 0 || dsda_Flag(dsda_arg_timedemo) || dsda_Flag(dsda_arg_fastdemo))
++  {
++    previous_fps = 0;
++    return true;
++  }
++  period = 1000.0 / fps;
++  if (fps != previous_fps || now - next >= period)
++    next = now;
++  previous_fps = fps;
++  if (now + 0.5 < next)
++    return false;
++  next += period;
++  return true;
+ }
+ 
+ EMSCRIPTEN_KEEPALIVE unsigned int I_BrowserRuntimeState(void)
+@@ -633,7 +671,9 @@
+     I_uSleep(5000);
+   }
+ 
++#ifndef __EMSCRIPTEN__
+   dsda_LimitFPS();
++#endif
+ 
+   I_EndDisplay();
+ }
+@@ -652,7 +692,8 @@
+ static void D_DoomFrame(void)
+ {
+ #ifdef __EMSCRIPTEN__
+-    browser_frame_count++;
++    if (!D_BrowserFrameDue())
++      return;
+ #endif
+     if (I_Interrupted())
+       I_SafeExit(0);
+--- a/prboom2/src/SDL/i_video.c
++++ b/prboom2/src/SDL/i_video.c
+@@ -617,11 +617,18 @@
+ static int newpal = 0;
+ #define NO_PALETTE_CHANGE 1000
+ 
++#ifdef __EMSCRIPTEN__
++extern void I_BrowserFramePresented(void);
++#endif
++
+ void I_FinishUpdate (void)
+ {
+   if (V_IsOpenGLMode()) {
+     // proff 04/05/2000: swap OpenGL buffers
+     gld_Finish();
++#ifdef __EMSCRIPTEN__
++    I_BrowserFramePresented();
++#endif
+     return;
+   }
+ 
+@@ -671,6 +678,9 @@
+ 
+   // Draw!
+   SDL_RenderPresent(sdl_renderer);
++#ifdef __EMSCRIPTEN__
++  I_BrowserFramePresented();
++#endif
+ }
+ 
+ //

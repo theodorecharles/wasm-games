@@ -1,0 +1,63 @@
+diff --git a/src/Mac/Main/mac_main.c b/src/Mac/Main/mac_main.c
+index 72476ef..2efdcd4 100644
+--- a/src/Mac/Main/mac_main.c
++++ b/src/Mac/Main/mac_main.c
+@@ -262,18 +262,40 @@ void Sys_LoadingKeepAlive(void)
+ static HINSTANCE g_hInstance;
+ 
+ #ifdef __EMSCRIPTEN__
+-/* Let the native profile and confirmation dialogs finish before a managed
+-   join. The engine may already have a temporary default profile at startup. */
++/* The main screen is a stack of menus. Its focused child can change
++   independently of the active native menu command. */
+ static int Sys_WebMenuReady(void)
+ {
+     extern uiInfo_t *uiInfo;
+-    extern menuDef_t *Menu_GetFocused(displayContextDef_t *dc);
+     extern Bool Com_HasPlayerProfile(void);
++    extern int UI_GetActiveMenu(void);
++    extern int UI_IsFullscreen(void);
+     extern int I_stricmp(const char *, const char *);
+-    if (!uiInfo || !Com_HasPlayerProfile())
++    static int previous = -1;
++    int active = UI_GetActiveMenu();
++    int profile = Com_HasPlayerProfile() != 0;
++    int full = UI_IsFullscreen() != 0;
++    int blocked = active == 11;
++    const char *top = "(none)";
++    int count = uiInfo->uiDC.openMenuCount;
++    if (count < 0 || count > 16)
+         return 0;
+-    const menuDef_t *menu = Menu_GetFocused(&uiInfo->uiDC);
+-    return menu && menu->window.name && !I_stricmp(menu->window.name, "main");
++    for (int i = 0; i < count; i++) {
++        menuDef_t *menu = uiInfo->uiDC.menuStack[i];
++        if (!menu || !(menu->window.dynamicFlags[0] & 4) || !menu->window.name)
++            continue;
++        top = menu->window.name;
++        if (!I_stricmp(top, "player_profile") || strstr(top, "profile_") ||
++            !I_stricmp(top, "error_popmenu"))
++            blocked = 1;
++    }
++    int snapshot = (active << 8) | (count << 3) | (blocked << 2) | (full << 1) | profile;
++    if (snapshot != previous) {
++        fprintf(stderr, "[cod2-stage] UI type=%d fullscreen=%d top=%s profile=%d blocked=%d\n",
++                active, full, top, profile, blocked);
++        previous = snapshot;
++    }
++    return profile && !blocked && (active == 1 || full);
+ }
+ 
+ static void Sys_WebFrame(void)
+@@ -285,6 +307,11 @@ static void Sys_WebFrame(void)
+     Cod2_FrameBegin();
+     Com_Frame();
+     const connstate_t state = clientConnections[0].state;
++    static int previousState = -1;
++    if (previousState != (int)state) {
++        fprintf(stderr, "[cod2-stage] Native connection state %d\n", (int)state);
++        previousState = (int)state;
++    }
+     int frameState = 0;
+     if (state == CA_CINEMATIC)
+         frameState = 2;

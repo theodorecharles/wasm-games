@@ -1,0 +1,826 @@
+diff --git i/engine/CMakeLists.txt w/engine/CMakeLists.txt
+index 07229b9..65b03fd 100644
+--- i/engine/CMakeLists.txt
++++ w/engine/CMakeLists.txt
+@@ -253,7 +253,13 @@ endif()
+ # them and add the include/linker directories and flags (in case the package
+ # manager find it in a weird place).
+ if (SDL3_SUPPORT)
+-	find_package(SDL3 REQUIRED)
++	if(EMSCRIPTEN)
++        add_library(SDL3::SDL3 INTERFACE IMPORTED)
++        target_compile_options(SDL3::SDL3 INTERFACE -sUSE_SDL=3)
++        target_link_options(SDL3::SDL3 INTERFACE -sUSE_SDL=3)
++    else()
++        find_package(SDL3 REQUIRED)
++    endif()
+ 	add_definitions(-DUSE_SDL3)
+ else()
+ 	find_package(SDL2 REQUIRED)
+@@ -312,7 +318,7 @@ else()
+ 	endif()
+ endif()
+ 
+-if(NOT ${CMAKE_SYSTEM_NAME} MATCHES "Darwin" AND NOT ${CMAKE_SYSTEM_NAME} MATCHES "OpenBSD" AND NOT WIN32)
++if(NOT EMSCRIPTEN AND NOT ${CMAKE_SYSTEM_NAME} MATCHES "Darwin" AND NOT ${CMAKE_SYSTEM_NAME} MATCHES "OpenBSD" AND NOT WIN32)
+ 	list(APPEND yquake2LinkerFlags "-Wl,--no-undefined")
+ endif()
+ 
+@@ -747,7 +753,7 @@ else()
+ 	# gives them default visibility (shared.h); ELF also needs the dynamic list, a Mach-O executable (macOS)
+ 	# exports its default-visibility functions without one.
+ 	target_compile_definitions(openMerc PRIVATE OM_SOF_ELF_EXPORTS)
+-	if(NOT APPLE)
++	if(NOT EMSCRIPTEN AND NOT APPLE)
+ 		target_link_options(openMerc PRIVATE "-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/src/common/sof_exports.dynlist")
+ 		set_target_properties(openMerc PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/common/sof_exports.dynlist)
+ 	endif()
+@@ -757,6 +763,32 @@ target_link_libraries(openMerc omghoul) # OpenMerc I1b: Ghoul services of the se
+ if(SDL3_SUPPORT)
+ 	target_link_libraries(openMerc SDL3::SDL3)
+ endif()
++if(EMSCRIPTEN)
++	if(${GLES3_RENDERER})
++		target_link_libraries(openMerc ref_gles3)
++		target_compile_definitions(openMerc PRIVATE OM_WASM_STATIC_REF=1)
++	endif()
++	set(OM_STATIC_GAME_LIB "" CACHE FILEPATH "Static gamex86 archive for Emscripten builds")
++	set(OM_STATIC_PLAYER_LIB "" CACHE FILEPATH "Static player archive for Emscripten builds")
++	set(OM_STATIC_SOUND_LIB "" CACHE FILEPATH "Static OMsnd archive for Emscripten builds")
++	set(OM_STATIC_SCRIPT_LIB "" CACHE FILEPATH "Static om_script archive for Emscripten builds")
++	if(OM_STATIC_GAME_LIB)
++		target_link_libraries(openMerc "${OM_STATIC_GAME_LIB}")
++		if(OM_STATIC_SCRIPT_LIB)
++			target_link_libraries(openMerc "${OM_STATIC_SCRIPT_LIB}")
++		endif()
++		target_compile_definitions(openMerc PRIVATE OM_WASM_STATIC_GAME=1)
++	endif()
++	if(OM_STATIC_PLAYER_LIB)
++		target_link_libraries(openMerc "${OM_STATIC_PLAYER_LIB}")
++		target_compile_definitions(openMerc PRIVATE OM_WASM_STATIC_PLAYER=1)
++	endif()
++	if(OM_STATIC_SOUND_LIB)
++		target_link_libraries(openMerc "${OM_STATIC_SOUND_LIB}")
++		target_link_options(openMerc PRIVATE -lopenal)
++		target_compile_definitions(openMerc PRIVATE OM_WASM_STATIC_SOUND=1)
++	endif()
++endif()
+ 
+ # Dedicated server: openMerc-ded
+ add_executable(openMerc-ded ${Server-Source} ${Server-Header} ${Platform-Specific-Source}
+@@ -818,17 +850,40 @@ endif()
+ 
+ if(${GLES3_RENDERER})
+ 
+-# Build the GLES3 dynamic library
+-add_library(ref_gles3 MODULE ${GL3-Source} ${Glad-GLES3-Source} ${GL3-Header} ${Glad-GLES3-Header} ${REF-Platform-Specific-Source})
+-set_target_properties(ref_gles3 PROPERTIES
+-		PREFIX ""
+-		#COMPILE_DEFINITIONS "YQ2_GL3_GLES3=1;YQ2_GL3_GLES=1"
+-		LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/release
+-		RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/release
+-		SUFFIX ${CMAKE_SHARED_LIBRARY_SUFFIX}
+-		)
++# Build the GLES3 renderer library (static under Emscripten, deduplicating shared engine sources)
++if(EMSCRIPTEN)
++	set(GL3-Wasm-Source ${GL3-Source})
++	list(REMOVE_ITEM GL3-Wasm-Source
++		${COMMON_SRC_DIR}/shared/shared.c
++		${COMMON_SRC_DIR}/om_tess.c
++		${COMMON_SRC_DIR}/om_fxcfg.c
++		${COMMON_SRC_DIR}/md4.c
++		${COMMON_SRC_DIR}/unzip/miniz/miniz.c
++		${COMMON_SRC_DIR}/unzip/miniz/miniz_tdef.c
++		${COMMON_SRC_DIR}/unzip/miniz/miniz_tinfl.c)
++	add_library(ref_gles3 STATIC ${GL3-Wasm-Source} ${Glad-GLES3-Source} ${GL3-Header} ${Glad-GLES3-Header})
++	target_compile_definitions(ref_gles3 PRIVATE
++		YQ2_GL3_GLES3=1 YQ2_GL3_GLES=1
++		vid_fullscreen=gl3_vid_fullscreen
++		vid_gamma=gl3_vid_gamma
++		fs_createpak=gl3_fs_createpak
++		sc_framerate=gl3_sc_framerate
++		ghl_mip=gl3_ghl_mip
++		ghl_specular=gl3_ghl_specular
++		ghl_light_method=gl3_ghl_light_method
++		gl_pictip=gl3_gl_pictip)
++else()
++	add_library(ref_gles3 MODULE ${GL3-Source} ${Glad-GLES3-Source} ${GL3-Header} ${Glad-GLES3-Header} ${REF-Platform-Specific-Source})
++	set_target_properties(ref_gles3 PROPERTIES
++			PREFIX ""
++			#COMPILE_DEFINITIONS "YQ2_GL3_GLES3=1;YQ2_GL3_GLES=1"
++			LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/release
++			RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/release
++			SUFFIX ${CMAKE_SHARED_LIBRARY_SUFFIX}
++			)
++	target_compile_definitions(ref_gles3 PRIVATE YQ2_GL3_GLES3=1 YQ2_GL3_GLES=1)
++endif()
+ target_include_directories(ref_gles3 PRIVATE ${CMAKE_SOURCE_DIR}/src/client/refresh/gl3/glad-gles3/include)
+-target_compile_definitions(ref_gles3 PRIVATE YQ2_GL3_GLES3=1 YQ2_GL3_GLES=1)
+ target_link_libraries(ref_gles3 ${yquake2LinkerFlags} ${yquake2SDLLinkerFlags})
+ if(NOT WIN32 AND NOT ANDROID) # bionic has pthreads in libc
+ 	target_link_libraries(ref_gles3 pthread) # gl3_jobs.c
+diff --git i/engine/src/backends/generic/misc.c w/engine/src/backends/generic/misc.c
+index ca576ea..0ef8ae6 100644
+--- i/engine/src/backends/generic/misc.c
++++ w/engine/src/backends/generic/misc.c
+@@ -33,7 +33,7 @@
+ #include <SDL3/SDL_system.h>
+ #endif
+ 
+-#if defined(__linux) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__sun) || defined(__APPLE__)
++#if defined(__EMSCRIPTEN__) || defined(__linux) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__sun) || defined(__APPLE__)
+ #include <unistd.h> // readlink(), amongst others
+ #endif
+ 
+diff --git i/engine/src/backends/unix/main.c w/engine/src/backends/unix/main.c
+index 2b15e75..3241e31 100644
+--- i/engine/src/backends/unix/main.c
++++ w/engine/src/backends/unix/main.c
+@@ -116,7 +116,7 @@ main(int argc, char **argv)
+ 		}
+ 	}
+ 
+-#ifndef __HAIKU__
++#if !defined(__HAIKU__) && !defined(__EMSCRIPTEN__)
+ 	/* Prevent running Quake II as root. Only very mad
+ 	   minded or stupid people even think about it. :) */
+ 	if (getuid() == 0)
+diff --git i/engine/src/client/cl_screen.c w/engine/src/client/cl_screen.c
+index ef79ea8..0d84218 100644
+--- i/engine/src/client/cl_screen.c
++++ w/engine/src/client/cl_screen.c
+@@ -82,7 +82,7 @@ extern cvar_t *crosshair_color_r;
+ extern cvar_t *crosshair_color_g;
+ extern cvar_t *crosshair_color_b;
+ extern cvar_t *cl_showspeed;
+-extern float GetPlayerSpeed(float *, float *);
++extern void GetPlayerSpeed(float *, float *);
+ 
+ static void SCR_TimeRefresh_f(void);
+ static void SCR_Loading_f(void);
+diff --git i/engine/src/client/om_import.c w/engine/src/client/om_import.c
+index 2cf9483..4280c03 100644
+--- i/engine/src/client/om_import.c
++++ w/engine/src/client/om_import.c
+@@ -1253,6 +1253,12 @@ DL_AutoImport(const char *url, const char *gamedir)
+ void
+ CL_OM_EnsureGameData(void)
+ {
++#ifdef __EMSCRIPTEN__
++    /* The browser mounts selected archives in /base before main(). Never
++       start an OS file dialog or block the event loop waiting for an ISO. */
++    if (!IMP_HasData("/"))
++        Com_Error(ERR_FATAL, "Select your Soldier of Fortune base folder before starting openMERC.");
++#else
+ 	const char *bin = Sys_GetBinaryDir();
+ 	const char *basedir = Cvar_VariableString("basedir");
+ 	char cand[MAX_OSPATH], gamedir[MAX_OSPATH], err[256], url[1024];
+@@ -1374,4 +1380,5 @@ CL_OM_EnsureGameData(void)
+ 	}
+ 
+ 	SDL_QuitSubSystem(SDL_INIT_VIDEO);
++#endif
+ }
+diff --git i/engine/src/client/refresh/files/common.c w/engine/src/client/refresh/files/common.c
+index eba3fd3..e3fe2f3 100644
+--- i/engine/src/client/refresh/files/common.c
++++ w/engine/src/client/refresh/files/common.c
+@@ -41,6 +41,7 @@ R_Printf(int level, const char* msg, ...)
+ 	va_end(argptr);
+ }
+ 
++#ifndef __EMSCRIPTEN__
+ void
+ Sys_Error(const char *error, ...)
+ {
+@@ -85,6 +86,8 @@ Com_Error(int code, const char *fmt, ...)
+ 	ri.Sys_Error(code, "%s", text);
+ }
+ 
++#endif /* !__EMSCRIPTEN__ */
++
+ /* shared variables */
+ refdef_t r_newrefdef;
+ viddef_t vid;
+diff --git i/engine/src/client/refresh/files/stb.c w/engine/src/client/refresh/files/stb.c
+index a8684fc..8fb93c7 100644
+--- i/engine/src/client/refresh/files/stb.c
++++ w/engine/src/client/refresh/files/stb.c
+@@ -43,7 +43,10 @@
+ // Switch of the thread local stuff. Breaks mingw under Windows.
+ #define STBI_NO_THREAD_LOCALS
+ // include implementation part of stb_image into this file
++#include <limits.h>
++#ifndef __EMSCRIPTEN__
+ #define STB_IMAGE_IMPLEMENTATION
++#endif
+ #include "stb_image.h"
+ 
+ // include resize implementation
+diff --git i/engine/src/client/refresh/gl3/gl3_rec.c w/engine/src/client/refresh/gl3/gl3_rec.c
+index 2340f1f..c5b5899 100644
+--- i/engine/src/client/refresh/gl3/gl3_rec.c
++++ w/engine/src/client/refresh/gl3/gl3_rec.c
+@@ -312,7 +312,12 @@ Rec_Spawn(char **args, int vfd, qboolean newlog, pid_t *pid)
+ 		posix_spawn_file_actions_adddup2(&fa, vfd, 3);
+ 	}
+ 
++	#ifdef __EMSCRIPTEN__
++	(void)pid; (void)args;
++	err = ENOSYS;
++#else
+ 	err = posix_spawnp(pid, args[0], &fa, NULL, args, environ);
++#endif
+ 	posix_spawn_file_actions_destroy(&fa);
+ 
+ 	if (logfd >= 0)
+diff --git i/engine/src/client/snd_host.c w/engine/src/client/snd_host.c
+index fb250ca..6f20874 100644
+--- i/engine/src/client/snd_host.c
++++ w/engine/src/client/snd_host.c
+@@ -254,10 +254,40 @@ CL_GetEntitySoundOrigin(int entnum, vec3_t out)
+  * loading (SPEC-004 "Selecting and loading the library"; SND2: OMsnd only)
+  * --------------------------------------------------------------------- */
+ 
++#ifdef OM_WASM_STATIC_SOUND
++extern void OMsnd_S_Init(void);
++extern void OMsnd_S_Shutdown(void);
++extern void OMsnd_S_Touch(void);
++extern void OMsnd_S_FreeSound(void *sfx);
++extern void OMsnd_S_StartSound(const float *origin, int entnum, int entchannel,
++		void *sfx, float volume, float attenuation, float timeofs);
++extern void OMsnd_S_StartLocalSound(const char *name);
++extern void OMsnd_S_StopAllSounds(void);
++extern void OMsnd_S_Update(const float *origin, const float *forward,
++		const float *right, const float *up);
++extern void OMsnd_S_Activate(int active);
++extern void OMsnd_S_BeginRegistration(void);
++extern void *OMsnd_S_RegisterSound(const char *name);
++extern void OMsnd_S_EndRegistration(void);
++extern void *OMsnd_S_FindName(const char *name, int create);
++extern void OMsnd_S_RegisterMusicSet(const char *name);
++extern void OMsnd_S_RegisterAmbientSet(const char *path);
++extern void OMsnd_S_SetMusicIntensity(unsigned char value);
++extern void OMsnd_S_SetMusicDesignerInfo(unsigned char value);
++extern void OMsnd_S_SetGeneralAmbientSet(unsigned char index);
++extern void OMsnd_S_SetSoundProcType(unsigned char type);
++extern void OMsnd_S_SetSoundStruct(void *const *ptrs);
++extern void OMsnd_SNDEAX_SetEnvironment(int environment);
++extern void OMsnd_SNDEAX_SetEnvironmentLevel(void);
++#endif
++
+ static void *
+ SNDH_LoadLibrary(const char *name)
+ {
+-#ifdef _WIN32
++#ifdef OM_WASM_STATIC_SOUND
++	(void)name;
++	return (void *)1;
++#elif defined(_WIN32)
+ 	return (void *)LoadLibraryA(name);
+ #else
+ 	/* next to the executable (as ref_*.so), then the current directory */
+@@ -284,7 +314,31 @@ SNDH_LoadLibrary(const char *name)
+ static void *
+ SNDH_Proc(const char *name)
+ {
+-#ifdef _WIN32
++#ifdef OM_WASM_STATIC_SOUND
++	if (strcmp(name, "S_Init") == 0) return (void *)&OMsnd_S_Init;
++	if (strcmp(name, "S_Shutdown") == 0) return (void *)&OMsnd_S_Shutdown;
++	if (strcmp(name, "S_Touch") == 0) return (void *)&OMsnd_S_Touch;
++	if (strcmp(name, "S_FreeSound") == 0) return (void *)&OMsnd_S_FreeSound;
++	if (strcmp(name, "S_StartSound") == 0) return (void *)&OMsnd_S_StartSound;
++	if (strcmp(name, "S_StartLocalSound") == 0) return (void *)&OMsnd_S_StartLocalSound;
++	if (strcmp(name, "S_StopAllSounds") == 0) return (void *)&OMsnd_S_StopAllSounds;
++	if (strcmp(name, "S_Update") == 0) return (void *)&OMsnd_S_Update;
++	if (strcmp(name, "S_Activate") == 0) return (void *)&OMsnd_S_Activate;
++	if (strcmp(name, "S_BeginRegistration") == 0) return (void *)&OMsnd_S_BeginRegistration;
++	if (strcmp(name, "S_RegisterSound") == 0) return (void *)&OMsnd_S_RegisterSound;
++	if (strcmp(name, "S_EndRegistration") == 0) return (void *)&OMsnd_S_EndRegistration;
++	if (strcmp(name, "S_FindName") == 0) return (void *)&OMsnd_S_FindName;
++	if (strcmp(name, "S_RegisterMusicSet") == 0) return (void *)&OMsnd_S_RegisterMusicSet;
++	if (strcmp(name, "S_RegisterAmbientSet") == 0) return (void *)&OMsnd_S_RegisterAmbientSet;
++	if (strcmp(name, "S_SetMusicIntensity") == 0) return (void *)&OMsnd_S_SetMusicIntensity;
++	if (strcmp(name, "S_SetMusicDesignerInfo") == 0) return (void *)&OMsnd_S_SetMusicDesignerInfo;
++	if (strcmp(name, "S_SetGeneralAmbientSet") == 0) return (void *)&OMsnd_S_SetGeneralAmbientSet;
++	if (strcmp(name, "S_SetSoundProcType") == 0) return (void *)&OMsnd_S_SetSoundProcType;
++	if (strcmp(name, "S_SetSoundStruct") == 0) return (void *)&OMsnd_S_SetSoundStruct;
++	if (strcmp(name, "SNDEAX_SetEnvironment") == 0) return (void *)&OMsnd_SNDEAX_SetEnvironment;
++	if (strcmp(name, "SNDEAX_SetEnvironmentLevel") == 0) return (void *)&OMsnd_SNDEAX_SetEnvironmentLevel;
++	return NULL;
++#elif defined(_WIN32)
+ 	return (void *)GetProcAddress((HMODULE)snd_library, name);
+ #else
+ 	return Sys_GetProcAddress(snd_library, name);
+@@ -311,7 +365,7 @@ SNDH_Unload(void)
+ 		memset(&snd, 0, sizeof(snd));
+ 		Com_Error(ERR_FATAL, "Sound Lib FreeLibrary failed");
+ 	}
+-#else
++#elif !defined(OM_WASM_STATIC_SOUND)
+ 	Sys_FreeLibrary(snd_library);
+ #endif
+ 
+diff --git i/engine/src/client/vid/vid.c w/engine/src/client/vid/vid.c
+index 6920fbe..7b59949 100644
+--- i/engine/src/client/vid/vid.c
++++ w/engine/src/client/vid/vid.c
+@@ -428,9 +428,20 @@ VID_GetRendererLibPath(const char *renderer, char *path, size_t len)
+ /*
+  * Checks if a renderer DLL is available.
+  */
++#ifdef OM_WASM_STATIC_REF
++extern refexport_t GetRefAPI(refimport_t imp);
++static refexport_t OM_StaticGetRefAPI(refimport_t imp) { return GetRefAPI(imp); }
++#endif
++
+ qboolean
+ VID_HasRenderer(const char *renderer)
+ {
++#ifdef OM_WASM_STATIC_REF
++	if (renderer && Q_stricmp(renderer, "gles3") == 0)
++	{
++		return true;
++	}
++#endif
+ 	char reflib_path[MAX_OSPATH] = {0};
+ 	VID_GetRendererLibPath(renderer, reflib_path, sizeof(reflib_path));
+ 
+@@ -479,7 +490,9 @@ VID_ShutdownRenderer(void)
+ 		/* Shut down the renderer */
+ 		re.Shutdown();
+ 		GLimp_ShutdownGraphics();
++#ifndef OM_WASM_STATIC_REF
+ 		Sys_FreeLibrary(reflib_handle);
++#endif
+ 		reflib_handle = NULL;
+ 		reflib_gen++;
+ 		memset(&re, 0, sizeof(re));
+@@ -523,6 +536,14 @@ VID_LoadRenderer(void)
+ 	}
+ 
+ 	// Mkay, let's load the requested renderer.
++#ifdef OM_WASM_STATIC_REF
++	if (Q_stricmp(vid_renderer->string, "gles3") == 0)
++	{
++		reflib_handle = (void *)1;
++		GetRefAPI = OM_StaticGetRefAPI;
++	}
++	else
++#endif
+ 	GetRefAPI = (GetRefAPI_t)Sys_LoadLibrary(reflib_path, "GetRefAPI", &reflib_handle);
+ 	reflib_gen++;
+ 
+diff --git i/engine/src/common/frame.c w/engine/src/common/frame.c
+index 2de48ce..e17908f 100644
+--- i/engine/src/common/frame.c
++++ w/engine/src/common/frame.c
+@@ -180,9 +180,27 @@ Qcommon_Buildstring(void)
+ 	printf("Architecture: %s\n", YQ2ARCH);
+ }
+ 
++#ifdef __EMSCRIPTEN__
++#include <emscripten.h>
++static long long web_previous;
++static void Qcommon_WebFrame(void)
++{
++    long long now = Sys_Microseconds();
++    long long delta = now - web_previous;
++    web_previous = now;
++    curtime = (int)(now / 1000ll);
++    if (delta > 0)
++        Qcommon_Frame(delta > 100000 ? 100000 : (int)delta);
++}
++#endif
++
+ static void
+ Qcommon_Mainloop(void)
+ {
++#ifdef __EMSCRIPTEN__
++    web_previous = Sys_Microseconds();
++    emscripten_set_main_loop(Qcommon_WebFrame, 0, 1);
++#else
+ 	long long newtime;
+ 	long long oldtime = Sys_Microseconds();
+ 
+@@ -229,6 +247,7 @@ Qcommon_Mainloop(void)
+ 		Qcommon_Frame(newtime - oldtime);
+ 		oldtime = newtime;
+ 	}
++#endif
+ }
+ 
+ /* SoF: default.cfg, then config.cfg (SPEC-301 Behaviour 2) */
+@@ -236,7 +255,7 @@ void Qcommon_ExecConfigs(qboolean gameStartUp)
+ {
+ 	/* platform defaults default_video.cfg reads ($om_default_*): phones run the GLES renderer without MSAA (FSR and
+ 	   SMAA instead), PCs the GL 3 renderer with 8x MSAA */
+-#ifdef __ANDROID__
++#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+ 	Cvar_FullSet("om_default_renderer", "gles3", CVAR_NOSET);
+ 	Cvar_FullSet("om_default_msaa", "0", CVAR_NOSET);
+ #else
+diff --git i/engine/src/server/sv_game.c w/engine/src/server/sv_game.c
+index 0f6dcd3..53104d4 100644
+--- i/engine/src/server/sv_game.c
++++ w/engine/src/server/sv_game.c
+@@ -1242,12 +1242,18 @@ PF_AddCommandString(const char *text)
+  * loading (SPEC-001 "Loading and handshake")
+  * --------------------------------------------------------------------- */
+ 
++#ifdef OM_WASM_STATIC_GAME
++extern sof_game_export_t *GetGameAPI(sof_game_import_t *import);
++#endif
++
+ static void
+ SV_UnloadGameLibrary(void)
+ {
+ 	if (game_library)
+ 	{
++#ifndef OM_WASM_STATIC_GAME
+ 		Sys_FreeLibrary(game_library);
++#endif
+ 		game_library = NULL;
+ 	}
+ }
+@@ -1280,6 +1286,12 @@ SV_LoadGameLibrary(void)
+ 		Com_Error(ERR_FATAL, "game module loaded twice (SV_UnloadGameLibrary missing)");
+ 	}
+ 
++#ifdef OM_WASM_STATIC_GAME
++	game_library = (void *)1;
++	sv_gamechecksum = 0x5741534Du;
++	return GetGameAPI;
++#endif
++
+ 	/* <current directory>/final, <current directory>, then the search paths */
+ 	if (!Sys_Realpath(".", cwd, sizeof(cwd)))
+ 	{
+diff --git i/engine/src/server/sv_player.c w/engine/src/server/sv_player.c
+index 28f8756..5a3a645 100644
+--- i/engine/src/server/sv_player.c
++++ w/engine/src/server/sv_player.c
+@@ -87,6 +87,11 @@ SV_TryPlayerLibrary(const char *name)
+ 	return true;
+ }
+ 
++#ifdef OM_WASM_STATIC_PLAYER
++extern struct sof_player_export_s *GetPlayerClientAPI(void *common, void *client);
++extern struct sof_player_export_s *GetPlayerServerAPI(void *common, void *server);
++#endif
++
+ static qboolean
+ SV_OpenPlayerLibrary(void)
+ {
+@@ -98,6 +103,12 @@ SV_OpenPlayerLibrary(void)
+ 		return true;
+ 	}
+ 
++#ifdef OM_WASM_STATIC_PLAYER
++	player_library = (void *)1;
++	player_checksum = 0x5741534Du;
++	return true;
++#endif
++
+ 	if (Sys_Realpath(".", cwd, sizeof(cwd)))
+ 	{
+ 		Com_sprintf(name, sizeof(name), "%s/final/%s", cwd, SV_PLAYER_LIBRARY);
+@@ -150,8 +161,12 @@ SV_LoadPlayerModule(void *common, void *client, void *server, int isclient)
+ 		return NULL;
+ 	}
+ 
++#ifdef OM_WASM_STATIC_PLAYER
++	api = side ? GetPlayerClientAPI : GetPlayerServerAPI;
++#else
+ 	api = (sof_getplayerapi_t)Sys_GetProcAddress(player_library,
+ 			side ? "GetPlayerClientAPI" : "GetPlayerServerAPI");
++#endif
+ 
+ 	if (!api)
+ 	{
+@@ -212,7 +227,9 @@ SV_UnloadPlayerModule(int isclient)
+ 
+ 	if (!player_side[0] && !player_side[1] && player_library)
+ 	{
++#ifndef OM_WASM_STATIC_PLAYER
+ 		Sys_FreeLibrary(player_library);
++#endif
+ 		player_library = NULL;
+ 	}
+ }
+@@ -228,8 +245,12 @@ SV_PlayerModuleChecksum(void)
+ qboolean
+ SV_PlayerModuleIsOpenMerc(void)
+ {
++#ifdef OM_WASM_STATIC_PLAYER
++	return player_library && player_side[0];
++#else
+ 	return player_library && player_side[0] &&
+ 		   Sys_GetProcAddress(player_library, "OpenMerc_Module") != NULL;
++#endif
+ }
+ 
+ /* the game is gone: forget whatever it did not release itself */
+diff --git i/game/CMakeLists.txt w/game/CMakeLists.txt
+index 6cb8878..47968c5 100644
+--- i/game/CMakeLists.txt
++++ w/game/CMakeLists.txt
+@@ -65,6 +65,9 @@ if(OM_GAME_CPP)
+     ${CMAKE_CURRENT_SOURCE_DIR}/../engine/src/common/om_corpse.c)
+   target_include_directories(gamex86 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine/src/common)
+   target_compile_definitions(gamex86 PRIVATE _CRT_SECURE_NO_WARNINGS GAME_INCLUDE)
++  if(EMSCRIPTEN)
++    target_compile_definitions(gamex86 PRIVATE OpenMerc_Module=OMGame_Module dedicated=om_game_dedicated freezeworld=om_game_freezeworld fs_createpak=om_game_fs_createpak bigendien=om_game_bigendien com_token=om_game_com_token vec3_origin=om_game_vec3_origin)
++  endif()
+   set_target_properties(gamex86 PROPERTIES PREFIX "" OUTPUT_NAME "gamex86")
+   if(MSVC)
+     target_compile_options(gamex86 PRIVATE /W3 /wd4244 /wd4305 /wd4996 /wd4018 /wd4267 /EHs-c- /GR- /fp:precise)
+@@ -98,7 +101,7 @@ if(OM_GAME_CPP)
+     # GNU ld's map omits local symbols, and its columns are not LLD's. nm sees the static callbacks.
+     set(OM_SYMTAB_ARGS --nm)
+   endif()
+-  if(Python3_Interpreter_FOUND)
++  if(Python3_Interpreter_FOUND AND NOT EMSCRIPTEN)
+     add_custom_command(TARGET gamex86 POST_BUILD
+       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/om_symtab.py ${OM_SYMTAB_ARGS} $<TARGET_FILE:gamex86>
+       VERBATIM)
+diff --git i/game/src/g_local.h w/game/src/g_local.h
+index b541904..1c5d71a 100644
+--- i/game/src/g_local.h
++++ w/game/src/g_local.h
+@@ -540,7 +540,11 @@ extern cvar_t *bob_up;
+ extern cvar_t *bob_pitch;
+ extern cvar_t *bob_roll;
+ extern cvar_t *sv_cheats;
++#ifdef __EMSCRIPTEN__
++extern cvar_t *maxclients __asm__("om_game_maxclients");
++#else
+ extern cvar_t *maxclients;
++#endif
+ extern cvar_t *maxspectators;
+ extern cvar_t *flood_msgs;
+ extern cvar_t *flood_persecond;
+diff --git i/modules/sound/CMakeLists.txt w/modules/sound/CMakeLists.txt
+index 8e2c35d..ca39e94 100644
+--- i/modules/sound/CMakeLists.txt
++++ w/modules/sound/CMakeLists.txt
+@@ -26,9 +26,7 @@ if(WIN32 AND NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
+ endif()
+ include(${CMAKE_CURRENT_SOURCE_DIR}/../../tools/build/OMModuleExports.cmake)
+ 
+-find_package(OpenAL CONFIG REQUIRED)
+-
+-add_library(OMsnd SHARED
++set(OMSND_SOURCES
+   src/snd_dma.c
+   src/snd_mem.c
+   src/snd_adp.c
+@@ -37,8 +35,39 @@ add_library(OMsnd SHARED
+   src/snd_ambient.c
+   src/snd_music.c
+   src/snd_efx.c
+-  src/snd_local.h
+-  OMsnd.def)
++  src/snd_local.h)
++
++if(EMSCRIPTEN)
++  add_library(OpenAL::OpenAL INTERFACE IMPORTED)
++  target_link_options(OpenAL::OpenAL INTERFACE -lopenal)
++  add_library(OMsnd STATIC ${OMSND_SOURCES})
++  target_compile_definitions(OMsnd PRIVATE
++    S_Init=OMsnd_S_Init
++    S_Shutdown=OMsnd_S_Shutdown
++    S_Touch=OMsnd_S_Touch
++    S_FreeSound=OMsnd_S_FreeSound
++    S_StartSound=OMsnd_S_StartSound
++    S_StartLocalSound=OMsnd_S_StartLocalSound
++    S_StopAllSounds=OMsnd_S_StopAllSounds
++    S_Update=OMsnd_S_Update
++    S_Activate=OMsnd_S_Activate
++    S_BeginRegistration=OMsnd_S_BeginRegistration
++    S_RegisterSound=OMsnd_S_RegisterSound
++    S_EndRegistration=OMsnd_S_EndRegistration
++    S_FindName=OMsnd_S_FindName
++    S_RegisterMusicSet=OMsnd_S_RegisterMusicSet
++    S_RegisterAmbientSet=OMsnd_S_RegisterAmbientSet
++    S_SetMusicIntensity=OMsnd_S_SetMusicIntensity
++    S_SetMusicDesignerInfo=OMsnd_S_SetMusicDesignerInfo
++    S_SetGeneralAmbientSet=OMsnd_S_SetGeneralAmbientSet
++    S_SetSoundProcType=OMsnd_S_SetSoundProcType
++    S_SetSoundStruct=OMsnd_S_SetSoundStruct
++    SNDEAX_SetEnvironment=OMsnd_SNDEAX_SetEnvironment
++    SNDEAX_SetEnvironmentLevel=OMsnd_SNDEAX_SetEnvironmentLevel)
++else()
++  find_package(OpenAL CONFIG REQUIRED)
++  add_library(OMsnd SHARED ${OMSND_SOURCES} OMsnd.def)
++endif()
+ 
+ target_link_libraries(OMsnd PRIVATE OpenAL::OpenAL)
+ target_compile_definitions(OMsnd PRIVATE _CRT_SECURE_NO_WARNINGS)
+@@ -48,11 +77,15 @@ endif()
+ set_target_properties(OMsnd PROPERTIES PREFIX "" OUTPUT_NAME "OMsnd")
+ if(NOT MSVC)
+   target_compile_options(OMsnd PRIVATE -fno-strict-aliasing)
+-  target_link_libraries(OMsnd PRIVATE m ${CMAKE_DL_LIBS})
++  if(NOT EMSCRIPTEN)
++    target_link_libraries(OMsnd PRIVATE m ${CMAKE_DL_LIBS})
++  endif()
++endif()
++if(NOT EMSCRIPTEN)
++  # the engine functions (Com_Printf, Cvar_Get ...) are looked up at run time in the executable, so on ELF
++  # systems the module links with --no-undefined against libc, libm and OpenAL only
++  om_elf_module_exports(OMsnd ${CMAKE_CURRENT_SOURCE_DIR}/OMsnd.def)
+ endif()
+-# the engine functions (Com_Printf, Cvar_Get ...) are looked up at run time in the executable, so on ELF
+-# systems the module links with --no-undefined against libc, libm and OpenAL only
+-om_elf_module_exports(OMsnd ${CMAKE_CURRENT_SOURCE_DIR}/OMsnd.def)
+ 
+ if(NOT WIN32)
+   return()
+diff --git i/modules/sound/src/snd_efx.c w/modules/sound/src/snd_efx.c
+index 9603642..a88f63f 100644
+--- i/modules/sound/src/snd_efx.c
++++ w/modules/sound/src/snd_efx.c
+@@ -1,3 +1,14 @@
++#ifdef __EMSCRIPTEN__
++#include "snd_local.h"
++void EFX_Init(void *alcdevice) { (void)alcdevice; }
++void EFX_Shutdown(void) {}
++unsigned EFX_Slot(void) { return 0; }
++unsigned EFX_UnderwaterFilter(void) { return 0; }
++void EFX_SetMapEnvironment(const char *mapmodel) { (void)mapmodel; }
++void EFX_SetEnvironment(int env) { (void)env; }
++void EFX_SetProcType(int type) { (void)type; }
++void EFX_Info(void) {}
++#else
+ /* SPDX-License-Identifier: GPL-2.0-or-later */
+ /*
+  * OpenMerc sound module: optional environmental reverb in the manner of EAXSnd (SPEC-040 6.5). EAX 2.0
+@@ -355,3 +366,5 @@ void EFX_Info(void)
+                r->flGain, r->flGainHF, r->flDecayTime, r->flDecayHFRatio, r->flReflectionsGain,
+                r->flReflectionsDelay, r->flLateReverbGain, r->flLateReverbDelay, r->flDensity);
+ }
++
++#endif /* !__EMSCRIPTEN__ */
+diff --git i/modules/sound/src/snd_engine.c w/modules/sound/src/snd_engine.c
+index 85f5905..7d629a0 100644
+--- i/modules/sound/src/snd_engine.c
++++ w/modules/sound/src/snd_engine.c
+@@ -46,7 +46,42 @@ void Snd_DebugString(const char *s)
+ #endif
+ }
+ 
+-#ifdef _WIN32
++#ifdef __EMSCRIPTEN__
++extern void Com_Printf(const char *fmt, ...);
++extern void Com_DPrintf(const char *fmt, ...);
++extern void Com_Error(int code, const char *fmt, ...);
++extern void *SoFExp_Cvar_Get(const char *name, const char *val, int flags);
++extern void Cmd_AddCommand(const char *name, void (*fn)(void));
++extern void Cmd_RemoveCommand(const char *name);
++extern int Cmd_Argc(void);
++extern const char *Cmd_Argv(int arg);
++extern int SoFExp_FS_LoadFile(const char *name, void **buf, int unused);
++extern void FS_FreeFile(void *buf);
++extern int SoFExp_FS_FOpenFile(const char *name, int *handle);
++extern void SoFExp_FS_FCloseFile(int handle);
++extern int irand(int min, int max);
++extern void CL_GetEntitySoundOrigin(int ent, float *org);
++
++static void *Eng_EmscriptenLookup(const char *name)
++{
++    if (strcmp(name, "Com_Printf") == 0) return (void *)&Com_Printf;
++    if (strcmp(name, "Com_DPrintf") == 0) return (void *)&Com_DPrintf;
++    if (strcmp(name, "Com_Error") == 0) return (void *)&Com_Error;
++    if (strcmp(name, "SoFExp_Cvar_Get") == 0) return (void *)&SoFExp_Cvar_Get;
++    if (strcmp(name, "Cmd_AddCommand") == 0) return (void *)&Cmd_AddCommand;
++    if (strcmp(name, "Cmd_RemoveCommand") == 0) return (void *)&Cmd_RemoveCommand;
++    if (strcmp(name, "Cmd_Argc") == 0) return (void *)&Cmd_Argc;
++    if (strcmp(name, "Cmd_Argv") == 0) return (void *)&Cmd_Argv;
++    if (strcmp(name, "SoFExp_FS_LoadFile") == 0) return (void *)&SoFExp_FS_LoadFile;
++    if (strcmp(name, "FS_FreeFile") == 0) return (void *)&FS_FreeFile;
++    if (strcmp(name, "SoFExp_FS_FOpenFile") == 0) return (void *)&SoFExp_FS_FOpenFile;
++    if (strcmp(name, "SoFExp_FS_FCloseFile") == 0) return (void *)&SoFExp_FS_FCloseFile;
++    if (strcmp(name, "irand") == 0) return (void *)&irand;
++    if (strcmp(name, "CL_GetEntitySoundOrigin") == 0) return (void *)&CL_GetEntitySoundOrigin;
++    return NULL;
++}
++#define ENG_LOOKUP(winname, elfname) Eng_EmscriptenLookup(elfname)
++#elif defined(_WIN32)
+ #define ENG_LOOKUP(winname, elfname) ((void *)GetProcAddress(exe, winname))
+ #elif defined(__ANDROID__)
+ /* openMERC Android: the engine is libmain.so, loaded by the Java activity without RTLD_GLOBAL - RTLD_DEFAULT does
+diff --git i/modules/sound/src/snd_music.c w/modules/sound/src/snd_music.c
+index cf0ea71..50b62f1 100644
+--- i/modules/sound/src/snd_music.c
++++ w/modules/sound/src/snd_music.c
+@@ -108,7 +108,9 @@ static void out_init(void)
+         alSourcei(mout[t].src, AL_SOURCE_RELATIVE, AL_TRUE);
+         alSourcef(mout[t].src, AL_ROLLOFF_FACTOR, 0.0f);
+         alSource3f(mout[t].src, AL_POSITION, 0.0f, 0.0f, 0.0f);
++#ifdef AL_DIRECT_CHANNELS_SOFT
+         alSourcei(mout[t].src, AL_DIRECT_CHANNELS_SOFT, AL_TRUE); /* left and right as they are */
++#endif
+         alSourcef(mout[t].src, AL_GAIN, 0.0f);
+         for (i = 0; i < MUS_BUFFERS; i++)
+             mout[t].freebuf[i] = mout[t].bufs[i];
+diff --git i/modules/sound/src/snd_voice.c w/modules/sound/src/snd_voice.c
+index 8427bab..b7302e1 100644
+--- i/modules/sound/src/snd_voice.c
++++ w/modules/sound/src/snd_voice.c
+@@ -33,7 +33,41 @@
+ #include <AL/al.h>
+ #include <AL/alc.h>
+ #include <AL/alext.h>
++#ifndef __EMSCRIPTEN__
+ #include <AL/efx.h>
++#else
++#ifndef AL_SOURCE_SPATIALIZE_SOFT
++#define AL_SOURCE_SPATIALIZE_SOFT 0x1214
++#endif
++#ifndef AL_NUM_RESAMPLERS_SOFT
++#define AL_NUM_RESAMPLERS_SOFT 0x1210
++#define AL_RESAMPLER_NAME_SOFT 0x1212
++#define AL_SOURCE_RESAMPLER_SOFT 0x1213
++#endif
++#ifndef AL_LOOP_POINTS_SOFT
++#define AL_LOOP_POINTS_SOFT 0x2015
++#endif
++#ifndef ALC_OUTPUT_LIMITER_SOFT
++#define ALC_OUTPUT_LIMITER_SOFT 0x199A
++#endif
++#ifndef ALC_HRTF_SOFT
++#define ALC_HRTF_SOFT 0x1992
++#define ALC_DONT_CARE_SOFT 0x0002
++#endif
++#ifndef ALC_CONNECTED
++#define ALC_CONNECTED 0x0313
++#endif
++#ifndef AL_SOURCE_RADIUS
++#define AL_SOURCE_RADIUS 0x1031
++#endif
++typedef const ALchar *(*LPALGETSTRINGISOFT)(ALenum pname, ALsizei index);
++typedef void (*LPALDEFERUPDATESSOFT)(void);
++typedef void (*LPALPROCESSUPDATESSOFT)(void);
++typedef ALCboolean (*LPALCREOPENDEVICESOFT)(ALCdevice *device, const ALCchar *deviceName, const ALCint *attribs);
++typedef ALCboolean (*LPALCRESETDEVICESOFT)(ALCdevice *device, const ALCint *attribs);
++typedef void (*LPALCDEVICEPAUSESOFT)(ALCdevice *device);
++typedef void (*LPALCDEVICERESUMESOFT)(ALCdevice *device);
++#endif
+ 
+ #include "snd_local.h"
+ 
+@@ -150,16 +184,20 @@ static void build_attrs(void)
+     attrs[n++] = MAX_CHANNELS + 16;
+     attrs[n++] = ALC_STEREO_SOURCES;
+     attrs[n++] = 16;
++#ifndef __EMSCRIPTEN__
+     attrs[n++] = ALC_OUTPUT_LIMITER_SOFT;
+     attrs[n++] = om_limiter->value ? ALC_TRUE : ALC_FALSE;
++#endif
+     if (dev && alcIsExtensionPresent(dev, "ALC_SOFT_HRTF")) {
+         attrs[n++] = ALC_HRTF_SOFT;
+         attrs[n++] = om_hrtf->value > 0 ? ALC_TRUE : om_hrtf->value < 0 ? ALC_DONT_CARE_SOFT : ALC_FALSE;
+     }
++#ifdef ALC_MAX_AUXILIARY_SENDS
+     if (dev && alcIsExtensionPresent(dev, "ALC_EXT_EFX")) {
+         attrs[n++] = ALC_MAX_AUXILIARY_SENDS;
+         attrs[n++] = 1;
+     }
++#endif
+     attrs[n] = 0;
+ }
+ 
+@@ -578,6 +616,7 @@ void Vo_Apply(channel_t *ch)
+         gain = 4;
+     alSourcef(s, AL_GAIN, gain);
+ 
++#ifndef __EMSCRIPTEN__
+     /* the environment reverb and the underwater filter are for the game world, not the menus */
+     slot = Snd_ClientActive() ? EFX_Slot() : 0;
+     if (slot != voice_slot[idx]) {
+@@ -589,6 +628,9 @@ void Vo_Apply(channel_t *ch)
+         alSourcei(s, AL_DIRECT_FILTER, (ALint)(filter ? filter : AL_FILTER_NULL));
+         voice_filter[idx] = filter;
+     }
++#else
++    (void)slot; (void)filter; (void)underwater;
++#endif
+ }
+ 
+ /* the app in the background: the device stops mixing (ALC_SOFT_pause_device), or at least goes silent */
+diff --git i/player/CMakeLists.txt w/player/CMakeLists.txt
+index 7773d84..f7bfb31 100644
+--- i/player/CMakeLists.txt
++++ w/player/CMakeLists.txt
+@@ -47,6 +47,9 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/pm_main.cpp)
+   add_library(player SHARED ${OM_PLAYER_SOURCES} player.def)
+   # Ghoul interfaces from the engine's library (I3); without the define src/om_ghoul.h uses its own copy
+   target_compile_definitions(player PRIVATE _CRT_SECURE_NO_WARNINGS OM_PLAYER_USE_ENGINE_GHOUL)
++  if(EMSCRIPTEN)
++    target_compile_definitions(player PRIVATE OpenMerc_Module=OMPlayer_Module)
++  endif()
+   set_target_properties(player PROPERTIES PREFIX "" OUTPUT_NAME "player")
+   if(MSVC)
+     # no C++ exceptions across the module boundary: build without exception handling

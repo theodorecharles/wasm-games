@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- packaged web app manifest -->
+<link rel="icon" type="image/x-icon" sizes="32x32 48x48" href="./crysis.ico">
+<title>Crysis · CryEngine 2</title>
+<style>
+:root{color-scheme:dark;font:clamp(16px,1.1vw,26px)/1.45 system-ui;background:#05090d;color:#dbf2ff}
+body{margin:0;display:grid;place-items:center;height:100vh}
+canvas{position:absolute;width:var(--wasm-game-framework-canvas-width,min(100vw,177.777778vh));height:var(--wasm-game-framework-canvas-height,min(56.25vw,100vh));outline:none}
+[hidden]{display:none!important}
+small{color:#82cfea;letter-spacing:.08em;font:.84rem monospace}
+select{font:inherit;background:#091722;color:#dbf2ff;border:1px solid #567b91}
+#pause{background:#07131cf2;color:inherit;border:1px solid #49869a;padding:2rem;width:min(24rem,80vw)}
+#pause::backdrop{background:#01091399}
+#pause h2{font-size:1.85rem;font-weight:450;margin:.3rem 0 1rem}
+#pause input[type=checkbox]{width:1em;height:1em}
+#pause label,#pause button{display:flex;justify-content:space-between;gap:1em;align-items:center;background:transparent;border:0;padding:.6rem;width:100%;box-sizing:border-box}
+#pause button{font:inherit;color:inherit;cursor:pointer;text-align:left}
+#pause button:hover,#pause button:focus{background:#194359}
+#pause button:disabled{opacity:.46;cursor:default;background:none}
+#pause small{letter-spacing:.08em}
+#pause{max-height:86vh;max-width:85vw;padding:1.25em 1.6em}
+#pause button,#pause label{padding:.48rem .6rem}
+#pause hr{border:0;border-top:1px solid #375a6b;margin:.45em .6em}
+#villageTime{border-top:1px solid #375a6b;margin:.45rem .6rem;padding:.6rem 0 .1rem}
+#villageTime summary{cursor:pointer;color:#a5def8}
+#villageTime .row{display:flex;gap:.5rem;margin-top:.7rem;align-items:center}
+#villageTime select{min-width:0;flex:1;padding:.38rem .46rem;font-size:.9rem}
+#pause #applyTime{border:1px solid #71b1c8;color:#bde0f0;width:auto;padding:.37rem .65rem}
+#pause #villageRoad{padding-left:0;color:#bde0f0;font-size:.88em}
+#villageTime p{margin:.28rem 0;font-size:.78em;color:#acd0e1}
+#villageClock{position:absolute;left:3.4%;top:4%;font-variant-numeric:tabular-nums;background:#04121dcc;padding:.42em .78em;border-left:2px solid #8ddfffad}
+#pause #quit{color:#bde0f0}
+#pause #quitConfirm{color:#ffe7d0}
+#pause #quitConfirm p,#slotNote{font-size:.82em;margin:.3em .6rem .7em}
+#slotNote{color:#9ccce0}
+#pause input{width:7.5rem;accent-color:#84d7fa}
+#cinema,#ceMovies,#uiPointer,#menuPointer{pointer-events:none}
+[data-shell-host-cursor="hidden"] #canvas{cursor:none}
+[data-shell-controller-cursor]{position:fixed;left:0;top:0;z-index:6;width:17px;height:24px;filter:drop-shadow(1px 1px 1px black)}
+[data-shell-controller-cursor]::before{content:"";display:block;width:100%;height:100%;background:white;clip-path:polygon(0 0,100% 66%,58% 66%,76% 94%,56% 100%,37% 70%,0 93%)}
+#levelMovie{z-index:3;background:#000}
+#continueLevel{position:fixed;bottom:8%;z-index:4;background:#052231;border:1px solid #8aeafa;color:#e0f9ff;font:inherit;cursor:pointer;padding:.6em 1.2em}
+#menuTools{position:fixed;right:1rem;top:1rem;display:flex;gap:.5em}
+#menuTools button{font:inherit;font-size:.82rem;color:#d6f6ff;background:#01151ec9;border:1px solid #8fd7ec80;padding:.45em .9em;cursor:pointer}
+#menuTools button:is(:hover,:focus-visible){background:#194359;border-color:#acf3ff}
+#uiPointer{position:absolute;width:min(100vw,177.777778vh);height:min(56.25vw,100vh)}
+#uiPointer::before{content:"";position:absolute;left:var(--x,50%);top:var(--y,50%);width:14px;height:20px;background:white;clip-path:polygon(0 0,0 91%,29% 65%,57% 100%,76% 91%,49% 57%,95% 57%)}
+#hud{position:absolute;inset:auto;width:min(100vw,177.777778vh);height:min(56.25vw,100vh);pointer-events:none;container-type:size;color:#d9f5ff;font:600 clamp(12px,1.06vw,24px)/1.25 system-ui;text-shadow:0 1px 4px #000}
+#recover{position:absolute;text-align:center;max-width:82vw;padding:1.25em 2em;background:#07131cf2;border:1px solid #49869a;color:#e3f5ff;font:500 clamp(15px,1.3vw,29px)/1.45 system-ui}
+#recover small{display:block;margin-top:.65em}
+#hint{position:absolute;max-width:58%;width:max-content;padding:.55em 1.05em;border-left:2px solid #88dafa;background:linear-gradient(90deg,#07151eee,#07151eb3);font:500 clamp(14px,1.4cqw,34px)/1.4 system-ui;white-space:pre-line;text-align:center;text-wrap:balance;transform:translate(-50%,-50%)}
+#hint.start{text-align:left;transform:translate(0,-50%)}
+#hud aside{position:absolute;bottom:4.8%;right:3.4%;width:16em;background:linear-gradient(90deg,transparent,#04121dd9);padding:.6em .95em;border-right:2px solid #8ddfffad}
+#hud .meter{display:grid;grid-template-columns:4.6em 1fr 2.2em;gap:.55em;align-items:center}
+#hud .meter+.meter{margin-top:.32em}
+#hud b{letter-spacing:.075em;font-size:.82em;text-transform:uppercase}
+#hud span{font-variant-numeric:tabular-nums;text-align:right}
+#hud i{display:block;height:.42em;background:#44728b8a}
+#hud em{display:block;height:100%;width:100%;background:#a4e9ff;box-shadow:0 0 .36em #67d6ffaa;transform-origin:left}
+#suit em{background:#55bdf6}
+#health.low em{background:#ff9777}
+#objective{position:absolute;bottom:5%;left:3.4%;max-width:32%;background:linear-gradient(90deg,#04121dcd,transparent);border-left:2px solid #8ddfffad;padding:.5em 1.3em .6em .9em}
+#waypoint{display:inline-flex;gap:.5em;align-items:center;margin-left:.9em;color:#cef7ff;font-size:.94em;letter-spacing:.01em;font-weight:500}
+#waypoint svg{width:1em;height:1em;fill:#97e6ff}
+#objective b{display:flex;align-items:center;color:#81d9ff;margin-bottom:.25em}
+#depth{text-align:right;color:#b5edff;padding-bottom:.45em}
+#profileWarning{box-sizing:border-box;display:flex;align-items:center;gap:.9rem;padding:.8rem 1rem;background:#201910f5;color:#ffe9c7;border:1px solid #e9aa52;box-shadow:0 5px 20px #0005;font:500 .91rem/1.35 system-ui}
+body>#profileWarning{position:fixed;left:1.2rem;bottom:1.2rem;z-index:8;width:min(32rem,90vw)}
+#pause #profileWarning{margin:.6rem 0}
+#profileWarning #profileRetry{display:block;width:auto;flex:none;cursor:pointer;font:inherit;border:1px solid #ffc06b;padding:.52rem .8rem;color:inherit;background:#493017}
+#profileWarning #profileRetry:disabled{opacity:.65}
+#notice{position:absolute;z-index:5;bottom:9%;background:#091722ed;color:#a9e2ff;padding:.5rem 1rem}
+</style>
+<link rel="stylesheet" href="./launcher.css">
+<canvas width="1280" height="720" id="canvas" tabindex="0" aria-label="Crysis"></canvas>
+<canvas width="1280" height="720" id="cinema" hidden aria-hidden="true"></canvas>
+<canvas width="1280" height="720" id="ceMovies" hidden aria-hidden="true"></canvas>
+<div id="uiPointer" hidden aria-hidden="true"></div>
+<div id="menuPointer" aria-hidden="true"></div>
+<div id="hud" hidden>
+  <div id="hint" role="status" hidden></div>
+  <time id="villageClock" hidden></time>
+  <div id="objective" hidden><b>Objective<span id="waypoint" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0L15 16 8 12 1 16Z"/></svg><span></span></span></b><div></div></div>
+  <aside>
+    <div id="depth" hidden></div>
+    <div id="health" class="meter"><b>Health</b><i><em></em></i><span></span></div>
+    <div id="suit" class="meter"><b>Energy</b><i><em></em></i><span></span></div>
+  </aside>
+</div>
+<div id="recover" role="status" hidden><div></div><small>Enter to load now · Esc for menu</small></div>
+<div id="notice" role="status" hidden></div>
+<aside id="profileWarning" hidden>
+  <span role="alert"></span>
+  <button id="profileRetry" type="button">Retry save</button>
+</aside>
+<canvas id="levelMovie" width="1280" height="720" hidden aria-label="Loading level"></canvas>
+<button id="continueLevel" hidden>Press a key or click to continue</button>
+<div id="menuTools" hidden>
+  <button id="fastStart" hidden>Start Island · Normal</button>
+  <button id="skipMovie" hidden>Skip intro</button>
+  <button id="browserOptions" hidden>Saves &amp; settings</button>
+  <button id="leaveMenu" hidden>Exit to launcher</button>
+</div>
+<dialog id="pause" aria-labelledby="pause-title">
+<small>CRYSIS / SINGLE PLAYER</small>
+<h2 id="pause-title">Game paused</h2>
+<p id="mission"></p>
+<p id="stanceHelp"><small>Hold K to crouch · Z to go prone</small></p>
+<button id="resume" autofocus>Resume <small>ESC</small></button>
+<button id="save">Save game <small>F5</small></button>
+<button id="restore">Load manual save <small>F9</small></button>
+<button id="checkpoint">Load last checkpoint</button>
+<p id="slotNote" aria-live="polite" hidden></p>
+<details id="villageTime" hidden>
+  <summary>Village time of day</summary>
+  <div class="row">
+    <select id="skyPreset" aria-label="Light and time">
+      <option value="day">Daylight · 11 AM</option>
+      <option value="evening">Evening · 5 PM</option>
+      <option value="night">Night · 10 PM</option>
+      <option value="dawn">Sunrise · 17 s</option>
+      <option value="dusk">Sunset · 19 s</option>
+      <option value="cycle">Full day · 36 s</option>
+    </select>
+    <button id="applyTime">Start</button>
+  </div>
+  <button id="villageRoad">Go to the village gas station</button>
+  <p>Village saves last until you close this walk.</p>
+</details>
+<hr>
+<label>Volume <span id="percent"></span> <input id="volume" type="range" min="0" max="100" value="100"></label>
+<label>Subtitles <input id="subtitles" type="checkbox" checked></label>
+<label>Show player status <input id="status" type="checkbox" checked></label>
+<label>Show engine statistics <input id="display" type="checkbox"></label>
+<button id="fullscreen">Toggle fullscreen</button>
+<hr>
+<button id="quit">Return to launcher</button>
+<div id="quitConfirm" hidden>
+  <p>Return to the launcher? Progress since the last save will be lost.</p>
+  <button id="cancelQuit">Keep playing</button>
+  <button id="endGame">Close game</button>
+</div>
+</dialog>
+<section id="launcher" aria-labelledby="title">
+  <header><span><i class="signal"></i> CryEngine 2</span><span>Single player &nbsp; / &nbsp; 720p</span></header>
+  <div class="briefing">
+    <div class="panel">
+      <h1 id="title">CRYSIS</h1>
+      <div id="setup">
+        <div class="field"><label for="mode">Mission</label>
+          <select id="mode">
+            <option value="menu">Crysis main menu</option>
+            <option value="island">New game · Island</option>
+            <option value="checkpoint">Load last checkpoint</option>
+            <option value="resume">Load manual save</option>
+            <option value="village">Village daylight walk</option>
+          </select>
+        </div>
+        <p class="description" id="summary"></p>
+        <div id="installation">
+          <div class="folder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19V5h7l3 3h10v11H2ZM2 11h20"/></svg><span id="folderName">Game files</span></div>
+          <p id="explain">Choose the Game folder from your PC installation. Files stay on this device.</p>
+          <div class="actions">
+            <button id="play" hidden>Play</button>
+            <button id="link" hidden>Link Game folder</button>
+            <label id="once">Use folder once<input type="file" webkitdirectory></label>
+            <button id="forget" hidden>Forget link</button>
+          </div>
+        </div>
+        <div id="controllerRow" class="field" hidden><label for="controller">Controller</label><select id="controller"></select></div>
+        <div class="options">
+          <label><input type="checkbox" id="startFullscreen"> Fullscreen</label>
+          <label><input type="checkbox" id="originalHUD" checked> Original HUD</label>
+          <button id="keys">Controls</button>
+        </div>
+      </div>
+      <div id="launchPhase" hidden></div>
+      <progress aria-label="Loading game" max="12" hidden></progress>
+      <output role="status"></output>
+      <button id="restart" hidden>Back to launcher</button>
+      <a id="steamLink" href="../" hidden>Open Windows 96 Steam</a>
+    </div>
+    <aside class="map" aria-hidden="true">
+      <div class="marker"><i></i><strong id="zone">Island</strong></div>
+      <div class="compass">N</div>
+      <span>Lingshan Islands</span>
+    </aside>
+  </div>
+  <footer><span>Campaign saves stay in this browser</span><span>WebGL 2</span></footer>
+</section>
+<dialog id="keyHelp" aria-labelledby="keysTitle">
+  <small>CRYSIS / INPUT</small>
+  <h2 id="keysTitle" tabindex="-1" autofocus>Controls</h2>
+  <p>Click inside the game to capture the mouse. Press Esc to release it and pause.</p>
+  <dl>
+    <dt>Move</dt><dd>W A S D</dd>
+    <dt>Look around</dt><dd>Mouse</dd>
+    <dt>Sprint / jump</dt><dd>Shift / Space</dd>
+    <dt>Crouch / prone</dt><dd>Hold K / Z</dd>
+    <dt>Use</dt><dd>F</dd>
+    <dt>Suit wheel</dt><dd>Hold middle mouse or V</dd>
+    <dt>Equipment</dt><dd>C</dd>
+    <dt>Map / objectives</dt><dd>M / hold Tab</dd>
+    <dt>Zoom / pan map</dt><dd>Wheel / right drag</dd>
+    <dt>Save / load</dt><dd>F5 / F9</dd>
+    <dt>Pause / resume</dt><dd>Esc</dd>
+  </dl>
+  <label class="field" for="padLayout">Controller layout
+    <select id="padLayout" aria-controls="nativeControls keyControls">
+      <option value="native">Original Crysis</option>
+      <option value="keys">Keyboard and mouse</option>
+    </select>
+  </label>
+  <p>In menus, move with either stick or the D-pad. Press A to select and B to go back.</p>
+  <div id="nativeControls">
+    <dl>
+      <dt>Move / look</dt><dd>Left / right stick</dd>
+      <dt>Use / jump</dt><dd>X / A</dd>
+      <dt>Sprint / crouch</dt><dd>LB / press left stick</dd>
+      <dt>Suit wheel</dt><dd>Hold LT and move right stick</dd>
+      <dt>Equipment</dt><dd>D-pad down</dd>
+      <dt>Map / night vision</dt><dd>Tap / hold Start</dd>
+      <dt>Pause / objectives</dt><dd>Tap / hold Back</dd>
+      <dt>Skip cutscene</dt><dd>Start</dd>
+    </dl>
+    <p>In the map and equipment screens, use the right stick, A to select and B to close. Controllers without a standard browser mapping use the keyboard layout.</p>
+  </div>
+  <p id="keyControls" hidden>Use the left stick to move and the right stick to look. Press Start to pause or resume. This layout follows keyboard bindings.</p>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+<script src="./shared-shell/wasm-game-framework.js"></script>
+<script>
+  // The document is live even when an older Steam installation owns the scripts.
+  function launcherUnavailable(){
+    document.querySelector('#setup').hidden=true
+    const output=document.querySelector('output')
+    output.classList.add('error')
+    output.textContent='The launcher could not load. Check your connection and reload.'
+    if(document.querySelector('#client').dataset.build){
+      output.textContent+=' If Steam offers an update for Crysis, install it and reopen the game.'
+      document.querySelector('#steamLink').hidden=false
+    }
+    const restart=document.querySelector('#restart')
+    restart.hidden=false
+    restart.textContent='Reload launcher'
+    restart.onclick=()=>location.reload()
+  }
+</script>
+<script id="client" type="module" src="./game-adapter.js" onerror="launcherUnavailable()"></script>
+</html>

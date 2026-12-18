@@ -9,19 +9,10 @@ const { execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 
 function trackedUnder(subpath) {
-  const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+  return execFileSync('git', ['ls-files', '--', subpath || '.'], {
     cwd: ROOT,
     encoding: 'utf8'
-  }).trim();
-  const relative = path.relative(repoRoot, path.join(ROOT, subpath || '')).replace(/\\/g, '/');
-  const listed = execFileSync('git', ['ls-files', '--', relative || '.'], {
-    cwd: repoRoot,
-    encoding: 'utf8'
   });
-  const prefix = relative ? relative + '/' : '';
-  return listed.split('\n').filter(Boolean).map((line) => (
-    prefix && line.startsWith(prefix) ? line.slice(prefix.length) : line
-  )).join('\n') + '\n';
 }
 
 describe('reproducible source repository', () => {
@@ -57,7 +48,7 @@ describe('reproducible source repository', () => {
     assert.equal(game.icon, '/img/et-512.png');
     assert.equal(game.iconPixelated, true);
     assert.equal(game.persistence.root, '/persistent/wolfet');
-    assert.equal(game.controller.mode, 'disabled');
+    assert.equal(game.controller.mode, 'wasdMouse');
     assert.ok(fs.existsSync(path.join(ROOT, 'web', 'img', 'et-192.png')));
     assert.ok(fs.existsSync(path.join(ROOT, 'web', 'img', 'et-512.png')));
     const tracked = trackedUnder('web/img');

@@ -33,7 +33,11 @@ for (const groups of [[], [{ directory: 'ObjData', files: [] }], [{ directory: '
   assert.equal(mount(FS, workerFs, groups, cache), 0);
   assert.equal(calls.length, 0, 'unchanged installations create no extra mount');
 }
-for (const files of [[object, object], [{ name: '../escape.parkobj' }], [{ name: 'dir\\escape.parkobj' }]]) {
+const nested = [{ name: 'one/example.parkobj' }, { name: 'two/example.parkobj' }];
+assert.equal(mount(FS, workerFs, [{ directory: 'ObjData', files: nested }], cache), 2);
+assert.deepEqual(Array.from(calls[1].options.files), nested);
+for (const files of [[object, object], [{ name: '../escape.parkobj' }], [{ name: 'dir\\escape.parkobj' }],
+  [{ name: 'dir/../escape.parkobj' }], [{ name: 'dir//escape.parkobj' }], [{ name: '/escape.parkobj' }]]) {
   calls.length = 0;
   assert.throws(() => mount(FS, workerFs, [{ directory: 'ObjData', files }], cache), /Invalid or duplicate/);
   assert.equal(calls.length, 0, 'validate before mounting');

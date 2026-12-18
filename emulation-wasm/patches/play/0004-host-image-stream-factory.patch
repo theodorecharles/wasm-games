@@ -1,0 +1,33 @@
+diff --git a/Source/DiskUtils.h b/Source/DiskUtils.h
+--- a/Source/DiskUtils.h
++++ b/Source/DiskUtils.h
+@@ -12,6 +12,10 @@
+ 	typedef std::map<std::string, std::string> SystemConfigMap;
+ 	typedef std::set<std::string> ExtensionList;
+ 
++	// An embedded host can supply a seekable stream on the VM thread.
++	using ImageStreamFactory = std::unique_ptr<Framework::CStream> (*)(const fs::path&);
++	extern thread_local ImageStreamFactory imageStreamFactory;
++
+ 	const ExtensionList& GetSupportedExtensions();
+ 
+ 	OpticalMediaPtr CreateOpticalMediaFromPath(const fs::path&, uint32 = 0);
+diff --git a/Source/DiskUtils.cpp b/Source/DiskUtils.cpp
+--- a/Source/DiskUtils.cpp
++++ b/Source/DiskUtils.cpp
+@@ -31,9 +31,15 @@
+ #include "TargetConditionals.h"
+ #endif
+ 
++thread_local DiskUtils::ImageStreamFactory DiskUtils::imageStreamFactory = nullptr;
++
+ static std::unique_ptr<Framework::CStream> CreateImageStream(const fs::path& imagePath)
+ {
+ 	static const auto s3ImagePathPrefix = fs::path("//s3/").native();
++	if(DiskUtils::imageStreamFactory)
++	{
++		if(auto stream = DiskUtils::imageStreamFactory(imagePath)) return stream;
++	}
+ 	auto imagePathString = imagePath.native();
+ 	if(imagePathString.find(s3ImagePathPrefix) == 0)
+ 	{

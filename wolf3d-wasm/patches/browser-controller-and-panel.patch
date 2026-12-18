@@ -1,0 +1,443 @@
+diff --git a/Makefile b/Makefile
+--- a/Makefile
++++ b/Makefile
+@@ -28,7 +28,7 @@
+     LDFLAGS += -lidbfs.js
+     LDFLAGS += -s INVOKE_RUN=0
+     LDFLAGS += -s EXIT_RUNTIME=0
+-    LDFLAGS += -s EXPORTED_FUNCTIONS=_main,_WolfWasm_BrowserRuntimeState,_WolfWasm_BrowserCaptureIntent,_WolfWasm_BrowserControlsMask,_WolfWasm_BrowserSetInputCaptured,_WolfWasm_BrowserOpenMenu,_WolfWasm_BrowserControllerKey,_WolfWasm_BrowserControllerMouse,_WolfWasm_BrowserControllerButtons,_WolfWasm_BrowserPreparedDigiSounds,_WolfWasm_BrowserDigiStarts,_WolfWasm_BrowserActiveDigiChannels,_WolfWasm_BrowserInputDiagnostics
++    LDFLAGS += -s EXPORTED_FUNCTIONS=_main,_WolfWasm_BrowserRuntimeState,_WolfWasm_BrowserCaptureIntent,_WolfWasm_BrowserControlsMask,_WolfWasm_BrowserSetInputCaptured,_WolfWasm_BrowserOpenMenu,_WolfWasm_BrowserControllerKey,_WolfWasm_BrowserControllerMouse,_WolfWasm_BrowserControllerButtons,_WolfWasm_BrowserPreparedDigiSounds,_WolfWasm_BrowserDigiStarts,_WolfWasm_BrowserActiveDigiChannels,_WolfWasm_BrowserInputDiagnostics,_WolfWasm_BrowserControllerFrame
+     LDFLAGS += -s EXPORTED_RUNTIME_METHODS=FS,callMain
+ endif
+ 
+diff --git a/id_in.cpp b/id_in.cpp
+--- a/id_in.cpp
++++ b/id_in.cpp
+@@ -70,9 +70,8 @@
+ #endif
+ static bool NeedRestore = false;
+ #ifdef WOLF4SDL_WEB
+-static int WebMouseDeltaX = 0;
+-static int WebMouseDeltaY = 0;
+-static int WebControllerButtons = 0;
++static std::atomic<int> WebMouseDeltaX(0), WebMouseDeltaY(0);
++static std::atomic<int> WebControllerButtons(0);
+ // Edges survive a complete down/up pair until one gameplay sample consumes
+ // them. Held state remains in Keyboard/SDL and is never prolonged or rewritten.
+ static boolean WebGameplayKeyPressed[SDLK_LAST];
+@@ -348,8 +347,10 @@
+         {
+             if(event->key.keysym.sym==SDLK_SCROLLOCK || event->key.keysym.sym==SDLK_F12)
+             {
++#ifndef WOLF4SDL_WEB
+                 GrabInput = !GrabInput;
+                 SDL_WM_GrabInput(GrabInput ? SDL_GRAB_ON : SDL_GRAB_OFF);
++#endif
+                 return;
+             }
+ 
+@@ -493,10 +494,9 @@
+ void IN_GetMouseDelta(int *dx, int *dy)
+ {
+ #ifdef WOLF4SDL_WEB
+-    *dx = WebMouseDeltaX;
+-    *dy = WebMouseDeltaY;
+-    WebMouseDeltaX = 0;
+-    WebMouseDeltaY = 0;
++    // Keep deltas arriving on the browser thread during a game tick.
++    *dx = WebMouseDeltaX.exchange(0);
++    *dy = WebMouseDeltaY.exchange(0);
+ #else
+     int x, y;
+     SDL_GetMouseState(&x, &y);
+@@ -550,6 +550,8 @@
+ 
+     IN_ClearKeysDown();
+ 
++    // The web framework owns gamepad selection and browser pointer lock.
++#ifndef WOLF4SDL_WEB
+     if(param_joystickindex >= 0 && param_joystickindex < SDL_NumJoysticks())
+     {
+         Joystick = SDL_JoystickOpen(param_joystickindex);
+@@ -563,15 +565,14 @@
+         }
+     }
+ 
+-#ifndef WOLF4SDL_WEB
+     SDL_EventState(SDL_MOUSEMOTION, SDL_IGNORE);
+-#endif
+ 
+     if(fullscreen || forcegrabmouse)
+     {
+         GrabInput = true;
+         SDL_WM_GrabInput(SDL_GRAB_ON);
+     }
++#endif
+ 
+     // I didn't find a way to ask libSDL whether a mouse is present, yet...
+ #if defined(GP2X)
+diff --git a/web/menu_pointer.h b/web/menu_pointer.h
+--- a/web/menu_pointer.h
++++ b/web/menu_pointer.h
+@@ -18,6 +18,8 @@
+     std::atomic<uint32_t> generation{0};
+     std::atomic<uint64_t> position{0}, pressed{0};
+     std::atomic<uint64_t> click{0};
++    std::atomic<uint64_t> launchRows{0};
++    std::atomic<uint32_t> launchGeneration{0};
+ 
+     static int Pack(int x, int y) {
+         return x >= 0 && x < 320 && y >= 0 && y < 240 ? (y << 9) | x : -1;
+@@ -35,18 +37,34 @@
+     }
+ 
+ public:
+-    void Begin() {
++    void Begin(int left = 0, int top = 0, int right = 0, unsigned mask = 0) {
+         enabled.store(false);
+         generation.fetch_add(1);
++        // Publish only the active one-line rows that lead straight to play.
++        // The main thread must not dereference mutable worker menu descriptors.
++        launchRows.store((uint64_t(mask) << 32) | (uint64_t(right) << 17) |
++            (uint64_t(top) << 9) | uint64_t(left & ~7));
++        launchGeneration.store(0);
+         position.store(0); pressed.store(0); click.store(0);
+         enabled.store(true);
+     }
+-    void End() {
++    void End(int selected = -1) {
+         enabled.store(false);
++        if (selected >= 0 && selected < 32 && ((launchRows.load() >> 32) & (1u << selected)))
++            launchGeneration.store(generation.load());
++        else generation.fetch_add(1);
+         position.store(0); pressed.store(0); click.store(0);
+     }
++    bool Launching() const {
++        const uint32_t current = generation.load();
++        return current && launchGeneration.load() == current;
++    }
+     void Event(int x, int y, int button, bool down) {
+-        if (button == -2) { pressed.store(0); click.store(0); return; }
++        if (button == -2) {
++            pressed.store(0);
++            if (click.exchange(0)) launchGeneration.store(0);
++            return;
++        }
+         if (!enabled.load()) return;
+         const uint64_t version = generation.load();
+         const int point = Pack(x, y);
+@@ -61,8 +79,18 @@
+         if (point < 0 || !start || (start >> 19) != version || ((start >> 17) & 3) != uint64_t(button)) return;
+         const uint64_t message = (version << 36) | (uint64_t(button) << 34) |
+             (uint64_t(start & 131071) << 17) | uint64_t(point);
+-        uint64_t empty = 0;
+-        click.compare_exchange_strong(empty, message);
++        // Only the browser thread produces clicks. The worker consumes them.
++        // Mark intent before publication so the worker cannot exit the menu
++        // before this gesture has been classified.
++        if (click.load()) return;
++        const uint64_t bounds = launchRows.load();
++        const int left = bounds & 511, top = (bounds >> 9) & 255, right = (bounds >> 17) & 511;
++        const int x0 = start & 511, y0 = (start >> 9) & 255;
++        const int row = (y - top) / 13;
++        if (!button && x0 >= left && x0 < right && x >= left && x < right &&
++            y0 >= top && y >= top && (y0 - top) / 13 == row && row < 32 &&
++            ((bounds >> 32) & (1u << row))) launchGeneration.store(version);
++        click.store(message);
+     }
+ 
+     template<class Info, class Item>
+diff --git a/wl_agent.cpp b/wl_agent.cpp
+--- a/wl_agent.cpp
++++ b/wl_agent.cpp
+@@ -171,6 +171,15 @@
+ 
+     oldx = player->x;
+     oldy = player->y;
++
++#ifdef WOLF4SDL_WEB
++    extern int WolfWebStrafe;
++    if (WolfWebStrafe && !buttonstate[bt_strafeleft] && !buttonstate[bt_straferight])
++    {
++        angle = ob->angle + (WolfWebStrafe < 0 ? ANGLES/4 : -ANGLES/4);
++        Thrust((angle + ANGLES) % ANGLES, abs(WolfWebStrafe) * MOVESCALE);
++    }
++#endif
+ 
+     if(buttonstate[bt_strafeleft])
+     {
+diff --git a/wl_def.h b/wl_def.h
+--- a/wl_def.h
++++ b/wl_def.h
+@@ -19,6 +19,9 @@
+ #	include <stdarg.h>
+ #endif
+ #include <SDL.h>
++#ifdef WOLF4SDL_WEB
++#include <atomic>
++#endif
+ 
+ #if !defined O_BINARY
+ #	define O_BINARY 0
+@@ -916,7 +919,7 @@
+ 
+ extern  boolean  startgame;
+ #ifdef WOLF4SDL_WEB
+-extern volatile int WolfWasmRuntimeState;
++extern std::atomic<int> WolfWasmRuntimeState;
+ #endif
+ extern  char     str[80];
+ extern  char     configdir[256];
+diff --git a/wl_main.cpp b/wl_main.cpp
+--- a/wl_main.cpp
++++ b/wl_main.cpp
+@@ -74,16 +74,18 @@
+ int     mouseadjustment;
+ #ifdef WOLF4SDL_WEB
+ #include <emscripten/emscripten.h>
+-volatile int WolfWasmRuntimeState = 0;
++std::atomic<int> WolfWasmRuntimeState(0);
++extern bool WolfWebMenuLaunching();
+ 
+ extern "C" EMSCRIPTEN_KEEPALIVE int WolfWasm_BrowserRuntimeState()
+ {
+-    return WolfWasmRuntimeState;
++    const int state = WolfWasmRuntimeState;
++    return (state == 1 || state == 4) && WolfWebMenuLaunching() ? 5 : state;
+ }
+ 
+ extern "C" EMSCRIPTEN_KEEPALIVE int WolfWasm_BrowserCaptureIntent()
+ {
+-    return WolfWasmRuntimeState == 5;
++    return WolfWasm_BrowserRuntimeState() == 5;
+ }
+ 
+ extern "C" EMSCRIPTEN_KEEPALIVE int WolfWasm_BrowserControlsMask()
+@@ -1291,9 +1293,16 @@
+ #if defined _WIN32
+     putenv("SDL_VIDEODRIVER=directx");
+ #endif
+-    if(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK) < 0)
++    Uint32 sdlFlags = SDL_INIT_VIDEO | SDL_INIT_AUDIO;
++#ifndef WOLF4SDL_WEB
++    sdlFlags |= SDL_INIT_JOYSTICK;
++#endif
++    if(SDL_Init(sdlFlags) < 0)
+     {
+         printf("Unable to init SDL: %s\n", SDL_GetError());
++#ifdef WOLF4SDL_WEB
++        WolfWasmRuntimeState = 7;
++#endif
+         exit(1);
+     }
+ #ifdef WOLF4SDL_WEB
+@@ -1302,6 +1311,7 @@
+ #endif
+     atexit(SDL_Quit);
+ 
++#ifndef WOLF4SDL_WEB
+     int numJoysticks = SDL_NumJoysticks();
+     if(param_joystickindex && (param_joystickindex < -1 || param_joystickindex >= numJoysticks))
+     {
+@@ -1311,6 +1321,7 @@
+             printf("The joystick index must be between -1 and %i!\n", numJoysticks - 1);
+         exit(1);
+     }
++#endif
+ 
+ #if defined(GP2X_940)
+     GP2X_MemoryInit();
+@@ -1579,6 +1590,9 @@
+ 
+     if (!pictable)  // don't try to display the red box before it's loaded
+     {
++#ifdef WOLF4SDL_WEB
++        WolfWasmRuntimeState = 7;
++#endif
+         ShutdownId();
+         if (error && *error)
+         {
+@@ -1614,6 +1628,11 @@
+ 
+     ShutdownId ();
+ 
++#ifdef WOLF4SDL_WEB
++    // EXIT_RUNTIME=0 keeps the page alive after the proxied game thread
++    // exits. Report a finished config write separately from an engine error.
++    WolfWasmRuntimeState = *error ? 7 : 6;
++#endif
+     if (error && *error)
+     {
+ #ifdef NOTYET
+diff --git a/wl_menu.cpp b/wl_menu.cpp
+--- a/wl_menu.cpp
++++ b/wl_menu.cpp
+@@ -23,6 +23,20 @@
+ 
+ #ifdef WOLF4SDL_WEB
+ static WolfWebMenuPointer WebMenuPointer;
++static bool WebLoadMenu;
++bool WolfWebMenuLaunching() { return WebMenuPointer.Launching(); }
++
++// Function keys and quick actions return before the normal menu cleanup.
++// Publish the actual outcome on every exit, including cancelled dialogs.
++struct WolfWebPanelScope {
++    ~WolfWebPanelScope() {
++        if (startgame || loadedgame)
++            WolfWasmRuntimeState = 5;
++        else if (ingame)
++            WolfWasmRuntimeState = 2;
++        WebMenuPointer.End();
++    }
++};
+ extern "C" EMSCRIPTEN_KEEPALIVE void WolfWasm_BrowserMenuPointer(int x, int y, int button, int down)
+ {
+     WebMenuPointer.Event(x, y, button, down != 0);
+@@ -419,6 +433,7 @@
+     int which;
+ 
+ #ifdef WOLF4SDL_WEB
++    WolfWebPanelScope browserPanel;
+     WolfWasmRuntimeState = ingame ? 4 : 1;
+ #endif
+ 
+@@ -600,12 +615,6 @@
+ 
+ #ifdef SPEAR
+     UnCacheLump (OPTIONS_LUMP_START, OPTIONS_LUMP_END);
+-#endif
+-#ifdef WOLF4SDL_WEB
+-    if (startgame || loadedgame)
+-        WolfWasmRuntimeState = 5;
+-    else if (ingame)
+-        WolfWasmRuntimeState = 2;
+ #endif
+ }
+ 
+@@ -1585,7 +1594,13 @@
+ 
+     do
+     {
++#ifdef WOLF4SDL_WEB
++        WebLoadMenu = true;
++#endif
+         which = HandleMenu (&LSItems, &LSMenu[0], TrackWhichGame);
++#ifdef WOLF4SDL_WEB
++        WebLoadMenu = false;
++#endif
+         if (which >= 0 && SaveGamesAvail[which])
+         {
+             ShootSnd ();
+@@ -3304,7 +3319,6 @@
+     IN_ClearKeysDown ();
+ 
+ #ifdef WOLF4SDL_WEB
+-    WebMenuPointer.Begin();
+     // Menus draw at 320x200 in the upper part of the 320x240 backbuffer.
+     int pointerRight = 312;
+     int pointerRowSpan = 1;
+@@ -3319,6 +3333,13 @@
+         pointerRowSpan = 2;
+     }
+ #endif
++    unsigned launchRows = 0;
++    for (int row = 0; row < item_i->amount && row < 32; ++row)
++        if (items[row].active && (item_i == &NewItems ||
++            (item_i == &MainItems && ingame && row == backtodemo) ||
++            (item_i == &LSItems && WebLoadMenu && SaveGamesAvail[row])))
++            launchRows |= 1u << row;
++    WebMenuPointer.Begin(item_i->x, item_i->y, pointerRight, launchRows);
+ #endif
+ 
+     do
+@@ -3484,7 +3505,7 @@
+     while (!exit);
+ 
+ #ifdef WOLF4SDL_WEB
+-    WebMenuPointer.End();
++    WebMenuPointer.End(exit == 1 ? which : -1);
+ #endif
+ 
+     IN_ClearKeysDown ();
+diff --git a/wl_play.cpp b/wl_play.cpp
+--- a/wl_play.cpp
++++ b/wl_play.cpp
+@@ -1,5 +1,9 @@
+ // WL_PLAY.C
+ 
++#ifdef WOLF4SDL_WEB
++#include <atomic>
++#include <emscripten/emscripten.h>
++#endif
+ #include "wl_def.h"
+ #pragma hdrstop
+ 
+@@ -80,6 +84,39 @@
+ int controlx, controly;         // range from -100 to 100 per tic
+ boolean buttonstate[NUMBUTTONS];
+ 
++#ifdef WOLF4SDL_WEB
++// The game worker consumes one coherent pad frame per native tick. A gamepad
++// does not own SDL keyboard state and does not need browser mouse capture.
++static std::atomic<uint32_t> WebPadFrame(0x646464u); // Three centered axes.
++int WolfWebStrafe = 0;
++
++static uint32_t WolfWebAxis(int value)
++{
++    return value < -100 ? 0u : value > 100 ? 200u : uint32_t(value + 100);
++}
++
++extern "C" EMSCRIPTEN_KEEPALIVE void WolfWasm_BrowserControllerFrame(
++    int strafe, int move, int turn, int buttons)
++{
++    WebPadFrame.store(WolfWebAxis(strafe) | (WolfWebAxis(move) << 8) |
++        (WolfWebAxis(turn) << 16) | (uint32_t(buttons) << 24));
++}
++
++static void PollBrowserController()
++{
++    const uint32_t frame = WebPadFrame.load();
++    const int buttons = frame >> 24;
++    const int actions[] = {bt_attack, bt_use, bt_run, bt_prevweapon,
++        bt_nextweapon, bt_readyknife, bt_esc, bt_strafe};
++    for (int i = 0; i < 8; ++i)
++        if (buttons & (1 << i)) buttonstate[actions[i]] = true;
++    const int speed = (buttonstate[bt_run] ? RUNMOVE : BASEMOVE) * int(tics);
++    WolfWebStrafe = (int(frame & 255) - 100) * speed / 100;
++    controly += (int((frame >> 8) & 255) - 100) * speed / 100;
++    controlx += (int((frame >> 16) & 255) - 100) * speed / 100;
++}
++#endif
++
+ int lastgamemusicoffset = 0;
+ 
+ 
+@@ -453,6 +490,9 @@
+ 
+     controlx = 0;
+     controly = 0;
++#ifdef WOLF4SDL_WEB
++    WolfWebStrafe = 0;
++#endif
+     memcpy (buttonheld, buttonstate, sizeof (buttonstate));
+     memset (buttonstate, 0, sizeof (buttonstate));
+ 
+@@ -496,6 +536,9 @@
+ //
+ // get movements
+ //
++#ifdef WOLF4SDL_WEB
++    PollBrowserController();
++#endif
+     PollKeyboardMove ();
+ 
+     if (mouseenabled && IN_IsInputGrabbed())
+@@ -1388,7 +1431,7 @@
+     if (playstate != ex_died)
+         FinishPaletteShifts ();
+ #ifdef WOLF4SDL_WEB
+-    WolfWasmRuntimeState =
++    WolfWasmRuntimeState = startgame || loadedgame ? 5 :
+         playstate == ex_completed || playstate == ex_secretlevel || playstate == ex_victorious ? 3 : 1;
+ #endif
+ }

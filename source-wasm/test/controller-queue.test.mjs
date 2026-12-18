@@ -100,38 +100,30 @@ test('episode audio retains channel order and the SDL callback and reports timin
   assert.throws(() => init(0), /device error/);
 });
 
-test('all four packaged Source games expose the supported launcher options', () => {
+test('all five packaged Source games expose the supported launcher options', () => {
   const config = JSON.parse(read('web/wasm-game.json'));
   const icons = new Set();
   for (const variant of ['hl2', 'portal', 'episodic', 'ep2', 'lostcoast']) {
     const game = runtimeManifest(config, variant);
     assert.equal(game.controller.mode, 'wasdMouse');
-    assert.deepEqual(game.profiles.map(p => p.value), variant !== 'portal'
-      ? ['default', 'quality', 'ultra', 'performance'] : ['default', 'quality', 'performance']);
-    if (variant !== 'portal') {
-      for (const key of ['displayMode', 'nativeManaged', 'pointerWidth', 'pointerHeight']) {
-        assert.equal(game.variants[variant][key], game[key]);
-      }
-      assert.equal(game.displayMode, 'dynamic');
-      assert.equal(game.nativeManaged, true);
-      assert.equal(game.pointerWidth, null);
-      assert.equal(game.pointerHeight, null);
-      assert.equal(game.syncBackbuffer, false);
-      assert.ok(game.fpsTargets.includes(120));
-    } else {
-      assert.equal(game.displayMode, '16:9');
-      assert.equal(game.nativeManaged, false);
-      assert.equal(game.pointerWidth, 1280);
-      assert.equal(game.pointerHeight, 720);
+    assert.deepEqual(game.profiles.map(p => p.value), ['default', 'quality', 'ultra', 'performance']);
+    for (const key of ['displayMode', 'nativeManaged', 'pointerWidth', 'pointerHeight']) {
+      assert.equal(game.variants[variant][key], game[key]);
     }
+    assert.equal(game.displayMode, 'dynamic');
+    assert.equal(game.nativeManaged, true);
+    assert.equal(game.pointerWidth, null);
+    assert.equal(game.pointerHeight, null);
+    assert.equal(game.syncBackbuffer, false);
+    assert.ok(game.fpsTargets.includes(120));
     assert.ok(game.fpsTargets.includes(game.defaultFps));
     for (const key of ['graphics', 'advanced', 'fps', 'identity', 'fullscreen']) assert.equal(game[key], true);
     assert.equal(game.dynamicQuality, true);
     assert.equal(game.defaultDynamicQuality, false);
     assert.deepEqual(game.pwa, game.variants[variant].pwa);
     const icon = runtimeIcon(variant);
-    if (variant === 'episodic' || variant === 'ep2' || variant === 'lostcoast') {
-      const key = variant === 'lostcoast' ? 'lostcoast' : 'episode';
+    if (variant === 'episodic' || variant === 'ep2' || variant === 'lostcoast' || variant === 'portal') {
+      const key = variant === 'portal' || variant === 'lostcoast' ? variant : 'episode';
       assert.equal(icon, null);
       assert.equal(game.icon, '/' + key + '-icon.png');
       assert.equal(game.variants[variant].icon, game.icon);

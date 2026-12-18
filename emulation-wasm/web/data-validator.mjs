@@ -73,23 +73,63 @@ async function validateSnes({ name, size, policy, read, digest }) {
   });
 }
 
+const cueFile = /^[ \t]*FILE[ \t]+(?:"([^"\r\n]+)"|([^"\s]+))[ \t]+BINARY[ \t]*$/i;
+const cueTrack = /^[ \t]*TRACK[ \t]+(\d{1,2})[ \t]+(AUDIO|MODE[12]\/(?:2048|2352))[ \t]*$/i;
+
 async function validateCue({ name, size, policy, read, digest }) {
   if (lowerExtension(name) !== 'cue') return reject('expected a CUE sheet');
   if (!Number.isSafeInteger(size) || size < 16 || size > 1024 * 1024) return reject('CUE sheet size is outside the supported envelope');
   const text = new TextDecoder('utf-8', { fatal: true }).decode(await read(0, size));
   const references = [];
-  for (const line of text.split(/\r?\n/)) {
-    const match = line.match(/^\s*FILE\s+(?:"([^"]+)"|(\S+))\s+(BINARY|MOTOROLA|WAVE|MP3|AIFF)\s*$/i);
-    if (match) references.push(cleanRelativeMediaName(match[1] || match[2]));
+  const sectorBytes = [];
+  let normalizeCue = false;
+  let lastTrack = 0;
+  for (const line of text.split(/\r\n?|\n/)) {
+    if (/^\s*FILE\b/i.test(line)) {
+      const match = line.match(cueFile);
+      if (!match) return reject('CUE FILE must specify a BINARY track using a valid filename');
+      const raw = match[1] || match[2];
+      const path = cleanRelativeMediaName(raw);
+      if (!path) return reject('CUE sheet contains an unsafe track reference');
+      normalizeCue ||= path !== raw;
+      references.push(path);
+      sectorBytes.push(0);
+    } else if (/^\s*TRACK\b/i.test(line)) {
+      const match = line.match(cueTrack);
+      if (!match || !references.length || Number(match[1]) <= lastTrack) return reject('CUE sheet contains an invalid TRACK declaration');
+      lastTrack = Number(match[1]);
+      const width = match[2].endsWith('/2048') ? 2048 : 2352;
+      const i = references.length - 1;
+      if (sectorBytes[i] && sectorBytes[i] !== width) return reject('CUE tracks sharing a file must use the same sector size');
+      sectorBytes[i] = width;
+    }
   }
-  if (!references.length || references.some(reference => !reference)) return reject('CUE sheet has no safe track references');
-  if (!/^\s*TRACK\s+\d+\s+(?:AUDIO|MODE\d\/\d+)/im.test(text)) return reject('CUE sheet has no track declaration');
+  if (!references.length || sectorBytes.includes(0)) return reject('CUE sheet must declare a TRACK for every FILE');
   return Object.freeze({
     accepted: true,
     identity: 'cue-sheet',
     fingerprint: await optionalFingerprint({ policy, digest }),
-    metadata: { references: [...new Set(references)] }
+    metadata: { references, sectorBytes, normalizeCue }
   });
+}
+
+// Mednafen opens the paths spelled in the CUE on a case-sensitive MEMFS.
+// Fix DOS separators and filename case only in the volatile mounted copy.
+export async function normalizeMountedCue(entries, primary) {
+  const cue = entries.find(item => item.mountName === primary);
+  if (!cue || cue.file.size > 1024 * 1024) throw new Error('Missing or oversized CUE sheet.');
+  const folder = primary.slice(0, primary.lastIndexOf('/') + 1);
+  const byName = new Map(entries.map(item => [item.mountName.toLowerCase(), item.mountName]));
+  const lines = (await cue.file.text()).split(/\r\n?|\n/).map(line => {
+    const match = line.match(cueFile);
+    if (!match) return line;
+    const path = cleanRelativeMediaName(match[1] || match[2]);
+    const target = path && byName.get((folder + path).toLowerCase());
+    if (!target?.startsWith(folder) || /["\r\n]/.test(target)) throw new Error('Cannot map the CUE track onto the mounted disc.');
+    return 'FILE "' + target.slice(folder.length) + '" BINARY';
+  });
+  const file = new Blob([lines.join('\n')], { type: 'text/plain' });
+  return entries.map(item => item === cue ? { ...item, file } : item);
 }
 
 async function validateDiscTrack({ name, size, policy, digest }) {
@@ -106,9 +146,9 @@ async function validatePs1Firmware({ size }) {
 
 async function validatePs2Iso({ name, size, policy, read, digest }) {
   if (lowerExtension(name) !== 'iso') return reject('expected a PlayStation 2 ISO image');
-  if (!Number.isSafeInteger(size) || size < 16 * 2048 + 7 || size > 16 * 1024 * 1024 * 1024) return reject('ISO size is outside the supported envelope');
+  if (!Number.isSafeInteger(size) || size < 17 * 2048 || size % 2048 !== 0 || size > 16 * 1024 * 1024 * 1024) return reject('ISO size must be 17 or more complete 2048-byte sectors, up to 16 GiB');
   const descriptor = await read(16 * 2048, 7);
-  if (descriptor[0] !== 1 || ascii(descriptor.subarray(1, 6)) !== 'CD001') return reject('ISO 9660 primary volume descriptor is missing');
+  if (descriptor[0] !== 1 || ascii(descriptor.subarray(1, 6)) !== 'CD001' || descriptor[6] !== 1) return reject('ISO 9660 primary volume descriptor is missing');
   return Object.freeze({ accepted: true, identity: 'ps2-iso', fingerprint: await optionalFingerprint({ policy, digest }) });
 }
 
@@ -169,16 +209,22 @@ export async function validateConsoleMediaBundle({ files, policy, file }) {
     const references = cueResult.metadata.references.map(reference => `${directory}${reference}`);
     const foldedReferences = new Set(references.map(name => name.toLowerCase()));
     if (foldedReferences.size !== references.length) return reject('CUE sheet contains duplicate track references');
-    for (const reference of references) {
+    let normalizeCue = cueResult.metadata.normalizeCue;
+    for (const [index, reference] of references.entries()) {
       const track = file(reference) || byFoldedName.get(reference.toLowerCase());
       if (!track) return reject(`CUE sheet references a missing track: ${reference}`);
+      if (!track.name.startsWith(directory)) return reject('CUE and tracks must use the same directory prefix');
+      normalizeCue ||= track.name !== reference;
+      if (track.size % cueResult.metadata.sectorBytes[index] !== 0) return reject('CUE sector size does not match track: ' + reference);
       const result = await validateConsoleMedia(singleFileRequest(track, 'disc-track'));
       if (!result.accepted) return reject(`${reference}: ${result.error}`);
     }
     const permitted = new Set([cue.name.toLowerCase(), ...foldedReferences]);
     const unexpected = files.find(entry => !permitted.has(entry.name.toLowerCase()));
     if (unexpected) return reject(`PlayStation bundle contains an unreferenced file: ${unexpected.name}`);
-    return acceptedBundle(cue.name, mediaLabel(cue.name), system, 'cue', files.length, 'ps1-disc');
+    const result = acceptedBundle(cue.name, mediaLabel(cue.name), system, 'cue', files.length, 'ps1-disc');
+    if (!normalizeCue) return result;
+    return Object.freeze({ ...result, metadata: Object.freeze({ ...result.metadata, normalizeCue }) });
   }
 
   if (system === 'ps2') {

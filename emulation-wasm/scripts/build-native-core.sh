@@ -14,6 +14,10 @@ if [[ -z "${EMSDK_DIR:-}" || ! -f "${EMSDK_DIR}/emsdk_env.sh" ]]; then
 fi
 
 "${repo_dir}/scripts/verify-source-lock.mjs"
+if [[ "${variant}" == ps2 ]]; then
+  # Check the entire local series before the first change to vendor/play.
+  python3 -B "${repo_dir}/engine/ps2/check-play-source.py"
+fi
 source "${EMSDK_DIR}/emsdk_env.sh" >/dev/null
 
 work_dir="${repo_dir}/.work"
@@ -42,23 +46,35 @@ common_make_args=(
 
 case "${variant}" in
   nes)
+    patch_file="${repo_dir}/patches/nestopia-jg/0001-region-audio.patch"
+    if ! git -C "${repo_dir}/vendor/nestopia-jg" apply --reverse --check "${patch_file}" 2>/dev/null; then
+      git -C "${repo_dir}/vendor/nestopia-jg" apply --check "${patch_file}"
+      git -C "${repo_dir}/vendor/nestopia-jg" apply "${patch_file}"
+    fi
     emmake make -C "${repo_dir}/vendor/nestopia-jg" "${common_make_args[@]}"
     archive="${repo_dir}/vendor/nestopia-jg/nestopia/libnestopia-jg.a"
     ;;
   snes)
-    patch_file="${repo_dir}/patches/bsnes-jg/0001-emscripten-fiber-backend.patch"
-    if git -C "${repo_dir}/vendor/bsnes-jg" apply --reverse --check "${patch_file}" 2>/dev/null; then
-      : # already applied
-    elif git -C "${repo_dir}/vendor/bsnes-jg" apply --check "${patch_file}"; then
-      git -C "${repo_dir}/vendor/bsnes-jg" apply "${patch_file}"
-    else
-      printf 'bsnes-jg Emscripten fiber patch does not apply cleanly.\n' >&2
-      exit 1
-    fi
+    for patch_file in "${repo_dir}/patches/bsnes-jg/0001-emscripten-fiber-backend.patch" \
+                      "${repo_dir}/patches/bsnes-jg/0002-compact-ppu-scanline.patch" \
+                      "${repo_dir}/patches/bsnes-jg/0003-wdc65816-table.patch" \
+                      "${repo_dir}/patches/bsnes-jg/0004-visible-scanline.patch"; do
+      # The scanline extension changes context in 0002. Its reverse check
+      # proves that both pieces of the optimized path are already present.
+      if [[ "$patch_file" == */0002-* ]] && git -C "${repo_dir}/vendor/bsnes-jg" apply --reverse --check \
+          "${repo_dir}/patches/bsnes-jg/0004-visible-scanline.patch" 2>/dev/null; then
+        continue
+      fi
+      if ! git -C "${repo_dir}/vendor/bsnes-jg" apply --reverse --check "${patch_file}" 2>/dev/null; then
+        git -C "${repo_dir}/vendor/bsnes-jg" apply --check "${patch_file}"
+        git -C "${repo_dir}/vendor/bsnes-jg" apply "${patch_file}"
+      fi
+    done
     # Upstream's vendored-samplerate rules do not create this nested directory.
     # Keep the workaround outside the source patch set and make it repeatable.
     mkdir -p "${repo_dir}/vendor/bsnes-jg/objs/deps/libsamplerate"
     emmake make -C "${repo_dir}/vendor/bsnes-jg" \
+      -f Makefile -f "${repo_dir}/patches/bsnes-jg/wasm-hotpaths.mk" \
       USE_VENDORED_SAMPLERATE=1 "${common_make_args[@]}"
     archive="${repo_dir}/vendor/bsnes-jg/bsnes/libbsnes-jg.a"
     ;;
@@ -73,7 +89,10 @@ case "${variant}" in
       exit 1
     fi
     emmake make -C "${repo_dir}/vendor/mednafen-jg/jollygood" clean
-    emmake make -C "${repo_dir}/vendor/mednafen-jg/jollygood" \
+    # Older autoreconf installations generate a config.sub that rejects
+    # "emscripten". Use the cross compiler's canonical host for configure.
+    host_triplet="$(emcc -dumpmachine)"
+    ac_cv_host="${host_triplet}" emmake make -C "${repo_dir}/vendor/mednafen-jg/jollygood" \
       "${common_make_args[@]}" \
       MEDNAFEN_JG_PSX_ONLY=1 \
       "CFLAGS=-O2 -sUSE_ZLIB=1" \
@@ -81,10 +100,21 @@ case "${variant}" in
     archive="${repo_dir}/vendor/mednafen-jg/jollygood/mednafen/libmednafen-jg.a"
     ;;
   ps2)
-    printf '%s\n' \
-      'PS2 needs a new Play! native host, random-access disc transport, and WebGL 2/WebGPU GS seam.' \
-      'The existing Play! browser host is intentionally excluded and this target remains disabled.' >&2
-    exit 1
+    for patch_file in "${repo_dir}"/patches/play/*.patch; do
+      if ! git -C "${repo_dir}/vendor/play" apply --reverse --check "${patch_file}" 2>/dev/null; then
+        git -C "${repo_dir}/vendor/play" apply --check "${patch_file}"
+        git -C "${repo_dir}/vendor/play" apply "${patch_file}"
+      fi
+    done
+    python3 -B "${repo_dir}/engine/ps2/check-play-source.py" --patched
+    build="${repo_dir}/build/ps2-headless"
+    emcmake cmake -S "${repo_dir}/engine/ps2" -B "${build}" -DCMAKE_BUILD_TYPE=Release \
+      -DPS2_TEST_DISC="${PS2_TEST_DISC:-}"
+    cmake --build "${build}" --target ps2_hle_probe CodeGenTestSuite --parallel "${jobs}"
+    node "${build}/ps2_hle_probe.cjs"
+    node -e 'require(process.argv[1])().catch(error => { console.error(error); process.exitCode = 1; })' \
+      "${build}/PlayCore/CodeGen/CodeGenTestSuite.cjs"
+    archive="${build}/PlayCore/libPlayCore.a"
     ;;
 esac
 

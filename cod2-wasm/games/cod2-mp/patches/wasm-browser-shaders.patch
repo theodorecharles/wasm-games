@@ -1,0 +1,142 @@
+diff --git a/src/Mac/DirectX_9/D3DXShader.c b/src/Mac/DirectX_9/D3DXShader.c
+index 20f6864..94d9de3 100644
+--- a/src/Mac/DirectX_9/D3DXShader.c
++++ b/src/Mac/DirectX_9/D3DXShader.c
+@@ -316,6 +316,71 @@ static int hlsl_has(const char *src, int len, const char *needle)
+     return 0;
+ }
+ 
++#if defined(COD2_DOWNSTREAM_WASM)
++/* GL4ES accepts indexed result destinations directly, but rejects indexed
++ * OUTPUT aliases, implicit constants and state.fog.color. The reconstructed
++ * vertex paths always supplied a fog factor of one, so the matching fragment
++ * programs can emit the surface color directly. Keep the same MVP transform,
++ * texture units and alpha rules as the desktop shader templates. */
++#define BROWSER_MVP \
++    "!!ARBvp1.0\n" \
++    "PARAM mvp[4] = { state.matrix.mvp };\n" \
++    "ATTRIB pos = vertex.position;\n" \
++    "DP4 result.position.x, pos, mvp[0];\n" \
++    "DP4 result.position.y, pos, mvp[1];\n" \
++    "DP4 result.position.z, pos, mvp[2];\n" \
++    "DP4 result.position.w, pos, mvp[3];\n"
++
++#define BROWSER_SURFACE BROWSER_MVP \
++    "MOV result.color, vertex.color;\n" \
++    "MOV result.texcoord[0], vertex.texcoord[0];\n"
++
++static const char arb_vs_lightmap[] = BROWSER_SURFACE
++    "MOV result.texcoord[1], vertex.texcoord[1];\n"
++    "END\n";
++
++static const char arb_vs_simple[] = BROWSER_SURFACE
++    "END\n";
++
++static const char arb_vs_sky[] = BROWSER_MVP
++    "MOV result.texcoord[0], pos;\n"
++    "END\n";
++
++#undef BROWSER_SURFACE
++#undef BROWSER_MVP
++
++static const char arb_ps_lightmap[] =
++    "!!ARBfp1.0\n"
++    "TEMP color, light;\n"
++    "TEX color, fragment.texcoord[0], texture[0], 2D;\n"
++    "TEX light, fragment.texcoord[1], texture[1], 2D;\n"
++    "MUL color, color, fragment.color.primary;\n"
++    "MUL result.color.xyz, color, light;\n"
++    "MOV result.color.w, color.w;\n"
++    "END\n";
++
++static const char arb_ps_textured[] =
++    "!!ARBfp1.0\n"
++    "TEMP sampleColor;\n"
++    "TEX sampleColor, fragment.texcoord[0], texture[0], 2D;\n"
++    "MUL result.color, sampleColor, fragment.color.primary;\n"
++    "END\n";
++
++static const char arb_ps_vertcolor[] =
++    "!!ARBfp1.0\n"
++    "MOV result.color, fragment.color.primary;\n"
++    "END\n";
++
++static const char arb_ps_sky[] =
++    "!!ARBfp1.0\n"
++    "PARAM zero = { 0.0, 0.0, 0.0, 0.0 };\n"
++    "TEMP color;\n"
++    "TEX color, fragment.texcoord[0], texture[0], CUBE;\n"
++    "MOV result.color.xyz, color;\n"
++    "MOV result.color.w, zero.x;\n"
++    "END\n";
++
++#else
+ static const char *arb_vs_lightmap =
+     "!!ARBvp1.0\n"
+     "PARAM mvp[4] = { state.matrix.mvp };\n"
+@@ -505,6 +570,8 @@ static const char *arb_ps_debug_green =
+     "MOV oC0, {0, 1, 0, 1};\n"
+     "END\n";
+ 
++#endif
++
+ HRESULT D3DXCompileShader(
+     const char *pSrcData, UINT SrcDataLen,
+     const void *pDefines, void *pInclude,
+@@ -566,6 +633,17 @@ HRESULT D3DXCompileShader(
+     if (pProfile && pProfile[0] == 'v' && pProfile[1] == 's')
+         isVS = 1;
+ 
++#if defined(COD2_DOWNSTREAM_WASM)
++    /* Pick both stages with the same test so their varyings always agree. */
++    if (hlsl_has(pSrcData, len, "texCUBE") || hlsl_has(pSrcData, len, "cubeMapSampler"))
++        arbCode = isVS ? arb_vs_sky : arb_ps_sky;
++    else if (hlsl_has(pSrcData, len, "lmapCoords") || hlsl_has(pSrcData, len, "lightmap"))
++        arbCode = isVS ? arb_vs_lightmap : arb_ps_lightmap;
++    else if (hlsl_has(pSrcData, len, "colorMapSampler") || hlsl_has(pSrcData, len, "tex2D"))
++        arbCode = isVS ? arb_vs_simple : arb_ps_textured;
++    else
++        arbCode = isVS ? arb_vs_simple : arb_ps_vertcolor;
++#else
+     if (isVS) {
+ 
+         if (hlsl_has(pSrcData, len, "texCUBE") || hlsl_has(pSrcData, len, "cubeMapSampler")) {
+@@ -590,6 +668,7 @@ HRESULT D3DXCompileShader(
+         }
+     }
+ 
++#endif
+     if (ppShader) {
+         int arbLen = strlen(arbCode) + 1;
+         *ppShader = CD3DXBuffer_Create(arbCode, arbLen);
+diff --git a/src/PC/gfx_d3d/r_material_load_obj.c b/src/PC/gfx_d3d/r_material_load_obj.c
+index 867d148..7603fdd 100644
+--- a/src/PC/gfx_d3d/r_material_load_obj.c
++++ b/src/PC/gfx_d3d/r_material_load_obj.c
+@@ -1552,6 +1552,7 @@ static MaterialShader *MATERIAL_REGPARM2_ABI COD2_FORCE_ALIGN_ARG_POINTER Materi
+     fileSize = ((GfxCachedShaderText *)entry)->textSize;          /* was entry+8 (x86 offset) */
+ 
+     {
++#if !defined(COD2_DOWNSTREAM_WASM)
+         char sourceName[256];
+         const char *ext = (shaderType == 0) ? ".vs" : ".ps";
+         int baseLen = (int)strlen(filename);
+@@ -1572,6 +1573,7 @@ static MaterialShader *MATERIAL_REGPARM2_ABI COD2_FORCE_ALIGN_ARG_POINTER Materi
+             sourceName[i] = '\0';
+         }
+ 
++#endif
+         defines[0] = "IW_HLSL";
+         defines[1] = "1";
+         defines[2] = NULL;
+@@ -1616,6 +1618,10 @@ static MaterialShader *MATERIAL_REGPARM2_ABI COD2_FORCE_ALIGN_ARG_POINTER Materi
+             hr = D3DXCompileShader((const char *)fileData, fileSize, realDefs, includeObj,
+                                    entryPoint, target, compileFlags, &shaderBlob, &messages, NULL);
+         }
++#elif defined(COD2_DOWNSTREAM_WASM)
++        /* The browser classifier scans fileSize bytes of shader text. */
++        hr = D3DXCompileShader((const char *)fileData, fileSize, defines, includeObj,
++                               entryPoint, target, 0, &shaderBlob, &messages, NULL);
+ #elif defined(COD2_X64)
+         /* x64: pass the actual HLSL source (fileData/fileSize), not the name buffer
+          * -- the x86 reconstruction passed sourceName, which made hlsl_has scan a

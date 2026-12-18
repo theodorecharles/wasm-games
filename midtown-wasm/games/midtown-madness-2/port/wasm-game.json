@@ -1,0 +1,42 @@
+{
+  "id": "midtown-madness-2",
+  "title": "Street Trials",
+  "engine": "OpenMM2 · Experimental",
+  "description": "Race the clock through London and San Francisco. Beat your fastest lap or follow your ghost on a point-to-point course.",
+  "adapter": "/game-adapter.js",
+  "icon": "/track.svg",
+  "theme": {
+    "accent": "#74d8c0", "accent-strong": "#9effe4", "panel": "#102435",
+    "field": "#0d1622", "text": "#f0f4ff", "muted": "#b5cede", "border": "#42617e"
+  },
+  "pwa": {
+    "name": "Street Trials · OpenMM2",
+    "shortName": "Street Trials",
+    "themeColor": "#102435",
+    "backgroundColor": "#0d1622",
+    "icons": [{"src": "/track.svg", "sizes": "any", "type": "image/svg+xml"}]
+  },
+  "displayMode": "16:9",
+  "canvasWidth": 960,
+  "canvasHeight": 540,
+  "nativeManaged": true,
+  "syncBackbuffer": false,
+  "resizeTransition": "immediate",
+  "menuCursor": "browser",
+  "pointerLock": false,
+  "fullscreen": true,
+  "controller": {"mode": "custom", "label": "Left stick to steer · RT throttle · LT brake"},
+  "identity": true,
+  "defaultPlayerName": "Driver",
+  "persistence": false,
+  "graphics": true,
+  "profiles": [
+    {"value": "high", "label": "High · 1280 × 720"},
+    {"value": "balanced", "label": "Balanced · 960 × 540"},
+    {"value": "low", "label": "Low · 640 × 360"}
+  ],
+  "defaultProfile": "balanced",
+  "fpsTargets": [30, 60, 120],
+  "defaultFps": 60,
+  "defaultDynamicQuality": true
+}

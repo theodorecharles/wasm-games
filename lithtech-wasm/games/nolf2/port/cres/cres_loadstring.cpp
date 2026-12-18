@@ -5,7 +5,7 @@
 #include <stdarg.h>
 #include <stdint.h>
 
-#include "cres_strings.inc"
+#include "nolf2_resource_strings.inc"
 
 #ifndef WINAPI
 #define WINAPI

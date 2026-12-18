@@ -118,3 +118,25 @@ excluded. The complete recorded timeline lasts about 9 minutes 45 seconds.
 
 Demo completion verifies the client replay path. Check the campaign
 separately with local input, story triggers, saves and level completion.
+
+## Portal inbounds run
+
+The Portal inbounds run archives 25 protocol-15 recordings covering all 18
+campaign maps (`testchmb_a_00` through `testchmb_a_15`, omitting `12`, plus
+`escape_00` through `escape_02`, with save/load splits on `02`, `10`, `11`,
+`escape_01` and `escape_02`; 81,095 ticks total).
+
+Run from `source-wasm` with the original archive, the pinned demogobbler
+tarball, and a new private output directory outside the checkout:
+
+```sh
+python3 scripts/episode-demos/import.py --portal \
+  "$INPUT/19.59.94.zip" "$INPUT/demogobbler.tar.gz" "$OUTPUT"
+node scripts/episode-demos/portal.mjs "$OUTPUT"
+```
+
+`portal.cpp` checks the archive SHA-256, keeps protocol 15, clears the unused
+`DT_NextBot` decoder flag while rejecting any recording that instantiates it,
+drops legacy haptic user messages (IDs 30/33/34) and recorded console commands,
+and preserves every `EntityPortalled` message (ID 28). Stage batches of files
+with `stageDemos` against the local Portal preview just like Episode One.

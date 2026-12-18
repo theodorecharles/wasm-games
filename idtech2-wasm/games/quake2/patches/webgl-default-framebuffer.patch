@@ -1,0 +1,39 @@
+diff --git i/src/client/refresh/gl3/gl3_draw.c w/src/client/refresh/gl3/gl3_draw.c
+index eac154e9..6a0f7c88 100644
+--- i/src/client/refresh/gl3/gl3_draw.c
++++ w/src/client/refresh/gl3/gl3_draw.c
+@@ -590,8 +590,14 @@ void GL3_EndFrame(void)
+ #ifdef YQ2_GL3_GLES
+ 	if (gl_discardfb->value)
+ 	{
++#ifdef __EMSCRIPTEN__
++		// WebGL presents the default framebuffer after this function returns.
++		// Keep its color buffer and discard only depth and stencil.
++		static const GLenum attachments[] = {GL_DEPTH, GL_STENCIL};
++#else
+ 		static const GLenum attachments[] = {GL_COLOR_ATTACHMENT0, GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT};
+-		glInvalidateFramebuffer(GL_FRAMEBUFFER, 3, attachments);
++#endif
++		glInvalidateFramebuffer(GL_FRAMEBUFFER, sizeof(attachments) / sizeof(attachments[0]), attachments);
+ 	}
+ #endif
+ 
+diff --git i/src/client/refresh/gl3/gl3_misc.c w/src/client/refresh/gl3/gl3_misc.c
+index 3c468012..2f78ee06 100644
+--- i/src/client/refresh/gl3/gl3_misc.c
++++ w/src/client/refresh/gl3/gl3_misc.c
+@@ -55,11 +55,14 @@ GL3_SetDefaultState(void)
+ 	//R_TextureAlphaMode(gl1_texturealphamode->string);
+ 	//R_TextureSolidMode(gl1_texturesolidmode->string);
+ 
++#ifndef __EMSCRIPTEN__
++	// WebGL has no default texture. Uploads set filters on the bound texture.
+ 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gl_filter_min);
+ 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gl_filter_max);
+ 
+ 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+ 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
++#endif
+ 
+ 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+ 

@@ -20,14 +20,36 @@ if [[ "${actual_origin}" != "${repository}" || "${actual_commit}" != "${commit}"
   exit 1
 fi
 
-while IFS= read -r patch_name; do
-  [[ -z "${patch_name}" || "${patch_name}" == \#* ]] && continue
-  patch_file="${engine_root}/games/cod2-mp/patches/${patch_name}"
-  if git -C "${source_dir}" apply --reverse --check "${patch_file}" 2>/dev/null; then
-    continue
+# Patches can refine earlier edits to the same declaration. Reversing one
+# patch at a time against the final tree gives a false mismatch in that case.
+# Compare against each complete prefix in a private index before changing files.
+(
+  cd "${source_dir}"
+  temp="$(mktemp -d)"
+  trap 'rm -rf -- "$temp"' EXIT
+  export GIT_INDEX_FILE="$temp/expected"
+  git read-tree HEAD
+  mapfile -t patches < <(grep -Ev '^(#|$)' "${series_file}")
+  matched=-1
+  match_prefix() {
+    git diff --quiet -- || return 1
+    while IFS= read -r -d '' deleted; do
+      [[ ! -e "$deleted" && ! -L "$deleted" ]] || return 1
+    done < <(git diff --cached --name-only --diff-filter=D -z HEAD)
+  }
+  if match_prefix; then matched=0; fi
+  for i in "${!patches[@]}"; do
+    git apply --cached "$(dirname "$series_file")/${patches[i]}"
+    if match_prefix; then matched=$((i + 1)); fi
+  done
+  if ((matched < 0)); then
+    echo 'CoD2 source differs from the pinned checkout and each known patch stage. Preserving local changes.' >&2
+    exit 1
   fi
-  git -C "${source_dir}" apply --check "${patch_file}"
-  git -C "${source_dir}" apply "${patch_file}"
-done < "${series_file}"
+  for ((i=matched; i<${#patches[@]}; ++i)); do
+    git apply "$(dirname "$series_file")/${patches[i]}"
+  done
+  match_prefix
+)
 
 printf '%s\n' "${source_dir}"

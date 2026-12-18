@@ -8,10 +8,17 @@
       "repository": "https://github.com/theodorecharles/idtech2-wasm.git",
       "commit": "69599f5a7b3c543f33a5cec34811f09a98fbeb45",
       "upstream": "https://github.com/yquake2/yquake2.git",
-      "patches": ["patches/browser.patch"]
+      "patches": ["patches/browser.patch", "patches/webgl-default-framebuffer.patch", "patches/browser-controls-order.patch", "patches/browser-context.patch", "patches/browser-runtime.patch", "patches/browser-menu.patch", "patches/browser-solo.patch", "patches/browser-music.patch", "patches/browser-audio-menu.patch", "patches/browser-socket-lifetime.patch", "patches/browser-quickload.patch"]
     }
   ],
   "runtimeDependencies": [
+    {
+      "name": "Yamagi Quake II dedicated server",
+      "repository": "https://github.com/theodorecharles/idtech2-wasm.git",
+      "commit": "69599f5a7b3c543f33a5cec34811f09a98fbeb45",
+      "patches": ["patches/q2ded-roster.patch"],
+      "purpose": "Native Quake II dedicated server with admitted client and bot accounting"
+    },
     {
       "name": "3ZB2",
       "repository": "https://github.com/yquake2/3zb2.git",

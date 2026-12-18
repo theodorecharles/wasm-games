@@ -1,5 +1,5 @@
 diff --git a/src/audio/oal/stream.cpp b/src/audio/oal/stream.cpp
-index 999c73d..2a2ccd3 100644
+index 999c73d..12c25ff 100644
 --- a/src/audio/oal/stream.cpp
 +++ b/src/audio/oal/stream.cpp
 @@ -2,6 +2,12 @@
@@ -15,14 +15,114 @@ index 999c73d..2a2ccd3 100644
  #if defined _MSC_VER && !defined CMAKE_NO_AUTOLINK
  #ifdef AUDIO_OAL_USE_SNDFILE
  #pragma comment( lib, "libsndfile-1.lib" )
-@@ -1734,6 +1740,14 @@ void CStream::Update()
+@@ -617,8 +623,14 @@ public:
+ 	{
+ 		if ( !IsOpened() || m_bFileNotOpenedYet ) return 0;
+ 		
+-		size_t size;
++		size_t size = 0;
+ 		int err = mpg123_read(m_pMH, (unsigned char *)buffer, GetBufferSize(), &size);
++		if (err == MPG123_NEW_FORMAT && size == 0) {
++			long rate = 0;
++			int channels = 0, enc = 0;
++			mpg123_getformat(m_pMH, &rate, &channels, &enc);
++			err = mpg123_read(m_pMH, (unsigned char *)buffer, GetBufferSize(), &size);
++		}
+ #if defined(__LP64__) || defined(_WIN64)
+ 		assert("We can't handle audio files more then 2 GB yet :shrug:" && (size < UINT32_MAX));
+ #endif
+@@ -1589,7 +1601,13 @@ int32 CStream::FillBuffers()
+ void CStream::ClearBuffers()
+ {
+ 	if ( !HasSource() ) return;
+-	
++
++#ifdef __EMSCRIPTEN__
++	alSourceStop(m_pAlSources[0]);
++	alSourceStop(m_pAlSources[1]);
++	alSourcei(m_pAlSources[0], AL_BUFFER, 0);
++	alSourcei(m_pAlSources[1], AL_BUFFER, 0);
++#else
+ 	ALint buffersQueued[2];
+ 	alGetSourcei(m_pAlSources[0], AL_BUFFERS_QUEUED, &buffersQueued[0]);
+ 	alGetSourcei(m_pAlSources[1], AL_BUFFERS_QUEUED, &buffersQueued[1]);
+@@ -1599,6 +1617,7 @@ void CStream::ClearBuffers()
+ 		alSourceUnqueueBuffers(m_pAlSources[0], 1, &value);
+ 	while (buffersQueued[1]--)
+ 		alSourceUnqueueBuffers(m_pAlSources[1], 1, &value);
++#endif
+ }
+ 
+ bool CStream::Setup(bool imSureQueueIsEmpty, bool lock)
+@@ -1649,15 +1668,17 @@ void CStream::SetPlay(bool state)
+ 	if ( !HasSource() ) return;
+ 	if ( state )
+ 	{
+-		ALint sourceState = AL_PLAYING;
+-		alGetSourcei(m_pAlSources[0], AL_SOURCE_STATE, &sourceState);
+-		if (sourceState != AL_PLAYING )
+-			alSourcePlay(m_pAlSources[0]);
+-
+-		sourceState = AL_PLAYING;
+-		alGetSourcei(m_pAlSources[1], AL_SOURCE_STATE, &sourceState);
+-		if (sourceState != AL_PLAYING)
+-			alSourcePlay(m_pAlSources[1]);
++		ALint sourceState[2] = {AL_PLAYING, AL_PLAYING};
++		alGetSourcei(m_pAlSources[0], AL_SOURCE_STATE, &sourceState[0]);
++		alGetSourcei(m_pAlSources[1], AL_SOURCE_STATE, &sourceState[1]);
++		if (sourceState[0] != AL_PLAYING && sourceState[1] != AL_PLAYING)
++			alSourcePlayv(2, m_pAlSources);
++		else {
++			if (sourceState[0] != AL_PLAYING)
++				alSourcePlay(m_pAlSources[0]);
++			if (sourceState[1] != AL_PLAYING)
++				alSourcePlay(m_pAlSources[1]);
++		}
+ 
+ 		m_bActive = true;
+ 	}
+@@ -1721,6 +1742,24 @@ void CStream::Update()
+ 		}
+ #endif
+ 
++#ifdef __EMSCRIPTEN__
++		{
++			ALint queued[2] = {0, 0};
++			ALint state[2] = {AL_INITIAL, AL_INITIAL};
++			alGetSourcei(m_pAlSources[0], AL_BUFFERS_QUEUED, &queued[0]);
++			alGetSourcei(m_pAlSources[1], AL_BUFFERS_QUEUED, &queued[1]);
++			alGetSourcei(m_pAlSources[0], AL_SOURCE_STATE, &state[0]);
++			alGetSourcei(m_pAlSources[1], AL_SOURCE_STATE, &state[1]);
++			if (queued[0] != queued[1] ||
++			    (queued[0] > 0 && ((state[0] == AL_INITIAL) != (state[1] == AL_INITIAL)))) {
++				Stop();
++				ClearBuffers();
++				if (m_bActive)
++					BuffersShouldBeFilled();
++				return;
++			}
++		}
++#endif
+ 		ALint totalBuffers[2] = {0, 0};
+ 		ALint buffersProcessed[2] = {0, 0};
+ 
+@@ -1734,6 +1773,23 @@ void CStream::Update()
  			//alSourcef(m_pAlSources[1], AL_ROLLOFF_FACTOR, 0.0f);
  			alGetSourcei(m_pAlSources[1], AL_BUFFERS_QUEUED, &totalBuffers[1]);
  			alGetSourcei(m_pAlSources[1], AL_BUFFERS_PROCESSED, &buffersProcessed[1]);
 +#ifdef __EMSCRIPTEN__
 +			// Web Audio updates the cached OpenAL counters between browser tasks.
-+			// Return without consuming either channel until a stereo pair is ready.
++			// Consume completed stereo pairs while both channels are still playing;
++			// otherwise yield until the lagging channel catches up.
 +			if (buffersProcessed[0] != buffersProcessed[1]) {
++				ALint ready = buffersProcessed[0] < buffersProcessed[1]
++					? buffersProcessed[0] : buffersProcessed[1];
++				if (ready > 0 && buffersProcessed[0] < totalBuffers[0] &&
++				    buffersProcessed[1] < totalBuffers[1]) {
++					buffersProcessed[0] = ready;
++					buffersProcessed[1] = ready;
++					break;
++				}
 +				++audioDeferrals;
 +				return;
 +			}
@@ -30,6 +130,15 @@ index 999c73d..2a2ccd3 100644
  		} while (buffersProcessed[0] != buffersProcessed[1]);
  
  		assert(buffersProcessed[0] == buffersProcessed[1]);
+@@ -1783,7 +1839,7 @@ void CStream::Update()
+ 				while (!tempFillBuffer.empty()) {
+ 					auto elem = tempFillBuffer.front();
+ 					tempFillBuffer.pop();
+-					buffersQueuedButNotStarted = BufferShouldBeFilledAndQueued(&elem);
++					buffersQueuedButNotStarted |= BufferShouldBeFilledAndQueued(&elem);
+ 				}
+ #ifdef MULTITHREADED_AUDIO
+ 				m_mutex.unlock();
 diff --git a/src/core/FileLoader.cpp b/src/core/FileLoader.cpp
 index dbf2cad..29d3105 100644
 --- a/src/core/FileLoader.cpp

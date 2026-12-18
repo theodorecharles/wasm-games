@@ -1,0 +1,13 @@
+--- a/meson.build
++++ b/meson.build
+@@ -242 +242 @@
+-  use_prebuilt_openq4_paks = host_system == 'emscripten' and openq4_prebuilt_pak_dir != ''
++  use_prebuilt_openq4_paks = host_system in ['linux', 'emscripten'] and openq4_prebuilt_pak_dir != ''
+@@ -332 +332,6 @@
+-  if use_prebuilt_openq4_paks
++  if use_prebuilt_openq4_paks and host_system == 'linux'
++    # Feed the pinned local pack paths directly to the original
++    # header generator. No pack copies and no writes into the asset cache.
++    openq4_pak0_output = files(openq4_prebuilt_pak_dir / 'pak0.pk4')[0]
++    openq4_pak1_output = files(openq4_prebuilt_pak_dir / 'pak1.pk4')[0]
++  elif use_prebuilt_openq4_paks

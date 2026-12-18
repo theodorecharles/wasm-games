@@ -1,0 +1,31 @@
+--- a/NOLF2/ClientShellDLL/ClientShellShared/GameClientShell.cpp
++++ b/NOLF2/ClientShellDLL/ClientShellShared/GameClientShell.cpp
+@@ -5044,14 +5044,12 @@
+ 
+ void lithtech_OnLButtonDown(int x, int y)
+ {
+-	fprintf(stderr, "lithtech mouse down %d,%d\n", x, y);
+ 	if (g_pInterfaceMgr)
+ 		g_pInterfaceMgr->OnLButtonDown(x, y);
+ }
+ 
+ void lithtech_OnLButtonUp(int x, int y)
+ {
+-	fprintf(stderr, "lithtech mouse up %d,%d\n", x, y);
+ 	if (g_pInterfaceMgr)
+ 		g_pInterfaceMgr->OnLButtonUp(x, y);
+ }
+--- a/NOLF2/ClientShellDLL/ClientShellShared/InterfaceMgr.cpp
++++ b/NOLF2/ClientShellDLL/ClientShellShared/InterfaceMgr.cpp
+@@ -4041,11 +4041,7 @@
+ 		m_eGameState = eNewState;
+ 
+ 		// Since the state changed, update the cursor
+-#ifdef __LINUX
+-		fprintf(stderr, "ChangeState: now %d (skip cursor)\n", (int)eNewState);
+-#else
+ 		UpdateCursorState();
+-#endif
+ 
+ //	    g_pLTClient->ClearInput();
+ 		m_eLastGameState = eCurState;

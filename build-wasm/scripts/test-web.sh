@@ -3,7 +3,7 @@ set -euo pipefail
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source_dir="$("$repo_dir/scripts/fetch-source")"
-dist_dir="$repo_dir/.work/build/dist"
+dist_dir="${BUILD_WASM_BUILD_DIR:-$repo_dir/.work/build}/dist"
 workspace_dir="$(cd "$repo_dir/../.." && pwd)"
 framework_dir="${WASM_FRAMEWORK_DIR:-$workspace_dir/wasm-game-framework}"
 
@@ -33,6 +33,8 @@ for source in "$dist_dir/blood.js" "$dist_dir/blood-modernized.js" "$dist_dir/du
 done
 node "$repo_dir/scripts/test-family-adapter.js"
 node "$repo_dir/scripts/test-variant-adapters.js"
+BUILD_ADAPTER_SITE_ROOT="$dist_dir" node "$repo_dir/scripts/test-build-quality.js"
+node "$repo_dir/scripts/test-native-modules.js" "$dist_dir"
 if command -v wasm-validate >/dev/null 2>&1; then
     wasm-validate "$dist_dir/blood.wasm"
     wasm-validate "$dist_dir/blood-modernized.wasm"

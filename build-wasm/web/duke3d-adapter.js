@@ -6,8 +6,21 @@
   let started = false;
   let runtimePromise = null;
   let telemetryTimer = 0;
-  let context = null;
+  let session;
+  let stopped = '';
+  let attached = false;
   let captureIntent = false;
+  let pending = null;
+
+  function clearIntent() {
+    pending = null;
+    captureIntent = false;
+  }
+
+  function beginIntent(code, menuId = null) {
+    pending = { code, menuId, until: performance.now() + 30000 };
+    captureIntent = true;
+  }
   let unlockedPointer = null;
   let pointerCaptured = false;
   const pressedPointerButtons = new Set();
@@ -71,16 +84,19 @@
   }
 
   function nativeState() {
+    if (stopped) return stopped;
     const code = nativeStateCode();
+    // Keep capture during slow texture uploads. Clear an abandoned action
+    // as soon as its native menu changes or the confirmation times out.
+    if (pending && (performance.now() >= pending.until ||
+        (code === 1 ? pointerCaptured || pending.menuId === 1000 :
+          code !== pending.code || (pending.menuId != null && engine._Duke_WasmMenuId?.() !== pending.menuId)))) {
+      clearIntent();
+    }
     if (code === 1) return 'gameplay';
     if (code === 2) return 'paused';
+    if (code === 3 && !captureIntent) return 'debrief';
     return captureIntent ? 'loading' : 'menu';
-  }
-
-  async function sha256Hex(file) {
-    if (!globalThis.crypto?.subtle) throw new Error('SHA-256 verification requires HTTPS or localhost.');
-    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
   }
 
   function loadScript(source) {
@@ -123,12 +139,15 @@
         },
         onRuntimeInitialized: () => resolve(engine),
         onAbort: reason => {
-          ctx.log(`Duke Nukem 3D stopped: ${reason}`);
-          ctx.showRuntime('crashed');
-          reject(new Error(`Duke Nukem 3D stopped: ${reason}`));
+          const message = `Duke Nukem 3D stopped: ${reason}`;
+          stop(ctx, 'crashed', message);
+          reject(new Error(message));
         }
       };
-      loadScript(profiles[profile].script).catch(reject);
+      loadScript(profiles[profile].script).catch(error => {
+        runtimePromise = null;
+        reject(error);
+      });
     });
     return runtimePromise;
   }
@@ -137,6 +156,7 @@
     window.clearInterval(telemetryTimer);
     telemetryTimer = window.setInterval(() => {
       const state = nativeState();
+      session.sample(state);
       if (state !== ctx.shell.engineState()) ctx.setEngineState(state);
       if (typeof engine?._Duke_WasmControlsMask === 'function') {
         const mask = engine._Duke_WasmControlsMask();
@@ -175,54 +195,28 @@
     if (!started) return;
     try { engine?._Duke_WasmFlushPersistence?.(); }
     catch (error) { console.warn('[Duke WASM] Could not flush configuration', error); }
-    context?.persistence?.markDirty();
-    void context?.persistence?.save();
+    void session.saveNow();
   }
 
-  function controllerFrame(detail) {
-    if (!started || typeof engine?._Build_WasmControllerFrame !== 'function') return;
-    const actions = detail.actions || {};
-    const menu = nativeState() !== 'gameplay';
-    let keys = 0;
-    const held = (name, threshold = 0.4) => Number(actions[name]) > threshold;
-    if (menu) {
-      if (held('forward') || held('up')) keys |= 1 << 11;
-      if (held('backward') || held('down')) keys |= 1 << 12;
-      if (held('left')) keys |= 1 << 13;
-      if (held('right')) keys |= 1 << 14;
-      if (held('jump') || held('attack')) keys |= 1 << 7;
-      if (held('crouch') || held('menu')) keys |= 1 << 10;
-    } else {
-      if (held('forward')) keys |= 1 << 0;
-      if (held('backward')) keys |= 1 << 1;
-      if (held('left')) keys |= 1 << 2;
-      if (held('right')) keys |= 1 << 3;
-      if (held('jump')) keys |= 1 << 4;
-      if (held('crouch')) keys |= 1 << 5;
-      if (held('reload')) keys |= 1 << 6;
-      if (held('sprint')) keys |= 1 << 8;
-      if (held('scoreboard')) keys |= 1 << 9;
-      if (held('menu')) keys |= 1 << 10;
-      if (held('melee')) keys |= 1 << 15;
-    }
-    let mouse = 0;
-    if (!menu && held('attack')) mouse |= 1;
-    if (!menu && held('altAttack')) mouse |= 2;
-    if (!menu && held('previousWeapon')) mouse |= 16;
-    if (!menu && held('nextWeapon')) mouse |= 32;
-    const scale = Math.max(1, detail.deltaMs || 16);
-    engine._Build_WasmControllerFrame(keys,
-      menu ? 0 : Math.round(Number(actions.lookX || 0) * scale),
-      menu ? 0 : Math.round(Number(actions.lookY || 0) * scale), mouse);
+  function releaseInput() {
+    if (!started) return;
+    releasePointerButtons();
+    session.releaseInput();
+    unlockedPointer = null;
   }
 
-  function releaseController() {
-    engine?._Build_WasmControllerFrame?.(0, 0, 0, 0);
+  function stop(ctx, state, message) {
+    stopped = state;
+    started = false;
+    clearIntent();
+    window.clearInterval(telemetryTimer);
+    ctx.log(message);
+    session.recovery(state, message);
   }
 
   globalThis.WasmGameAdapter = Object.freeze({
-    async init(ctx) {
-      context = ctx;
+    async init(ctx, buildSession) {
+      session = buildSession;
       const requested = new URLSearchParams(location.search).get('profile');
       applyProfile(ctx, requested || ctx.elements.graphicsProfile.value);
       document.documentElement.dataset.audioState = 'not-created';
@@ -235,18 +229,13 @@
       ownerData = ctx.framework.createOwnerDataSet({
         namespace: policy.namespace || manifest.namespace,
         version: policy.version || manifest.version,
-        files: policy.files.map(spec => ({
-          ...spec,
-          mountName: spec.name,
-          validateCached: false,
-          validate: async file => {
-            ctx.setLoading('Preparing Duke Nukem 3D…');
-            if (await sha256Hex(file) !== spec.sha256) throw new Error(`${spec.path} failed SHA-256 verification.`);
-          }
-        }))
+        // The framework verifies the signed-off manifest digest on cache
+        // reads and downloads, then evicts and replaces damaged entries.
+        files: policy.files.map(spec => ({ ...spec, mountName: spec.name }))
       });
       ctx.elements.canvas.addEventListener('contextmenu', event => event.preventDefault());
       const publishKey = (event, pressed) => {
+        if (!started) return;
         const scan = browserScanCodes[event.code];
         document.documentElement.dataset.buildLastKey = `${event.code || 'unknown'}:${pressed ? 'down' : 'up'}`;
         let textHandled = false;
@@ -272,15 +261,28 @@
         }
         if (scan == null || typeof engine?._Build_WasmKeyEvent !== 'function') return;
         document.documentElement.dataset.buildLastScan = String(scan);
-        engine._Build_WasmKeyEvent(scan, pressed ? 1 : 0);
+        session.keyEvent(scan, pressed);
         if (pressed && event.code === 'Enter' && nativeStateCode() === 0 && engine?._Duke_WasmMenuId?.() === 110) {
-          captureIntent = true;
+          beginIntent(0, 110);
+        }
+        if (pressed && event.isTrusted && !event.repeat && event.code === 'Enter' &&
+            nativeStateCode() === 3 && engine._Duke_WasmAdvanceReady?.() && !pending) {
+          beginIntent(3);
+          ctx.setEngineState('loading', { capture: true, event });
+        }
+        if (pressed && event.isTrusted && !event.repeat && !event.isComposing &&
+            !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
+            (event.code === 'Enter' || event.code === 'KeyY') &&
+            nativeStateCode() === 0 && engine._Duke_WasmMenuId?.() === 1000 && !pending) {
+          beginIntent(0, 1000);
+          ctx.setEngineState('loading', { capture: true, event });
         }
         if (pressed && event.code === 'Escape') {
           // Escape opens the menu from gameplay and closes it from pause.  The
           // latter is a trusted Resume gesture and must publish intent before
           // the native frame consumes the queued key.
-          captureIntent = nativeStateCode() === 2;
+          clearIntent();
+          if (nativeStateCode() === 2) beginIntent(2);
         }
         event.stopPropagation();
         if (nativeState() !== 'gameplay' && !event.ctrlKey && !event.metaKey && !event.altKey) event.preventDefault();
@@ -304,20 +306,28 @@
       window.addEventListener('pointerup', event => forwardPointerButton(event.button, false), true);
       window.addEventListener('mouseup', event => forwardPointerButton(event.button, false), true);
       window.addEventListener('pointercancel', releasePointerButtons, true);
-      window.addEventListener('blur', releasePointerButtons);
+      window.addEventListener('blur', releaseInput);
       ctx.elements.canvas.addEventListener('mousemove', event => event.stopImmediatePropagation(), true);
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden') { releasePointerButtons(); flushPersistence(); }
+        if (document.visibilityState === 'hidden') { releaseInput(); flushPersistence(); }
         else void ctx.shell.resumeAudio();
       });
-      window.addEventListener('pagehide', () => { releasePointerButtons(); flushPersistence(); });
+      window.addEventListener('pagehide', () => { releaseInput(); flushPersistence(); });
+      window.addEventListener('duke-exit', event => {
+        if (!started) return;
+        if (event.detail?.error) return stop(ctx, 'crashed', event.detail.error);
+        started = false;
+        stopped = 'launcher';
+        clearIntent();
+        window.clearInterval(telemetryTimer);
+        return session.exit(event.detail?.restart === true);
+      });
     },
 
     async start(ctx) {
+      if (session.requiresReload) return session.reload();
       if (started) return;
       applyProfile(ctx, ctx.elements.graphicsProfile.value);
-      launchProfile = profile;
-      ctx.elements.graphicsProfile.disabled = true;
       void ctx.shell.resumeAudio();
       ctx.setLoading('Preparing Duke Nukem 3D…', '', 5);
       const data = await ctx.dataClient.load(ownerData, {
@@ -332,9 +342,15 @@
       });
       document.documentElement.dataset.wasmDataSource = data.entries.every(entry => entry.cached) ? 'cache' : 'container';
       ctx.setLoading('Preparing Duke Nukem 3D…', '', 55);
+      launchProfile = profile;
+      ctx.elements.graphicsProfile.disabled = true;
       await loadEngine(ctx);
       document.documentElement.dataset.persistence = 'loading';
-      await ctx.persistence.attach(engine.FS, { root: ctx.persistence.root });
+      if (!attached) {
+        await ctx.persistence.attach(engine.FS, { root: ctx.persistence.root });
+        session.attach(engine);
+        attached = true;
+      }
       document.documentElement.dataset.persistence = 'ready';
       if (profile === 'modernized') {
         // Native -cfg also separates its companion *_settings.cfg. Keep saves
@@ -361,14 +377,36 @@
       const args = ['-game_dir', '/game', '-gamegrp', 'DUKE3D.GRP', '-noautoload', '-nosetup', '-nologo'];
       if (profile === 'modernized') args.push('-cfg', 'modernized.cfg');
       try { engine.callMain(args); }
-      catch (error) { if (error !== 'unwind') throw error; }
+      catch (error) {
+        if (error !== 'unwind') {
+          if (!stopped) stop(ctx, 'crashed', String(error));
+          throw error;
+        }
+      }
+      if (stopped) return;
+      session.preferences();
       ctx.showRuntime(nativeState());
       startTelemetry(ctx);
     },
 
     readEngineState() { return nativeState(); },
-    preferencesChanged(values, ctx) { applyProfile(ctx, values.qualityProfile); },
-    readCaptureIntent() { return captureIntent; },
+    preferencesChanged(values, ctx) {
+      applyProfile(ctx, values.qualityProfile);
+      if (started) session.preferences(values);
+    },
+    startFailed(ctx, error) {
+      if (!runtimePromise) {
+        launchProfile = null;
+        ctx.elements.graphicsProfile.disabled = false;
+        engine = null;
+      } else if (!stopped) {
+        stop(ctx, 'paused', 'Engine initialization failed. Reload to try again. ' + error.message);
+      }
+    },
+    readCaptureIntent() {
+      if (pending) nativeState();
+      return captureIntent;
+    },
     pointerMove(detail) {
       if (!started) return;
       if (detail.captured === true) {
@@ -395,28 +433,44 @@
         return;
       }
       if (detail.button === 0 && detail.pressed && nativeStateCode() === 0 && engine?._Duke_WasmMenuId?.() === 110) {
-        captureIntent = true;
+        beginIntent(0, 110);
         ctx?.setEngineState?.('loading', { capture: true, event });
       }
       document.documentElement.dataset.buildPointerButton = `${detail.button}:${detail.pressed ? 'down' : 'up'}@${Math.round(detail.x)},${Math.round(detail.y)}`;
       engine?._Build_WasmPointerMove?.(Math.round(detail.x), Math.round(detail.y));
       forwardPointerButton(detail.button, detail.pressed);
     },
-    controllerFrame(detail) { controllerFrame(detail); },
-    controllerChanged(detail) { if (detail.activeIndex == null || detail.selection === 'disabled') releaseController(); },
+    controllerFrame(detail) {
+      if (started && !document.hidden && document.hasFocus?.() !== false) {
+        session.controllerFrame(detail, nativeState() !== 'gameplay');
+      }
+    },
+    controllerChanged(detail) {
+      if (started && (detail.activeIndex == null || detail.selection === 'disabled')) session.releaseController();
+    },
+    contextLost(_event, ctx) {
+      if (!started) return;
+      releaseInput();
+      engine.pauseMainLoop?.();
+      flushPersistence();
+      stop(ctx, 'paused', 'Graphics context lost. Reload the game to restore the renderer from your latest save.');
+    },
+    contextRestored(_event, ctx) {
+      if (stopped === 'paused') ctx.setStatus('Graphics available again. Reload to rebuild the renderer.');
+    },
     captureLost() {
       releasePointerButtons();
       if (started && nativeStateCode() === 1 && typeof engine?._Duke_WasmEnsureMenu === 'function') {
         engine._Duke_WasmEnsureMenu();
       }
-      captureIntent = false;
+      clearIntent();
     },
     inputCaptureChanged(captured) {
       pointerCaptured = Boolean(captured);
       if (!captured) releasePointerButtons();
       document.documentElement.dataset.pointerLocked = String(captured);
       unlockedPointer = null;
-      if (captured) captureIntent = false;
+      if (captured && nativeStateCode() === 1) clearIntent();
       if (started && typeof engine?._Duke_WasmSetPointerLock === 'function') {
         engine._Duke_WasmSetPointerLock(captured ? 1 : 0);
       }

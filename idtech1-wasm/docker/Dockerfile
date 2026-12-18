@@ -9,16 +9,19 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends \
       build-essential ca-certificates cmake git libsdl2-dev libsdl2-net-dev && \
     rm -rf /var/lib/apt/lists/*
+COPY chocolate-admission.patch /src/chocolate-admission.patch
 RUN git init /src/chocolate-doom && \
     git -C /src/chocolate-doom remote add origin https://github.com/chocolate-doom/chocolate-doom.git && \
     git -C /src/chocolate-doom fetch --depth 1 origin "${CHOCOLATE_DOOM_COMMIT}" && \
     git -C /src/chocolate-doom checkout --detach FETCH_HEAD && \
     test "$(git -C /src/chocolate-doom rev-parse HEAD)" = "${CHOCOLATE_DOOM_COMMIT}" && \
+    git -C /src/chocolate-doom apply /src/chocolate-admission.patch && \
     cmake -S /src/chocolate-doom -B /build/chocolate-doom \
       -DCMAKE_BUILD_TYPE=Release \
       -DENABLE_SDL2_MIXER=OFF \
       -DENABLE_SDL2_NET=ON && \
-    cmake --build /build/chocolate-doom --target chocolate-server --parallel && \
+    cmake --build /build/chocolate-doom --target chocolate-server --parallel 2 && \
+    grep -aFq 'IDTECH1_ADMISSION_FD' /build/chocolate-doom/src/chocolate-server && \
     test "$(/build/chocolate-doom/src/chocolate-server --version)" = "Chocolate Doom 3.1.1"
 
 FROM ubuntu:24.04
@@ -53,6 +56,7 @@ RUN cd /opt/idtech1-server && npm ci --omit=dev --ignore-scripts && \
     test -x /usr/games/chocolate-server && \
     test "$(/usr/games/chocolate-server --version)" = "Chocolate Doom 3.1.1" && \
     test -x /opt/zandronum/zandronum-server && \
+    grep -aFq 'IDTECH1_ADMISSION_FD' /opt/zandronum/zandronum-server && \
     cd /opt/classic-bots && sha256sum -c binaries.sha256
 
 ARG GAME_VARIANT=suite

@@ -18,7 +18,7 @@ const lock = json('sources.lock.json');
 assert.deepEqual(lock.framework, {
   repository: 'https://github.com/theodorecharles/wasm-game-framework.git',
   version: '0.9.6',
-  commit: 'ebb1ebe35ad8224a9080279a6529414db42d3284'
+  commit: '5284c74a039f7854bc791a63dabfe19678a96c7a'
 });
 for (const manifest of [
   'games/quake3/site/framework-install.json',
@@ -38,8 +38,8 @@ assert.equal(lock.quake3.downstreamCommitterDate, '2026-08-14T20:15:00-04:00');
 assert.equal(lock.quake3.downstreamCommitterName, 'Ted Charles');
 assert.equal(lock.quake3.downstreamCommitterEmail, 'me@tedcharles.net');
 assert.equal(lock.rtcw.commit, '438e7d413b5f7277187c35b032eb0ef9093ae778');
-assert.equal(lock.rtcw.downstreamCommit, '18c6ad4064e2fe83394ecfc488b75369e52953ed');
-assert.equal(lock.rtcw.downstreamTree, '6bad905a59f18b0d911ebdd9db3bdaed0cc27330');
+assert.equal(lock.rtcw.downstreamCommit, '725fe65f2b737b5cfde8fe3aed41c5c80df598c7');
+assert.equal(lock.rtcw.downstreamTree, '3ad7687b2ac248cf06311e542190dd899fc66246');
 assert.equal(lock.rtcwGl4es.repository, 'https://github.com/ptitSeb/gl4es.git');
 assert.equal(lock.rtcwGl4es.commit, '535c4b21a18a38fe96b7dbe97add39ae04cdb0ac');
 assert.equal(lock.rtcw.downstreamCommitterName, 'Ted Charles');
@@ -131,7 +131,10 @@ const patchHashes = {
   'patches/rtcw/0018-Bind-WebGL-lightmaps-on-TMU1-and-use-BSP-lightmap-UVs.patch': '3edb35ac2a2d0046ed885c32ba1b1cb262864673e6b6062218d6f95cb53b4e6a',
   'patches/rtcw/0019-Guard-browser-packet-drain-before-server-start.patch': 'd48af1ecad0741854a9e9a05ee926eb5d9fdc78590edd4212e6129a01048eb38',
   'patches/rtcw/0020-Use-GL4ES-for-RTCW-SP-browser-rendering.patch': 'd3d7b91602d90355a6294b0ef4ea10cba336a5ede05f316afd074537877845e6',
-  'patches/rtcw/0021-Isolate-explicit-lightmap-client-array-state.patch': '3b608b48b95c9bbfa3cf674379b1036a59cfffb2a70edbbf542e65bb6b358dbe'
+  'patches/rtcw/0021-Isolate-explicit-lightmap-client-array-state.patch': '3b608b48b95c9bbfa3cf674379b1036a59cfffb2a70edbbf542e65bb6b358dbe',
+  'patches/rtcw/0022-Skip-desktop-fog-hint-in-WebGL.patch': '089d10a37c3dfca6ccefb2bdd0315d410070f3ad120ba461992d22ada5aff4fd',
+  'patches/rtcw/0023-Use-client-visibility-for-WebGL-flares.patch': 'd4810fc30d1ca19c4de152de725daf3428bb3e4cd708ba56b464772fe2060c5b',
+  'patches/gl4es/0001-Skip-parameters-for-unbound-WebGL-textures.patch': 'd0c6dde41503c86fb832adca1e6083cebbb039702471a1f29e4b957891c6d1e8'
 };
 for (const [relative, expected] of Object.entries(patchHashes)) {
   const actual = crypto.createHash('sha256').update(fs.readFileSync(path.join(root, relative))).digest('hex');
@@ -147,7 +150,7 @@ assert.equal(q3Game.resizeTransition, 'immediate');
 assert.equal(q3Game.menuCursor, 'native');
 assert.deepEqual([q3Game.pointerWidth, q3Game.pointerHeight, q3Game.pointerFit], [640, 480, 'contain']);
 assert.equal(q3Game.fullscreen, true);
-assert.equal(q3Game.controller.mode, 'disabled');
+assert.equal(q3Game.controller.mode, 'wasdMouse');
 assert.equal(q3Game.persistence.root, '/persistent/quake3');
 assert.ok(q3Game.pwa.icons.some(icon => icon.sizes === 'any'));
 assert.ok(q3Game.pwa.icons.some(icon => icon.sizes === '512x512'));
@@ -257,7 +260,7 @@ assert.match(q3Adapter, /dataset\.q3PersistenceSaves/);
 assert.match(q3Rewrite, /FS\.filesystems = \{ MEMFS: MEMFS, IDBFS: IDBFS \}/);
 assert.match(q3Adapter, /controllerFrame\(detail\)/);
 assert.match(q3Adapter, /controllerChanged\(detail\)/);
-assert.match(q3Adapter, /pushMouseMove\(0, 0, Number\(actions\.lookX/);
+assert.match(q3Adapter, /pushMouseMove\(0, 0, dx, dy\)/);
 assert.equal(q3Game.identity, true);
 assert.equal(q3Game.graphics, true);
 assert.equal(q3Game.pointerLock, true);
@@ -300,7 +303,7 @@ for (const [width, height] of [[640, 480], [1925, 1179], [1179, 1925]]) {
   assert.ok(Math.abs(point.y - 469) < 0.001, 'briefing Continue y follows the drawn button');
 }
 assert.equal(rtcwGame.graphics, true);
-assert.equal(rtcwGame.controller.mode, 'disabled');
+assert.equal(rtcwGame.controller.mode, 'wasdMouse');
 assert.equal(rtcwGame.variants['rtcw-sp'].persistence.root, '/persistent/rtcw-sp');
 assert.equal(rtcwGame.variants['rtcw-mp'].persistence.root, '/persistent/rtcw-mp');
 assert.equal(rtcwGame.menuCursor, 'native');
@@ -319,11 +322,13 @@ const rtcwAdapter = read('games/rtcw/site/game-adapter.js');
 assert.match(rtcwAdapter, /context\.persistence\.attach\(module\.FS/);
 assert.match(rtcwAdapter, /context\.persistence\.root/);
 assert.match(rtcwAdapter, /mountOwnerFiles\(module\.FS/);
-assert.match(rtcwAdapter, /module\.callMain\(engineArguments\(values\)\)/);
+assert.match(rtcwAdapter, /const args = engineArguments\(values\);[\s\S]*module\.callMain\(args\)/);
 assert.match(rtcwAdapter, /_RTCW_Browser\$\{name\}/);
-assert.doesNotMatch(rtcwAdapter, /controllerFrame\(detail\)/);
-assert.doesNotMatch(rtcwAdapter, /controllerChanged\(detail\)/);
-assert.doesNotMatch(rtcwAdapter, /ControllerReleaseAll/);
+assert.match(rtcwAdapter, /controllerFrame\(detail\)/);
+assert.match(rtcwAdapter, /controllerChanged\(detail\)/);
+for (const seam of ['ControllerKey', 'ControllerLook', 'ControllerReleaseAll']) {
+  assert.ok(rtcwAdapter.includes(`engineFunction('${seam}')`), seam);
+}
 assert.match(rtcwAdapter, /readCaptureIntent\(\)/);
 assert.match(rtcwAdapter, /inputCaptureChanged\(captured\)/);
 assert.match(rtcwAdapter, /ResizeRequested/);

@@ -1,0 +1,308 @@
+--- a/NOLF2/ClientShellDLL/ClientShellShared/GameClientShell.cpp
++++ b/NOLF2/ClientShellDLL/ClientShellShared/GameClientShell.cpp
+@@ -1257,7 +1257,8 @@
+ 	else
+ 	{
+ #ifdef __LINUX
+-		GetInterfaceMgr( )->SwitchToScreen(SCREEN_ID_MAIN);
++		if (!GetInterfaceMgr( )->ChangeState(GS_SPLASHSCREEN))
++			GetInterfaceMgr( )->SwitchToScreen(SCREEN_ID_MAIN);
+ #else
+ 		GetInterfaceMgr( )->ChangeState(GS_SPLASHSCREEN);
+ #endif
+--- a/NOLF2/ClientShellDLL/ClientShellShared/InterfaceMgr.cpp
++++ b/NOLF2/ClientShellDLL/ClientShellShared/InterfaceMgr.cpp
+@@ -32,6 +32,9 @@
+ #include "ScreenPostload.h"
+ #include "timer.h"
+ #include "WaveFn.h"
++#ifdef __LINUX
++#include "FXButeMgr.h"
++#endif
+ 
+ CInterfaceMgr*  g_pInterfaceMgr = LTNULL;
+ 
+@@ -112,6 +115,197 @@
+ 
+ extern VarTrack g_vtScreenFadeInTime;
+ 
++#ifdef __LINUX
++struct MenuLayers {
++    const INT_FX* base;
++    const INT_FX* cate;
++    const INT_FX* models;
++    const CScaleFX* logo;
++};
++
++static void MenuEffect(MenuLayers& layers, const INT_FX* fx)
++{
++    if (!fx) return;
++    if (!stricmp(fx->szFXName, "MainBackFX")) layers.base = fx;
++    if (!stricmp(fx->szFXName, "CateBkgrndFX")) layers.cate = fx;
++    if (!stricmp(fx->szFXName, "MainLoopFX")) layers.models = fx;
++}
++
++static MenuLayers ReadMenuLayers(CLayoutMgr& layout, CFXButeMgr* scales,
++                                 eScreenID previous, eScreenID screen)
++{
++    MenuLayers layers = {};
++    if (screen <= SCREEN_ID_NONE || screen >= SCREEN_ID_UNASSIGNED) return layers;
++    char key[32], name[128];
++    for (unsigned i = 0; ; ++i) {
++        sprintf(key,"FX%u",i);
++        if (!layout.HasCustomValue(screen,key)) break;
++        layout.GetScreenCustomString(screen,key,name,sizeof(name));
++        MenuEffect(layers,layout.GetFX(name));
++    }
++    for (unsigned i = 0; scales; ++i) {
++        sprintf(key,"ScaleName%u",i);
++        if (!layout.HasCustomValue(screen,key)) break;
++        layout.GetScreenCustomString(screen,key,name,sizeof(name));
++        if (!stricmp(name,"mainASIHWtext")) layers.logo = scales->GetScaleFX(name);
++    }
++    // CTransitionFXMgr groups contiguous from/to pairs. Matching priority
++    // is exact, then wildcard intro. Ignore outbound-only transitions here.
++    const INT_CHAINFX* best = 0;
++    unsigned first = 0;
++    for (unsigned i = 0; ; ++i) {
++        const INT_CHAINFX* chain = layout.GetChainFX(i);
++        if (!chain) break;
++        if (chain->iToScreen == screen) {
++            if (chain->iFromScreen == previous) { first = i; best = chain; break; }
++            if (chain->iFromScreen != 0) continue;
++            if (best && best->iToScreen == screen && best->iFromScreen == 0) continue;
++        } else continue;
++        first = i;
++        best = chain;
++    }
++    if (best) {
++        for (unsigned i = first; ; ++i) {
++            const INT_CHAINFX* chain = layout.GetChainFX(i);
++            if (!chain || chain->iFromScreen != best->iFromScreen ||
++                chain->iToScreen != best->iToScreen) break;
++            if (*chain->szLoopName) MenuEffect(layers,layout.GetFX(chain->szLoopName));
++        }
++    }
++    if (!layers.cate && !layers.models) {
++        for (unsigned i = 0; ; ++i) {
++            sprintf(key,"LoopFX%u",i);
++            if (layout.HasCustomValue(screen,key)) {
++                layout.GetScreenCustomString(screen,key,name,sizeof(name));
++                MenuEffect(layers,layout.GetFX(name));
++                continue;
++            }
++            sprintf(key,"IntroFX%u",i);
++            if (layout.HasCustomValue(screen,key)) continue;
++            sprintf(key,"ShortIntroFX%u",i);
++            if (!layout.HasCustomValue(screen,key)) break;
++        }
++    }
++    return layers;
++}
++
++// The browser path has no general ClientFX player. Render the menu's two
++// native model layers with the interface camera, and the SPR images as
++// screen-space quads. Both use the engine's archive, texture and model APIs.
++static void MenuSprite(HTEXTURE texture, float x, float y, float w, float h)
++{
++    if (!texture || w <= 0 || h <= 0) return;
++    LTPoly_GT4 quad = {};
++    g_pDrawPrim->SetTransformType(DRAWPRIM_TRANSFORM_SCREEN);
++    g_pDrawPrim->SetZBufferMode(DRAWPRIM_NOZ);
++    g_pDrawPrim->SetClipMode(DRAWPRIM_NOCLIP);
++    g_pDrawPrim->SetFillMode(DRAWPRIM_FILL);
++    g_pDrawPrim->SetColorOp(DRAWPRIM_MODULATE);
++    g_pDrawPrim->SetAlphaTestMode(DRAWPRIM_NOALPHATEST);
++    g_pDrawPrim->SetAlphaBlendMode(DRAWPRIM_BLEND_MOD_SRCALPHA);
++    g_pDrawPrim->SetTexture(texture);
++    g_pDrawPrim->SetRGBA(&quad, argbWhite);
++    g_pDrawPrim->SetXYWH(&quad, x, y, w, h);
++    g_pDrawPrim->SetUVWH(&quad, texture, 0.f, 0.f, 1.f, 1.f);
++    g_pDrawPrim->DrawPrim(&quad);
++    g_pDrawPrim->SetTexture(LTNULL);
++}
++
++static HOBJECT MenuModel(HOBJECT camera, const LTVector& origin, bool front)
++{
++    ObjectCreateStruct model;
++    model.m_ObjectType = OT_MODEL;
++    model.m_Flags = FLAG_VISIBLE | FLAG_FOGDISABLE;
++    LTRotation rotation;
++    g_pLTClient->GetObjectPos(camera, &model.m_Pos);
++    g_pLTClient->GetObjectRotation(camera, &rotation);
++    model.m_Pos += rotation.Right() * origin.x + rotation.Up() * origin.y + rotation.Forward() * origin.z;
++    model.m_Rotation = rotation * LTRotation(LTVector(0,0,-1), LTVector(0,1,0));
++    if (front) {
++        SAFE_STRCPY(model.m_Filename, "Interface\\Menu\\Models\\MainFront.ltb");
++        SAFE_STRCPY(model.m_SkinNames[0], "Interface\\Menu\\Skins\\MainScope.dtx");
++        SAFE_STRCPY(model.m_RenderStyleNames[0], "RS\\Interface_Front.ltb");
++        SAFE_STRCPY(model.m_RenderStyleNames[1], "RS\\Interface_Front.ltb");
++    } else {
++        SAFE_STRCPY(model.m_Filename, "Interface\\Menu\\Models\\MainMiddle.ltb");
++        SAFE_STRCPY(model.m_SkinNames[0], "Interface\\Menu\\Skins\\MainScene.dtx");
++        SAFE_STRCPY(model.m_RenderStyleNames[0], "RS\\Interface_Back.ltb");
++    }
++    HOBJECT object = g_pLTClient->CreateObject(&model);
++    if (!object) return LTNULL;
++    ILTModel* animator = g_pLTClient->GetModelLT();
++    ANIMTRACKERID tracker;
++    uint32 length = 0;
++    if (animator && animator->GetMainTracker(object, tracker) == LT_OK) {
++        HMODELANIM idle = g_pLTClient->GetAnimIndex(object, "idle");
++        if (idle != INVALID_ANI) animator->SetCurAnim(object, tracker, idle);
++        animator->ResetAnim(object, tracker);
++        animator->SetLooping(object, tracker, true);
++        // MainLoopFX repeats the two animation tracks in a seven-second phase.
++        if (animator->GetCurAnimLength(object, tracker, length) == LT_OK && length)
++            animator->SetAnimRate(object, tracker, length / 7000.f);
++    }
++    return object;
++}
++
++static HOBJECT s_MenuModels[2];
++static bool s_TriedMenuModels;
++static void ReleaseMenuModels()
++{
++    for (int i = 0; i < 2; ++i) {
++        if (s_MenuModels[i]) g_pLTClient->RemoveObject(s_MenuModels[i]);
++        s_MenuModels[i] = LTNULL;
++    }
++    s_TriedMenuModels = false;
++}
++
++static void DrawMenuLayers(CScreenMgr* manager, HOBJECT camera)
++{
++    const eScreenID screen = manager->GetCurrentScreenID();
++    MenuLayers layers = ReadMenuLayers(*g_pLayoutMgr, g_pFXButeMgr, manager->GetLastScreenID(), screen);
++    uint32 w = 0, h = 0;
++    g_pLTClient->GetSurfaceDims(g_pLTClient->GetScreenSurface(), &w, &h);
++    if (!w || !h) return;
++
++    // The splash contains publisher notices and is exclusive to GS_SPLASHSCREEN.
++    // Preload has no FX group. Retain the neutral MainBack texture on that frame.
++    HTEXTURE base = g_pInterfaceResMgr->GetTexture("Interface\\Menu\\Skins\\MainBack.dtx");
++    MenuSprite(base, 0.f, 0.f, (float)w, (float)h);
++    if (layers.models && camera && !s_TriedMenuModels) {
++        s_TriedMenuModels = true;
++        s_MenuModels[0] = MenuModel(camera, layers.models->vPos, false);
++        s_MenuModels[1] = MenuModel(camera, layers.models->vPos, true);
++        if (!s_MenuModels[0] || !s_MenuModels[1]) {
++            ReleaseMenuModels();
++            s_TriedMenuModels = true;
++            fprintf(stderr, "MainLoopFX models unavailable\n");
++        }
++    }
++    if (!layers.models && s_TriedMenuModels) ReleaseMenuModels();
++    if (layers.models && s_MenuModels[0] && s_MenuModels[1]) {
++        g_pLTClient->RenderObjects(camera, s_MenuModels, 2, g_pLTClient->GetFrameTime());
++    } else if (layers.cate || !base) {
++        MenuSprite(g_pInterfaceResMgr->GetTexture("Interface\\Menu\\SprTex\\CateMenuBkgrnd.dtx"),
++                   0.f, 0.f, (float)w, (float)h);
++    }
++
++    if (!layers.logo || layers.logo->fDirOffset <= 0.f) return;
++    HTEXTURE logo = g_pInterfaceResMgr->GetTexture("Interface\\Menu\\SprTex\\ASIHW.dtx");
++    uint32 tw = 0, th = 0;
++    if (!logo || g_pTexInterface->GetTextureDims(logo, tw, th) != LT_OK) return;
++    // Sprite dimensions are half extents. Project the layout's offsets using
++    // the independent interface camera angles, exactly as for the 3D layers.
++    const CScaleFX& fx = *layers.logo;
++    const float dx = fx.fDirOffset * tanf(DEG2RAD(g_vtInterfaceFOVX.GetFloat()) * .5f);
++    const float dy = fx.fDirOffset * tanf(DEG2RAD(g_vtInterfaceFOVY.GetFloat()) * .5f);
++    if (!(dx > 0.f && dy > 0.f)) return;
++    const float width = w * (tw * fx.vInitialScale.x / dx);
++    const float height = h * (th * fx.vInitialScale.y / dy);
++    MenuSprite(logo, .5f * (w * (1.f + fx.fDirROffset / dx) - width),
++                     .5f * (h * (1.f - fx.fDirUOffset / dy) - height), width, height);
++}
++#endif
++
+ const char* c_GameStateNames[] =
+ {
+ 	"GS_UNDEFINED",
+@@ -628,6 +822,9 @@
+ 		m_hGamePausedSurface = LTNULL;
+ 	}
+ 
++#ifdef __LINUX
++    ReleaseMenuModels();
++#endif
+ 	if (m_hInterfaceCamera)
+ 	{
+         g_pLTClient->RemoveObject(m_hInterfaceCamera);
+@@ -983,22 +1180,8 @@
+ 
+ #ifdef __LINUX
+ 	g_pLTClient->Start3D();
++	DrawMenuLayers(GetScreenMgr(), m_hInterfaceCamera);
+ 	g_pLTClient->StartOptimized2D();
+-	{
+-		static HSURFACE hMenuBack = LTNULL;
+-		if (!hMenuBack)
+-			hMenuBack = g_pLTClient->CreateSurfaceFromBitmap("Interface\\Menu\\Art\\splash.pcx");
+-		if (hMenuBack) {
+-			uint32 dw = 640, dh = 480, sw = 0, sh = 0;
+-			HSURFACE hScreen = g_pLTClient->GetScreenSurface();
+-			g_pLTClient->GetSurfaceDims(hScreen, &dw, &dh);
+-			g_pLTClient->GetSurfaceDims(hMenuBack, &sw, &sh);
+-			LTRect dst, src;
+-			dst.Init(0, 0, (int)dw, (int)dh);
+-			src.Init(0, 0, (int)sw, (int)sh);
+-			g_pLTClient->ScaleSurfaceToSurface(hScreen, hMenuBack, &dst, &src);
+-		}
+-	}
+ 	m_InterfaceResMgr.DrawScreen();
+ 	/* Preload uses UpdateInterfaceSFX() to call FinishStartGame(). */
+ 	GetScreenMgr( )->UpdateInterfaceSFX();
+@@ -3332,7 +3515,7 @@
+ 	AddToClearScreenCount();
+ 
+ #ifdef __LINUX
+-	fprintf(stderr, "PostScreenState: skip RemoveAllInterfaceSFX\n");
++	ReleaseMenuModels();
+ #else
+ 	RemoveAllInterfaceSFX();
+ #endif
+--- a/NOLF2/ClientShellDLL/ClientShellShared/BaseScreen.cpp
++++ b/NOLF2/ClientShellDLL/ClientShellShared/BaseScreen.cpp
+@@ -121,7 +121,7 @@
+ 	m_nSelection = kNoSelection;
+ 	m_nOldSelection = kNoSelection;
+     m_pCaptureCtrl = LTNULL;
+-	m_nRMouseDownItemSel =  kNoSelection;
++	m_nLMouseDownItemSel =  kNoSelection;
+ 	m_nRMouseDownItemSel =  kNoSelection;
+ 
+ 	m_nItemSpacing = 0;
+--- a/runtime/shared/src/pixelformat.cpp
++++ b/runtime/shared/src/pixelformat.cpp
+@@ -883,8 +883,8 @@
+ 			ident32[0] |= defaultPValueAlphaMask;
+ 			ident32[1] |= defaultPValueAlphaMask;
+ 
+-			// Convert to output format.
+-			if(val1 > val2)
++			// DXT3 and DXT5 store alpha separately and always use four colors.
++			if (bAlpha || val1 > val2)
+ 			{
+ 				// 4-color block, alpha is opaque.
+ 				ident32[2] = PValue_Set(
+@@ -973,7 +973,7 @@
+ 
+ 					// 6 bytes for the pixels (3 bits per pixel, 16 pixels, 
+ 					// 3*16=48 bits=6 bytes).  
+-					alphaData[0] = *((uint32*)(pSrcPos8+2));
++					memcpy(&alphaData[0], pSrcPos8 + 2, sizeof(alphaData[0]));
+ 					alphaData[1] = *((uint16*)(pSrcPos8+6));
+ 
+ 					// Row 1.
+@@ -1155,7 +1155,8 @@
+ 
+ 	GetMaskBounds(pFormat->m_Masks[iPlane], &left, &right);
+ 	pFormat->m_nBits[iPlane] = left - right;
+-	pFormat->m_FirstBits[iPlane] = right;
++	// An absent plane, e.g. alpha in RGB565, has no bits to shift.
++	pFormat->m_FirstBits[iPlane] = pFormat->m_Masks[iPlane] ? right : 0;
+ }
+ 
+ //the bytes per pixel for each format type, (0 if not applicable)

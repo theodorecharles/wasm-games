@@ -1,0 +1,49 @@
+diff --git a/Source/OpticalMedia.cpp b/Source/OpticalMedia.cpp
+--- a/Source/OpticalMedia.cpp
++++ b/Source/OpticalMedia.cpp
+@@ -1,6 +1,9 @@
+ #include <cassert>
+ #include <cstring>
+ #include "OpticalMedia.h"
++#ifdef __EMSCRIPTEN__
++#include "DiskUtils.h"
++#endif
+ 
+ #define DVD_LAYER_MAX_BLOCKS 2295104
+ 
+@@ -131,6 +134,35 @@
+ 	//that games that use DL discs use more than the SL DVD capacity
+ 	if(imageBlockCount < DVD_LAYER_MAX_BLOCKS) return;
+ 
++#ifdef __EMSCRIPTEN__
++	if(DiskUtils::imageStreamFactory)
++	{
++		// A linear search for a layer break can download several GiB before
++		// boot. Probe the ISO volume boundary and the two common offsets for
++		// the second primary descriptor. Leave ambiguous media unclassified.
++		uint8 primary[88] = {};
++		stream->Seek(16 * blockSize, Framework::STREAM_SEEK_SET);
++		if(stream->Read(primary, sizeof(primary)) != sizeof(primary)) return;
++		uint32 length = 0;
++		memcpy(&length, primary + 80, sizeof(length));
++		if(length < 32 || length >= imageBlockCount) return;
++		for(uint32 lba : {length, length + 16})
++		{
++			if(lba >= imageBlockCount) continue;
++			char header[7] = {};
++			stream->Seek(static_cast<uint64>(lba) * blockSize, Framework::STREAM_SEEK_SET);
++			if(stream->Read(header, sizeof(header)) == sizeof(header) &&
++			   header[0] == 1 && !strncmp(header + 1, "CD001", 5) && header[6] == 1)
++			{
++				m_dvdSecondLayerStart = lba;
++				m_dvdIsDualLayer = true;
++				break;
++			}
++		}
++		return;
++	}
++#endif
++
+ 	//Bigger than the capacity of a SL DVD, certainly a dual layer disc
+ 	m_dvdIsDualLayer = true;
+ 

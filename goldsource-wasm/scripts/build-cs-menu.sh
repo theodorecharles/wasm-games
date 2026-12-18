@@ -23,7 +23,11 @@ build_image="${CS_MENU_BUILD_IMAGE:-goldsource-cs-menu:build}"
 output="${CS_MENU_OUTPUT:-${repo_dir}/native/cs-menu-framework.wasm}"
 
 build_context="$(mktemp -d -t goldsource-cs-menu-build.XXXXXX)"
-cleanup() { rm -rf -- "${build_context}"; }
+container_id=""
+cleanup() {
+  if [[ -n "${container_id}" ]]; then docker rm -f "${container_id}" >/dev/null 2>&1 || true; fi
+  rm -rf -- "${build_context}"
+}
 trap cleanup EXIT
 
 git clone --depth 1 "${cs16_repo}" "${build_context}/src" >/dev/null 2>&1
@@ -43,8 +47,8 @@ git -C "${build_context}/src/3rdparty/mainui_cpp" apply "${managed_patch}"
 
 cp "${repo_dir}/scripts/cs-menu.Dockerfile" "${build_context}/Dockerfile"
 
-docker build --pull --progress=plain -f "${build_context}/Dockerfile" -t "${build_image}" "${build_context}"
+docker build --progress=plain -f "${build_context}/Dockerfile" -t "${build_image}" "${build_context}"
 container_id="$(docker create "${build_image}")"
-docker cp "${container_id}:/cs/menu_emscripten_wasm32.wasm" "${output}"
-docker rm -f "${container_id}" >/dev/null
+docker cp "${container_id}:/cs/menu_emscripten_wasm32.wasm" - | tar -xO > "${build_context}/menu.wasm"
+install -Dm644 "${build_context}/menu.wasm" "${output}"
 echo "Built ${output} from cs16-client ${cs16_commit} (mainui_cpp managed browser menu + isolated globals)."

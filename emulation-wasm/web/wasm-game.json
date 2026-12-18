@@ -8,11 +8,20 @@
   "persistenceNamespace": "emulation-family",
   "defaultVariant": "nes",
   "identity": false,
-  "graphics": false,
-  "advanced": false,
+  "graphics": true,
+  "advanced": true,
+  "profiles": [
+    { "value": "pixel", "label": "Sharp pixels" },
+    { "value": "smooth", "label": "Smooth scaling" }
+  ],
+  "defaultProfile": "pixel",
+  "fps": false,
+  "dynamicQuality": false,
+  "defaultDynamicQuality": false,
   "fullscreen": true,
   "defaultFullscreen": false,
   "pointerLock": false,
+  "menuCursor": "none",
   "displayMode": "4:3",
   "canvasWidth": 960,
   "canvasHeight": 720,
@@ -34,7 +43,7 @@
     "nes": {
       "title": "NES WASM",
       "engine": "Nestopia JG 1.54.0",
-      "description": "NES and Famicom emulation through the Nestopia JG core.",
+      "description": "Move with the arrows or WASD. J and K press B and A. Use Enter for Start, Shift for Select, F5 to save, F9 to load and F10 to exit.",
       "status": "Still in development",
       "runtimeReady": false,
       "icon": "/assets/nes.svg",
@@ -42,8 +51,8 @@
       "nativeWidth": 256,
       "nativeHeight": 240,
       "runtime": {
-        "script": "/nes/emulator.js",
-        "wasm": "/nes/emulator.wasm",
+        "script": "/cores/nes/emulator.js",
+        "wasm": "/cores/nes/emulator.wasm",
         "factory": "createNesEmulationModule"
       },
       "media": {
@@ -66,7 +75,7 @@
     "snes": {
       "title": "SNES WASM",
       "engine": "bsnes-jg 2.1.1",
-      "description": "SNES and Super Famicom emulation through the bsnes-jg core.",
+      "description": "Move with the arrows or WASD. J, K, U and I press B, A, Y and X. Q and E are the shoulder buttons. Enter starts. F5 saves, F9 loads and F10 exits.",
       "status": "Still in development",
       "runtimeReady": false,
       "icon": "/assets/snes.svg",
@@ -74,8 +83,8 @@
       "nativeWidth": 256,
       "nativeHeight": 224,
       "runtime": {
-        "script": "/snes/emulator.js",
-        "wasm": "/snes/emulator.wasm",
+        "script": "/cores/snes/emulator.js",
+        "wasm": "/cores/snes/emulator.wasm",
         "factory": "createSnesEmulationModule"
       },
       "media": {
@@ -98,7 +107,7 @@
     "ps1": {
       "title": "PlayStation WASM",
       "engine": "Mednafen JG 1.32.1.2",
-      "description": "PlayStation emulation through the Mednafen JG core.",
+      "description": "Use the arrows or WASD to move, J, K, L and I for the face buttons, Enter for Start and M for Analog mode. F5 saves, F9 loads and F10 exits.",
       "status": "Still in development",
       "runtimeReady": false,
       "icon": "/assets/ps1.svg",
@@ -107,8 +116,8 @@
       "nativeWidth": 640,
       "nativeHeight": 480,
       "runtime": {
-        "script": "/ps1/emulator.js",
-        "wasm": "/ps1/emulator.wasm",
+        "script": "/cores/ps1/emulator.js",
+        "wasm": "/cores/ps1/emulator.wasm",
         "factory": "createPs1EmulationModule"
       },
       "media": {
@@ -129,6 +138,8 @@
       }
     },
     "ps2": {
+      "graphics": false,
+      "advanced": false,
       "title": "PlayStation 2 WASM",
       "engine": "Play! 0.77",
       "description": "PlayStation 2 emulation through a new Play! native-core host.",
@@ -140,8 +151,8 @@
       "nativeWidth": 640,
       "nativeHeight": 480,
       "runtime": {
-        "script": "/ps2/emulator.js",
-        "wasm": "/ps2/emulator.wasm",
+        "script": "/cores/ps2/emulator.js",
+        "wasm": "/cores/ps2/emulator.wasm",
         "factory": "createPs2EmulationModule",
         "requiresRandomAccessMedia": true
       },

@@ -1,0 +1,60 @@
+diff --git a/src/PC/groupvoice/record.c b/src/PC/groupvoice/record.c
+index 6b0c2e7..d965703 100644
+--- a/src/PC/groupvoice/record.c
++++ b/src/PC/groupvoice/record.c
+@@ -181,6 +181,10 @@ int Record_AudioCallback(audioSample_t *sample)
+ 
+ int Record_Init(int callInit, const void *handle)
+ {
++#ifdef COD2_DOWNSTREAM_WASM
++    if (!record_callback_ptr)
++        return 0;
++#endif
+     *(void **)record_callback_ptr = (void *)Record_AudioCallback;
+     return DSOUNDRecord_Init();
+ }
+diff --git a/src/PC/win32/win_voice.c b/src/PC/win32/win_voice.c
+index 2385e9e..8905cb6 100644
+--- a/src/PC/win32/win_voice.c
++++ b/src/PC/win32/win_voice.c
+@@ -75,6 +75,16 @@ Bool Voice_Init(void)
+     winvoice_save_voice = Dvar_RegisterBool("winvoice_save_voice", 0, 0x1001);
+     winvoice_mic_scaler = Dvar_RegisterFloat("winvoice_mic_scaler", 1.0f, 0.25f, 2.0f, 0x1001);
+ 
++#ifdef COD2_DOWNSTREAM_WASM
++    /* Playback is provided by Web Audio. The separate native voice recorder
++       requires a platform binding for its rate and frame size. The browser
++       has no enabled recording device and the legacy slots can be null. */
++    if (!voice_freq_ptr || !voice_maxframe_ptr) {
++        extern void Com_Printf(const char *format, ...);
++        Com_Printf("Voice chat unavailable: no recording device configured.\n");
++        return 0;
++    }
++#endif
+     freq = *(int **)&voice_freq_ptr;
+     *freq = 0;
+ 
+@@ -163,6 +173,12 @@ void Voice_IncomingVoiceData(int talker, unsigned char *data, int packetDataSize
+     int decodedLen;
+     FILE *fptr;
+ 
++#ifdef COD2_DOWNSTREAM_WASM
++    if (!g_voice_initialized || !voice_maxframe_ptr || *(int *)voice_maxframe_ptr <= 0 ||
++        talker < 0 || talker >= 64 || !data || packetDataSize <= 0)
++        return;
++#endif
++
+     if (!playing)
+         playing = 1;
+ 
+@@ -197,6 +213,10 @@ void Voice_IncomingVoiceData(int talker, unsigned char *data, int packetDataSize
+ 
+ Bool Voice_IsClientTalking(int clientNum)
+ {
++#ifdef COD2_DOWNSTREAM_WASM
++    if (!g_voice_initialized || clientNum < 0 || clientNum >= 64)
++        return 0;
++#endif
+     return (Sys_Milliseconds() - s_clientTalkTime[clientNum]) <= 299;
+ }
+ 

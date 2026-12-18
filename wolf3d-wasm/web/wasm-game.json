@@ -16,11 +16,26 @@
   "pointerHeight": 240,
   "pointerFit": "fill",
   "identity": false,
-  "advanced": false,
-  "graphics": false,
+  "advanced": true,
+  "graphics": true,
+  "defaultProfile": "default",
+  "profiles": [
+    { "value": "classic", "label": "Classic · 320 × 240 on launch" },
+    { "value": "compact", "label": "Compact · 640 × 480 on launch" },
+    { "value": "default", "label": "Default · 960 × 720 on launch" },
+    { "value": "high", "label": "High · 1280 × 960 on launch" }
+  ],
+  "fps": true,
+  "fpsTargets": [30, 35, 60, 70],
+  "defaultFps": 70,
+  "dynamicQuality": true,
+  "defaultDynamicQuality": false,
   "fullscreen": true,
   "controller": {
-    "mode": "disabled"
+    "mode": "wasdMouse",
+    "label": "Left stick moves, right stick turns, A selects or opens, B goes back, Start pauses.",
+    "moveDeadzone": 0.18,
+    "lookDeadzone": 0.14
   },
   "persistence": {
     "root": "/persistent/wolf4sdl/{variant}",

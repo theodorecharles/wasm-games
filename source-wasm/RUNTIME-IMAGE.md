@@ -1,10 +1,11 @@
 # Standalone Source runtime images
 
-For the deployed Portal build and its measured startup plan, see
-[PORTAL-RUNBOOK.md](PORTAL-RUNBOOK.md). Build Portal with
+For the Portal build, data recipe and verification steps, see
+[PORTAL.md](PORTAL.md). Build Portal with
 `--build-arg SOURCE_WASM_GAME=portal` and pass `portal` as the last argument to
 `generate-runtime-manifest.mjs`. Stage its owner-supplied `portal-icon.png`
-privately and the generated Portal-only data policy alongside the native modules.
+and `portal-background.png` privately via `stage-episode-art.mjs portal`
+alongside the generated Portal-only data policy and native modules.
 The resulting image uses `/portal/` and the
 `steam-portal-legacy-shaders-v1` owner tree. The HL2 example below remains valid.
 
@@ -22,7 +23,7 @@ Build from a **private staging directory**, not the repository root. The context
 - `runtime/framework/server/{static-server.js,provisioning.js,media-library.js,password-auth.js,public-path.js,pwa.js,lifecycle.js,install-worker.js,owner-pack.js}` from the current framework.
 - `runtime/site/` contains the frozen `source-engine.js`, `source-engine.wasm`, 25 matching `.so` modules, `game-adapter.js`, `wasm-game.json`, `wasm-game-data.json`, `data-validator.mjs` and per-game artwork.
 
-For `hl2` and `portal`, generate the private manifest and install artwork with `node scripts/generate-runtime-manifest.mjs web/wasm-game.json PRIVATE_STAGE/runtime/site/wasm-game.json GAME PRIVATE_STAGE/runtime/site/icon.svg`. Portal also uses the supplied 48 px launcher icon. For `episodic` and `ep2`, follow [the episode staging instructions](EPISODES-RUNBOOK.md#prepare-the-runtime) to include the original `episode-icon.png` and `episode-background.png` in the private site.
+For `hl2`, generate the private manifest and install artwork with `node scripts/generate-runtime-manifest.mjs web/wasm-game.json PRIVATE_STAGE/runtime/site/wasm-game.json hl2 PRIVATE_STAGE/runtime/site/icon.svg`. For `portal`, `lostcoast`, `episodic` and `ep2`, use `stage-episode-art.mjs` (see [PORTAL.md](PORTAL.md), [LOST-COAST.md](LOST-COAST.md) and [EPISODES-RUNBOOK.md](EPISODES-RUNBOOK.md#prepare-the-runtime)) to include the game's 512 px icon and background PNG in the private site.
 
 The packaged manifest exposes the native name, profile, FPS limit, optional dynamic quality and controller. The regular side-module build includes the revised pre-JS, SDL frame counter and GameUI control reports. To reuse a reviewed September core, generate a fresh launcher with `node scripts/stage-side-controller.mjs PRIVATE_NATIVE_DIRECTORY PRIVATE_STAGE/runtime/site/source-engine.js`. This checks the original launcher pair, verifies SDL event support and wraps the side-module window swap import. Pair it with the updated `libGameUI.so` built using `scripts/apply-thread-bridge.py`. The old UI lacks the control reports needed to retain pointer capture through a long map load. Use the current owner bridge scripts together with the adapter.
 

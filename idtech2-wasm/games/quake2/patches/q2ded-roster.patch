@@ -1,0 +1,14 @@
+--- a/src/server/sv_main.c
++++ b/src/server/sv_main.c
+@@ -26,4 +26,5 @@
+ 
+ #include "header/server.h"
++#include "native-roster.h"
+ 
+ #define HEARTBEAT_SECONDS 300
+@@ -465,4 +466,5 @@
+ 	/* clear teleport flags, etc for next frame */
+ 	SV_PrepWorldFrame();
++	ID2_ReportRoster();
+ }
+ 

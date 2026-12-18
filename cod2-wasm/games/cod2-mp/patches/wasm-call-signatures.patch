@@ -1,0 +1,3354 @@
+diff --git a/src/Mac/DirectX_9/CColorConverter.c b/src/Mac/DirectX_9/CColorConverter.c
+index 0b6b603..093da01 100644
+--- a/src/Mac/DirectX_9/CColorConverter.c
++++ b/src/Mac/DirectX_9/CColorConverter.c
+@@ -14,7 +14,7 @@ extern void *imp___ZN7COpenGL7sOpenGLE;
+ extern void *imp___ZTV15CColorConverter;
+ 
+ extern int MacDisplay_GetCardType(void);
+-extern Boolean MacFeatures_IsAltiVecAvailable(void);
++extern Boolean MacFeatures_IsAltiVecAvailable(UInt8 *outMajor, UInt8 *outMinor, UInt8 *outBug);
+ void __ZdlPv(void *ptr);
+ 
+ static UINT32 CColorConverter_RotateRight32(UINT32 value, unsigned int shift)
+@@ -304,14 +304,14 @@ void ATI4CompsConverterARGB_ArrayConvert4f4ubG3(const ATI4CompsConverterARGB *_t
+ 
+ void ATI4CompsConverterARGB_ArrayConvert4f4ub(const ATI4CompsConverterARGB *_this, const void *pRawDst, const float *pSrc, UINT32 NumVertices)
+ {
+-    if (!MacFeatures_IsAltiVecAvailable()) {
++    if (!MacFeatures_IsAltiVecAvailable(NULL, NULL, NULL)) {
+         ATI4CompsConverterARGB_ArrayConvert4f4ubG3(_this, pRawDst, pSrc, NumVertices);
+     }
+ }
+ 
+ void StdConverterARGB_ArrayConvert4f4ub(const StdConverterARGB *_this, const void *pRawDst, const float *pSrc, UINT32 NumVertices)
+ {
+-    if (!MacFeatures_IsAltiVecAvailable()) {
++    if (!MacFeatures_IsAltiVecAvailable(NULL, NULL, NULL)) {
+         StdConverterARGB_ArrayConvert4f4ubG3(_this, pRawDst, pSrc, NumVertices);
+     }
+ }
+diff --git a/src/Mac/DirectX_9/CDirect3DDevice.c b/src/Mac/DirectX_9/CDirect3DDevice.c
+index 8dd423c..2a03859 100644
+--- a/src/Mac/DirectX_9/CDirect3DDevice.c
++++ b/src/Mac/DirectX_9/CDirect3DDevice.c
+@@ -97,8 +97,8 @@ extern int MacDisplay_GetSupportsAnisotropicFiltering(void);
+ extern float MacDisplay_GetMaxSupportedAnisotropy(void);
+ extern int MacDisplay_GetMaxTextureImageUnits(void);
+ extern int MacDisplay_GetMaxTextureUnits(void);
+-extern void MacDisplay_ReleaseContext(void *ctx);
+-extern void MacDisplay_SetGammaRamp(const D3DGAMMARAMP *pRamp);
++extern short unsigned int MacDisplay_ReleaseContext(void *ctx);
++extern short unsigned int MacDisplay_SetGammaRamp(const D3DGAMMARAMP *pRamp);
+ extern void MacDisplay_FadeOut(int val);
+ extern void MacDisplay_FadeIn(float val);
+ extern void MacDisplay_GetCurrentDimensions(int *w, int *h);
+@@ -111,7 +111,7 @@ extern const char *MacDisplay_GetGLRenderer(void);
+ extern const char *MacDisplay_GetGLExtensions(void);
+ extern void game_dprintf(const char *fmt, ...);
+ extern void COpenGLMatrix_SetIdentity(float *m);
+-extern void D3DXMatrixMultiply(float *out, const float *a, const float *b);
++extern D3DXMATRIX *D3DXMatrixMultiply(float *out, const float *a, const float *b);
+ extern int MacOpenGLUtils_ConvertD3DProjectionMatrixToOpenGL(float *m, float ViewportWidth, float ViewportHeight);
+ extern D3DMATRIX *RB_GetActiveWorldMatrix(void);
+ 
+diff --git a/src/Mac/Tools/CAudioRecorder.c b/src/Mac/Tools/CAudioRecorder.c
+index 4e620f6..33e2943 100644
+--- a/src/Mac/Tools/CAudioRecorder.c
++++ b/src/Mac/Tools/CAudioRecorder.c
+@@ -67,6 +67,16 @@ Boolean CAudioRecorder_Start(CAudioRecorder *_this)
+     return *(unsigned char *)(p + 0x18);
+ }
+ 
++void ZN14CAudioRecorderD1Ev(CAudioRecorder *_this)
++{
++    /* Destroy members in reverse construction order, including the
++     * partially initialized recorder on a failed audio-device open. */
++    char *p = (char *)_this;
++    CAudioRecorder_Stop(_this);
++    ZN15CCircularBufferD1Ev((CCircularBuffer *)(p + 0x60));
++    ZN6CMutexD1Ev(p + 0x20);
++}
++
+ void CAudioRecorder_Stop(CAudioRecorder *_this)
+ {
+     char *p = (char *)_this;
+diff --git a/src/Mac/Tools/MacDisplay.c b/src/Mac/Tools/MacDisplay.c
+index 039cbf0..6b65fcd 100644
+--- a/src/Mac/Tools/MacDisplay.c
++++ b/src/Mac/Tools/MacDisplay.c
+@@ -205,6 +205,10 @@ static short unsigned int MacDisplay_FadeOut_orig(float inInterval)
+ 
+ short unsigned int MacDisplay_GetCurrentDimensions(int *outWidth, int *outHeight)
+ {
++#ifdef __EMSCRIPTEN__
++    extern int Cod2_GetDisplaySize(int *width, int *height);
++    return Cod2_GetDisplaySize(outWidth, outHeight);
++#else
+     if (sMainWindow) {
+         Rect bounds;
+         GetWindowPortBounds(sMainWindow, &bounds);
+@@ -223,6 +227,7 @@ short unsigned int MacDisplay_GetCurrentDimensions(int *outWidth, int *outHeight
+ 
+     *outWidth = CGDisplayPixelsWide(sDisplayID);
+     *outHeight = CGDisplayPixelsHigh(sDisplayID);
++#endif
+ }
+ 
+ int MacDisplay_GetCurrentDepth(void)
+@@ -373,6 +378,10 @@ float MacDisplay_GetMaxSupportedAnisotropy(void)
+ 
+ short unsigned int MacDisplay_SetGammaRamp(const _D3DGAMMARAMP *inRamp)
+ {
++#ifdef __EMSCRIPTEN__
++    extern int Cod2_SetDisplayGamma(const unsigned short *, const unsigned short *, const unsigned short *);
++    return Cod2_SetDisplayGamma(inRamp->red, inRamp->green, inRamp->blue);
++#else
+     if (sInWindowMode)
+         return 0;
+ 
+@@ -407,6 +416,7 @@ short unsigned int MacDisplay_SetGammaRamp(const _D3DGAMMARAMP *inRamp)
+         __ZdaPv(greenTable);
+     if (redTable)
+         __ZdaPv(redTable);
++#endif
+ }
+ 
+ short unsigned int MacDisplay_LocalToGlobal(Point *ioPoint)
+@@ -418,7 +428,8 @@ short unsigned int MacDisplay_LocalToGlobal(Point *ioPoint)
+     else
+         port = GetWindowPort(sMainWindow);
+ 
+-    QDLocalToGlobalPoint(port, ioPoint);
++    QDLocalToGlobalPoint((void *)port, ioPoint);
++    return 0;
+ }
+ 
+ short unsigned int MacDisplay_GlobalToLocal(Point *ioPoint)
+@@ -430,7 +441,8 @@ short unsigned int MacDisplay_GlobalToLocal(Point *ioPoint)
+     else
+         port = GetWindowPort(sMainWindow);
+ 
+-    QDGlobalToLocalPoint(port, ioPoint);
++    QDGlobalToLocalPoint((void *)port, ioPoint);
++    return 0;
+ }
+ 
+ int MacDisplay_GetNumModes(void)
+@@ -457,7 +469,7 @@ void ZN16OpaqueContextRefD1Ev(char *this_ptr)
+         return;
+ 
+     if ((sSwapCount & 1) && *(char *)(this_ptr + 0xc) && sEnableSwap) {
+-        aglSwapBuffers(ctx);
++        aglSwapBuffers((void *)ctx);
+         sSwapCount++;
+     }
+ 
+@@ -528,6 +540,10 @@ static ContextRef MacDisplay_CreateScreenContext_orig(int inDepthSize, int inUse
+ 
+ short unsigned int MacDisplay_GetCurrentMode(int *outWidth, int *outHeight, int *outDepth, int *outRefreshRate)
+ {
++#ifdef __EMSCRIPTEN__
++    extern int Cod2_GetDisplayMode(int *width, int *height, int *depth, int *refresh);
++    return Cod2_GetDisplayMode(outWidth, outHeight, outDepth, outRefreshRate);
++#else
+     if (sMainWindow) {
+         Rect bounds;
+         GetWindowPortBounds(sMainWindow, &bounds);
+@@ -560,6 +576,7 @@ short unsigned int MacDisplay_GetCurrentMode(int *outWidth, int *outHeight, int
+         }
+     }
+     *outRefreshRate = sDisplayRefreshRate;
++#endif
+ }
+ 
+ short unsigned int MacDisplay_SetMode(int inWidth, int inHeight, int inDepth, int inRefreshRate)
+diff --git a/src/Mac/Tools/MacMSS.c b/src/Mac/Tools/MacMSS.c
+index b90b3f6..b2e07f1 100644
+--- a/src/Mac/Tools/MacMSS.c
++++ b/src/Mac/Tools/MacMSS.c
+@@ -25,8 +25,8 @@ int CSoundEngine_mixer_count_3D(CSoundEngine *engine);
+ void CSoundEngine_set_digital_master_room_type(CSoundEngine *engine, long int room_type);
+ void CSoundEngine_set_digital_master_reverb_levels(CSoundEngine *engine, float dry_level, float wet_level);
+ long int CSoundEngine_minimum_sample_buffer_size(CSoundEngine *engine, long int playback_rate, long int format);
+-long int CSoundEngine_size_processed_digital_audio(CSoundEngine *engine, long unsigned int dest_rate, long unsigned int dest_format);
+-long int CSoundEngine_process_digital_audio(CSoundEngine *engine, void *dest_buffer, long int dest_buffer_size, long unsigned int dest_rate, long unsigned int dest_format);
++extern long int CSoundEngine_size_processed_digital_audio(const CSoundEngine *_this, long unsigned int dest_rate, long unsigned int dest_format, const AILMIXINFO *src);
++extern long int CSoundEngine_process_digital_audio(const CSoundEngine *_this, void *dest_buffer, long int dest_buffer_size, long unsigned int dest_rate, long unsigned int dest_format, const AILMIXINFO *src);
+ char *CSoundEngine_device_name(CSoundEngine *engine);
+ void CSoundEngine_set_3D_room_type(CSoundEngine *engine, long int room_type);
+ 
+@@ -516,12 +516,12 @@ void AIL_set_file_callbacks(AIL_file_open_callback opencb, AIL_file_close_callba
+ 
+ long int AIL_size_processed_digital_audio(long unsigned int dest_rate, long unsigned int dest_format, long int num_srcs, const AILMIXINFO *src)
+ {
+-    return CSoundEngine_size_processed_digital_audio(sSoundEngine, dest_rate, dest_format);
++    return CSoundEngine_size_processed_digital_audio(sSoundEngine, dest_rate, dest_format, src);
+ }
+ 
+ long int AIL_process_digital_audio(void *dest_buffer, long int dest_buffer_size, long unsigned int dest_rate, long unsigned int dest_format, long int num_srcs, char **(*src)())
+ {
+-    return CSoundEngine_process_digital_audio(sSoundEngine, dest_buffer, dest_buffer_size, dest_rate, dest_format);
++    return CSoundEngine_process_digital_audio(sSoundEngine, dest_buffer, dest_buffer_size, dest_rate, dest_format, src);
+ }
+ 
+ long int AIL_enumerate_3D_providers(HPROENUM *next, HPROVIDER *dest, char **name)
+diff --git a/src/Mac/Tools/MacPreferences.c b/src/Mac/Tools/MacPreferences.c
+index 614791a..ce6c4ca 100644
+--- a/src/Mac/Tools/MacPreferences.c
++++ b/src/Mac/Tools/MacPreferences.c
+@@ -38,6 +38,8 @@ unsigned char MacPreferences_GetString(const char *inKey, char *outString, int i
+ 
+     ensure_prefs_path();
+     keylen = strlen(inKey);
++    if (inMaxString <= 0 || !outString)
++        return 0;
+ 
+     f = fopen(prefs_path, "r");
+     if (f) {
+@@ -58,7 +60,7 @@ unsigned char MacPreferences_GetString(const char *inKey, char *outString, int i
+     }
+ 
+     if (inDefault) {
+-        strcpy(outString, inDefault);
++        snprintf(outString, inMaxString, "%s", inDefault);
+     } else {
+         outString[0] = '\0';
+     }
+@@ -81,7 +83,7 @@ void MacPreferences_PutString(const char *inKey, const char *inString)
+     {
+         FILE *out = fopen(tmppath, "w");
+         if (!out)
+-            return 0;
++            return;
+ 
+         f = fopen(prefs_path, "r");
+         if (f) {
+@@ -99,11 +101,10 @@ void MacPreferences_PutString(const char *inKey, const char *inString)
+         if (!found)
+             fprintf(out, "%s=%s\n", inKey, inString);
+ 
+-        fclose(out);
++        int failed = ferror(out);
++        if (fclose(out) != 0 || failed || rename(tmppath, prefs_path) != 0)
++            remove(tmppath);
+     }
+-
+-    rename(tmppath, prefs_path);
+-    return 1;
+ }
+ 
+ int MacPreferences_GetInteger(const char *inKey, int inDefault)
+@@ -126,7 +127,9 @@ void MacPreferences_PutInteger(const char *inKey, int inNumber)
+ void MacPreferences_Synchronize(void)
+ {
+ 
+-    CFPreferencesAppSynchronize(*kCFPreferencesCurrentApplication);
++    /* PutString closes and renames its file. Flush other buffered output
++     * before the browser's persistence hook snapshots the virtual FS. */
++    fflush(NULL);
+ }
+ 
+ unsigned char MacPreferences_PutRect(const char *inKey, const CGRect *inRect)
+diff --git a/src/PC/EffectsCore/FxPrimitives.c b/src/PC/EffectsCore/FxPrimitives.c
+index 1b00bcd..4f73e30 100644
+--- a/src/PC/EffectsCore/FxPrimitives.c
++++ b/src/PC/EffectsCore/FxPrimitives.c
+@@ -940,7 +940,7 @@ const FxBoltFramePtr FxBoltFrame_Acquire(const FxBoltInfo *bolt)
+ }
+ 
+ extern float flrand(float min, float max);
+-extern void FxScheduler_PlayEffect(void *scheduler, void *fx, float *origin, float *dir);
++extern void FxScheduler_PlayDirectionalEffect(const FxScheduler *scheduler, const EffectTemplate *fx, const vec_t *origin, const vec_t *forward);
+ void Particle_Die(const Particle *_this)
+ {
+     byte *p = (byte *)_this;
+@@ -981,7 +981,7 @@ void Particle_Die(const Particle *_this)
+     }
+ 
+     scheduler = *(void **)imp_theFxScheduler;
+-    FxScheduler_PlayEffect(scheduler, (*(void **)&((Particle *)p)->base.emitEffect), (float *)(p + 4), norm);
++    FxScheduler_PlayDirectionalEffect(scheduler, (*(void **)&((Particle *)p)->base.emitEffect), (float *)(p + 4), norm);
+ }
+ 
+ void Tail_CalcNewEndpoint(const Tail *_this, const orientation_t *or_)
+@@ -1712,7 +1712,7 @@ void Emitter_UpdateEmitFx(const Emitter *_this, vec_t *bindVelocity, const orien
+             boltInfo = (byte *)((*(byte **)&((Effect *)(self))->mBolt.value)) + 0x3c;
+ 
+         void *emitEffect = (((Emitter *)(self))->emitFx);
+-        FxScheduler_PlayEffect(*(void **)imp_theFxScheduler, emitEffect, spawnPos, NULL);
++        FxScheduler_PlayDirectionalEffect(*(void **)imp_theFxScheduler, emitEffect, spawnPos, NULL);
+ 
+         float velLenSq = velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2];
+         float dF = (velLenSq + velLenSq) * ftime;
+@@ -1905,7 +1905,7 @@ Bool Particle_UpdateOrigin(const Particle *_this, const orientation_t *or_)
+                 endpos[0] = start_pt[0] + (end_pt[0] - start_pt[0]) * fraction;
+                 endpos[1] = start_pt[1] + (end_pt[1] - start_pt[1]) * fraction;
+                 endpos[2] = start_pt[2] + (end_pt[2] - start_pt[2]) * fraction;
+-                FxScheduler_PlayEffect(*(void **)imp_theFxScheduler, (*(void **)&((Effect *)self)->deathEffect), endpos, (vec_t *)(trace + 0x04));
++                FxScheduler_PlayDirectionalEffect(*(void **)imp_theFxScheduler, (*(void **)&((Effect *)self)->deathEffect), endpos, (vec_t *)(trace + 0x04));
+             }
+ 
+             if (flags & 0x400) {
+diff --git a/src/PC/EffectsCore/FxScheduler.c b/src/PC/EffectsCore/FxScheduler.c
+index 4dc526a..b245ca5 100644
+--- a/src/PC/EffectsCore/FxScheduler.c
++++ b/src/PC/EffectsCore/FxScheduler.c
+@@ -59,7 +59,7 @@ EffectTemplate *FX_TryRegisterEffect(const char *name);
+ static void GLOBAL__I__ZN17PrimitiveTemplate8gmMemMgrE(void);
+ Bool FX_GetBoltingFrame(const PrimitiveTemplate *primTemp, const FxBoltInfo *bolt, FxBoltFramePtr *boltFrame);
+ void FxScheduler_CreateEffect(const FxScheduler *_this, const EffectTemplate *fx, const PrimitiveTemplate *primTemp, const FxBoltInfo *bolt, const vec_t *origin, MediaHandles *(*axis)[4], int lateTime, int indexInBatch);
+-void FxScheduler_PlayEffect(const FxScheduler *_this, const EffectTemplate *fx, const vec_t *origin, MediaHandles *(*axis)[4], const FxBoltInfo *bolt);
++void FxScheduler_PlayEffect(const FxScheduler *_this, const EffectTemplate *fx, const vec_t *origin, const vec3_t *axis, const FxBoltInfo *bolt);
+ void FxScheduler_Clean(const FxScheduler *_this, unsigned char bRemoveTemplates, EffectTemplate *fxToPreserve);
+ void FxScheduler_GetDecalColor(const FxScheduler *_this, const PrimitiveTemplate *primTemp, vec_t *rgba);
+ float FxScheduler_GetDecalAlpha(const FxScheduler *_this, const PrimitiveTemplate *primTemp);
+@@ -273,7 +273,7 @@ cleanup:
+     }
+ }
+ 
+-void FxScheduler_PlayEffect(const FxScheduler *_this, const EffectTemplate *fx, const vec_t *origin, MediaHandles *(*axis)[4], const FxBoltInfo *bolt)
++void FxScheduler_PlayEffect(const FxScheduler *_this, const EffectTemplate *fx, const vec_t *origin, const vec3_t *axis, const FxBoltInfo *bolt)
+ {
+     FxHelper *helper;
+     int seed;
+@@ -319,6 +319,7 @@ void FxScheduler_PlayEffect(const FxScheduler *_this, const EffectTemplate *fx,
+             return;
+         if (!FX_GetBoneOrientation(bolt, &or_))
+             return;
++        AxisCopy((const vec_t *)or_.axis, (vec_t *)ax);
+     } else {
+ 
+         if (origin) {
+@@ -348,7 +349,7 @@ void FxScheduler_PlayEffect(const FxScheduler *_this, const EffectTemplate *fx,
+ 
+         if (prim->mSpawnRange.mMin != 0.0f) {
+ 
+-            distSq = Vec3DistanceSq(origin, helper->mCamera.vieworg);
++            distSq = Vec3DistanceSq(or_.origin, helper->mCamera.vieworg);
+             culldist = prim->mSpawnRange.mMin * helper->adsZoomFactor;
+             if (distSq > culldist * culldist) {
+                 continue;
+@@ -360,7 +361,7 @@ void FxScheduler_PlayEffect(const FxScheduler *_this, const EffectTemplate *fx,
+ 
+         if (prim->mSpawnRange.mMax != 0.0f) {
+             if (!rangeCheck) {
+-                distSq = Vec3DistanceSq(origin, helper->mCamera.vieworg);
++                distSq = Vec3DistanceSq(or_.origin, helper->mCamera.vieworg);
+             }
+             culldist = prim->mSpawnRange.mMax * helper->adsZoomFactor;
+             if (distSq > culldist * culldist) {
+diff --git a/src/PC/EffectsCore/FxSystem.c b/src/PC/EffectsCore/FxSystem.c
+index 3a5866c..9b0af1c 100644
+--- a/src/PC/EffectsCore/FxSystem.c
++++ b/src/PC/EffectsCore/FxSystem.c
+@@ -7,9 +7,9 @@ extern refexport_t re;
+ extern float sinf(float x);
+ extern float cosf(float x);
+ extern double tan(double x);
+-extern void CM_BoxTrace(trace_t *results, const vec_t *start, const vec_t *end, const vec_t *mins, const vec_t *maxs, unsigned int model, int brushmask);
++extern int CM_BoxTrace(trace_t *results, const vec_t *start, const vec_t *end, const vec_t *mins, const vec_t *maxs, unsigned int model, int brushmask);
+ extern GfxEntity *R_AddRefEntityToScene(GfxEntity *ent, const struct XModel *model, int unk);
+-extern void FX_AddScheduledEffects(void);
++extern void FX_AddScheduledEffects(const vec_t *start, const vec_t *end);
+ extern void FX_UpdateAllNonBolt(void);
+ extern void FX_UpdateAllBolt(void);
+ extern void FxArchive_ReadData(FxArchive *arch, void *data, int size);
+@@ -112,7 +112,7 @@ void FxHelper_WarpTime(const FxHelper *_this, int intime)
+ 
+     while (frameTime > 200) {
+         self->mFrameTime = 200;
+-        FX_AddScheduledEffects();
++        FX_AddScheduledEffects(NULL, NULL);
+         FX_UpdateAllNonBolt();
+         FX_UpdateAllBolt();
+         self->mOldTime = self->mTime;
+@@ -121,7 +121,7 @@ void FxHelper_WarpTime(const FxHelper *_this, int intime)
+     }
+ 
+     self->mFrameTime = frameTime;
+-    FX_AddScheduledEffects();
++    FX_AddScheduledEffects(NULL, NULL);
+     FX_UpdateAllNonBolt();
+     FX_UpdateAllBolt();
+     self->mTime += self->mFrameTime;
+diff --git a/src/PC/EffectsCore/FxUtil.c b/src/PC/EffectsCore/FxUtil.c
+index 4546845..ef606a8 100644
+--- a/src/PC/EffectsCore/FxUtil.c
++++ b/src/PC/EffectsCore/FxUtil.c
+@@ -86,7 +86,7 @@ extern void *__Znam(int size);
+ extern float flrand(float min, float max);
+ extern void Particle_Particle(void *particle);
+ extern void Particle_IntegrateTotalVelocity(void *particle, int time, vec_t *velSum);
+-extern void Cloud_Cloud(void *cloud);
++extern void Cloud_Cloud(const Cloud *_this, const Cloud *_this_1);
+ extern void Cylinder_Cylinder(void *cyl);
+ extern void Light_Light(void *light);
+ extern void *FxBoltFrame_GetOrientation(void *boltFrame);
+@@ -98,7 +98,8 @@ extern float Vec3DistanceSq(const vec_t *a, const vec_t *b);
+ extern float FxRange_GetVal(void *range);
+ extern void FxHelper_CameraShake(void *helper, vec_t *origin, float intensity, int duration, int fadeTime);
+ extern void *MediaHandles_GetEffect(void *mediaHandles);
+-extern void FxScheduler_PlayEffect(void *scheduler, void *effectTemplate, vec_t *origin, vec3_t *ax, void *bolt);
++extern void FxScheduler_PlayEffect(const FxScheduler *_this, const EffectTemplate *fx, const vec_t *origin, const vec3_t *axis, const FxBoltInfo *bolt);
++extern void FxScheduler_PlayDirectionalEffect(const FxScheduler *scheduler, const EffectTemplate *fx, const vec_t *origin, const vec_t *forward);
+ extern void FxScheduler_CreateDecalEffect(void *scheduler, void *primTemp, vec_t *origin, vec3_t *ax);
+ extern void FxScheduler_FxScheduler(void *scheduler);
+ extern void FX_InitTemplates(void);
+@@ -266,7 +267,7 @@ void FX_CalcOrigin2(const PrimitiveTemplate *primTemp, vec_t *org, vec_t *org2,
+         if (flags & 0x10) {
+             void *effect = MediaHandles_GetEffect(pt + 0x70);
+             vec_t *traceNormal = (vec_t *)(trace + 4);
+-            FxScheduler_PlayEffect(*(void **)imp_theFxScheduler, effect, org2, (vec3_t *)traceNormal, NULL);
++            FxScheduler_PlayDirectionalEffect(*(void **)imp_theFxScheduler, effect, org2, traceNormal);
+         }
+     } else {
+ 
+@@ -691,7 +692,8 @@ void FX_AddCameraShake(EffectPrimitive *prim, vec3_t *ax, const vec_t *origin, c
+ }
+ 
+ extern void *MediaHandles_GetEffect(void *mediaHandles);
+-extern void FxScheduler_PlayEffect(void *scheduler, void *effectTemplate, vec_t *origin, vec3_t *ax, void *bolt);
++extern void FxScheduler_PlayEffect(const FxScheduler *_this, const EffectTemplate *fx, const vec_t *origin, const vec3_t *axis, const FxBoltInfo *bolt);
++extern void FxScheduler_PlayDirectionalEffect(const FxScheduler *scheduler, const EffectTemplate *fx, const vec_t *origin, const vec_t *forward);
+ void FX_AddFxRunner(EffectPrimitive *prim, vec3_t *ax, const vec_t *origin, const int lateTime, const int indexInBatch)
+ {
+     (void)origin;
+@@ -952,13 +954,13 @@ static Bool FX_AddPrimitive(EffectPrimitive *prim, Effect *particle, const vec_t
+     return FX_AddPrimitive_impl((byte *)prim, particle, origin);
+ }
+ 
+-extern void Cloud_Cloud(void *cloud);
++extern void Cloud_Cloud(const Cloud *_this, const Cloud *_this_1);
+ void FX_AddCloud(EffectPrimitive *prim, vec3_t *ax, const vec_t *origin, const int lateTime, const int indexInBatch)
+ {
+     Effect *p = (Effect *)__Znam(sizeof(Cloud));
+     if (p)
+         memset(p, 0, sizeof(Cloud));
+-    Cloud_Cloud(p);
++    Cloud_Cloud((const Cloud *)p, NULL);
+     if (!p)
+         return;
+     int added = FX_AddPrimitive(prim, p, origin);
+@@ -1945,7 +1947,7 @@ int FX_Restore(MemoryFile *memFile)
+             Cylinder_Cylinder(eff);
+             break;
+         case 6:
+-            Cloud_Cloud(eff);
++            Cloud_Cloud((const Cloud *)eff, NULL);
+             break;
+         case 7:
+             OrientedParticle_OrientedParticle(eff);
+diff --git a/src/PC/EffectsCore/Fxexport.c b/src/PC/EffectsCore/Fxexport.c
+index 33b362b..c947c6f 100644
+--- a/src/PC/EffectsCore/Fxexport.c
++++ b/src/PC/EffectsCore/Fxexport.c
+@@ -5,7 +5,10 @@ extern volatile qboolean fx_camera_valid;
+ 
+ extern void *Com_GetClientDObj(int entNum, int localClientNum);
+ extern int DObjGetBoneIndex(void *dobj, unsigned int bone);
+-extern void FxScheduler_PlayEffect(void *scheduler, EffectTemplate *fx, const vec_t *org, ...);
++extern void FxScheduler_PlayEffect(const FxScheduler *_this, const EffectTemplate *fx, const vec_t *origin, const vec3_t *axis, const FxBoltInfo *bolt);
++extern void PerpendicularVector(const vec_t *src, vec_t *dst);
++extern void Vec3Cross(const vec_t *a, const vec_t *b, vec_t *out);
++extern float Vec3Normalize(vec_t *v);
+ extern int FX_Init(int rendererExists);
+ extern void FX_Free(int freeAll);
+ extern void FxHelper_AdjustCamera(void *helper, void *refdef, float zfar);
+@@ -42,14 +45,31 @@ int FX_GetBoneIndex(const int entNum, unsigned int bone)
+     return DObjGetBoneIndex(pObj, bone);
+ }
+ 
++void FxScheduler_PlayDirectionalEffect(const FxScheduler *scheduler, const EffectTemplate *fx, const vec_t *origin, const vec_t *forward)
++{
++    vec3_t axis[3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
++    if (forward) {
++        axis[0][0] = forward[0];
++        axis[0][1] = forward[1];
++        axis[0][2] = forward[2];
++        if (Vec3Normalize(axis[0]) > 0.0f) {
++            PerpendicularVector(axis[0], axis[1]);
++            Vec3Cross(axis[0], axis[1], axis[2]);
++        } else {
++            axis[0][0] = 1.0f;
++        }
++    }
++    FxScheduler_PlayEffect(scheduler, fx, origin, axis, NULL);
++}
++
+ void FX_PlaySimpleEffect(EffectTemplate *fx, const vec_t *org)
+ {
+-    FxScheduler_PlayEffect(*(void **)*(void **)&fx_scheduler_ptr, fx, org);
++    FxScheduler_PlayDirectionalEffect(*(void **)*(void **)&fx_scheduler_ptr, fx, org, NULL);
+ }
+ 
+ void FX_PlayEffect(EffectTemplate *fx, const vec_t *org, const vec_t *fwd)
+ {
+-    FxScheduler_PlayEffect(*(void **)*(void **)&fx_scheduler_ptr, fx, org, fwd);
++    FxScheduler_PlayDirectionalEffect(*(void **)*(void **)&fx_scheduler_ptr, fx, org, fwd);
+ }
+ 
+ void FX_PlayEntityEffect(EffectTemplate *fx, const vec_t *org, vec3_t *axis, const FxBoltInfo *bolt)
+diff --git a/src/PC/bgame/bg_jump.c b/src/PC/bgame/bg_jump.c
+index cca30df..6e2875d 100644
+--- a/src/PC/bgame/bg_jump.c
++++ b/src/PC/bgame/bg_jump.c
+@@ -8,7 +8,7 @@ extern const dvar_t *Dvar_RegisterBool(const char *name, int value, int flags);
+ extern int PM_GetEffectiveStance(playerState_t *ps);
+ extern void PM_AddEvent(playerState_t *ps, int event);
+ extern int PM_GroundSurfaceType(pml_t *pml);
+-extern void BG_AnimScriptEvent(playerState_t *ps, int event, int isContinue, int force);
++extern int BG_AnimScriptEvent(playerState_t *ps, int event, int isContinue, int force);
+ extern float Vec3Normalize(vec_t *v);
+ 
+ #define qtrue 1
+diff --git a/src/PC/bgame/bg_mantle.c b/src/PC/bgame/bg_mantle.c
+index 03ac0f3..8887c03 100644
+--- a/src/PC/bgame/bg_mantle.c
++++ b/src/PC/bgame/bg_mantle.c
+@@ -69,7 +69,7 @@ extern const dvar_t *Dvar_RegisterFloat(const char *name, float value, float min
+ extern void *Hunk_AllocAlignInternal(int size, int align);
+ extern void *XAnimCreateAnims(const char *name, int count, void *allocFunc);
+ extern void XAnimBlend(void *anims, unsigned int animIndex, const char *name, unsigned int children, unsigned int num, unsigned int flags);
+-extern void XAnimPrecache(const char *name, void *allocFunc);
++extern XAnimParts *XAnimPrecache(const char *name, void *allocFunc);
+ extern void XAnimCreate(void *anims, int index, const char *name);
+ extern void XAnimGetAbsDelta(void *anims, int animIndex, float *rot, float *delta, float frac);
+ extern int XAnimGetLengthMsec(void *anims, int animIndex);
+@@ -79,8 +79,8 @@ extern float AngleDelta(float a, float b);
+ extern float AngleNormalize360Accurate(float a);
+ extern void VectorAngleMultiply(float *trans, float yaw);
+ extern void BG_AddPredictableEventToPlayerstate(int event, int param, playerState_t *ps);
+-extern void BG_AnimScriptAnimation(playerState_t *ps, int anim, int moveType, int force);
+-extern void BG_AnimScriptEvent(playerState_t *ps, int anim, int p3, int p4);
++extern int BG_AnimScriptAnimation(playerState_t *ps, int anim, int moveType, int force);
++extern int BG_AnimScriptEvent(playerState_t *ps, int anim, int p3, int p4);
+ extern void PM_trace(pmove_t *pm, void *trace, float *start, float *mins, float *maxs, float *end, int entityNum, int contentMask);
+ extern const char *va(const char *fmt, ...);
+ extern float Vec3Normalize(float *v);
+diff --git a/src/PC/bgame/bg_pmove.c b/src/PC/bgame/bg_pmove.c
+index 3b22dbf..a206acb 100644
+--- a/src/PC/bgame/bg_pmove.c
++++ b/src/PC/bgame/bg_pmove.c
+@@ -3,11 +3,11 @@
+ #include "bytematch.h"
+ #include <math.h>
+ 
+-extern void CG_PointContents();
+-extern void CG_TraceCapsule();
+-extern void G_PlayerEvent();
+-extern void G_TraceCapsule();
+-extern void SV_PointContents();
++extern int CG_PointContents(const vec_t *point, int passEntityNum, int contentmask);
++extern void CG_TraceCapsule(trace_t *result, const vec_t *start, const vec_t *mins, const vec_t *maxs, const vec_t *end, int skipNumber, int mask);
++extern void G_PlayerEvent(int clientNum, int event);
++extern void G_TraceCapsule(trace_t *results, const vec_t *start, const vec_t *mins, const vec_t *maxs, const vec_t *end, int passEntityNum, int contentmask);
++extern int SV_PointContents(const vec_t *p, int passEntityNum, int contentmask);
+ extern pmoveHandler_t pmoveHandlers[2];
+ extern viewLerpWaypoint_t viewLerp_CrouchProne[13];
+ extern viewLerpWaypoint_t viewLerp_CrouchStand[10];
+@@ -112,8 +112,8 @@ extern void Mantle_CapView(playerState_t *ps);
+ extern void AngleVectors(const vec_t *angles, vec_t *forward, vec_t *right, vec_t *up);
+ extern void Sys_SnapVector(vec_t *v);
+ 
+-extern int Jump_ActivateSlowdown(playerState_t *ps);
+-extern int PM_ExitAimDownSight(playerState_t *ps);
++extern void Jump_ActivateSlowdown(playerState_t *ps);
++extern void PM_ExitAimDownSight(playerState_t *ps);
+ extern int BG_PlayAnim(playerState_t *ps, int animNum, int bodyPart, int forceDuration, qboolean setTimer, qboolean isContinue, qboolean force);
+ extern float PitchForYawOnNormal(float fYaw, const vec_t *normal);
+ extern const dvar_t *bg_fallDamageMinHeight;
+diff --git a/src/PC/cgame_mp/cg_compassfriendlies_mp.c b/src/PC/cgame_mp/cg_compassfriendlies_mp.c
+index c41453a..fe2683d 100644
+--- a/src/PC/cgame_mp/cg_compassfriendlies_mp.c
++++ b/src/PC/cgame_mp/cg_compassfriendlies_mp.c
+@@ -19,7 +19,7 @@ extern const dvar_t **dvar_compassFade;
+ extern float CG_FadeHudMenu(const dvar_t *fadeDvar, int displayStartTime, int duration);
+ extern void CG_UpdateCompPointerOrientation(void);
+ extern void CG_ApplySplitScreenCompassScale(float *x, float *y, float *w, float *h);
+-extern float UI_DrawHandlePic(float x, float y, float w, float h, int horzAlign, int vertAlign, const vec_t *color, MaterialHandle hMaterial);
++extern void UI_DrawHandlePic(float x, float y, float w, float h, int horzAlign, int vertAlign, const vec_t *color, MaterialHandle hMaterial);
+ extern void CG_DrawRotatedPic(float x, float y, float width, float height, int horzAlign, int vertAlign, float angle, const vec_t *color, MaterialHandle material);
+ extern const float vectoyaw(const vec_t *vec);
+ extern const float AngleNormalize360(const float angle);
+diff --git a/src/PC/cgame_mp/cg_consolecmds_mp.c b/src/PC/cgame_mp/cg_consolecmds_mp.c
+index cb903a5..12e8705 100644
+--- a/src/PC/cgame_mp/cg_consolecmds_mp.c
++++ b/src/PC/cgame_mp/cg_consolecmds_mp.c
+@@ -16,7 +16,7 @@ extern int CG_ScoreboardDisplayed(void);
+ extern int Cmd_Argc(void);
+ extern void CG_SetShellShockParmsFromDvars(byte *parms);
+ extern int CG_LoadShellShockDvars(const char *name);
+-extern void CG_SaveShellShockDvars(const char *name);
++extern qboolean CG_SaveShellShockDvars(const char *name);
+ extern float floorf(float x);
+ extern void Cmd_ArgsBuffer(char *buf, int bufSize);
+ extern int Com_sprintf(char *dest, int size, const char *fmt, ...);
+@@ -24,7 +24,7 @@ extern void CL_AddReliableCommand(const char *cmd);
+ extern const char *CG_Argv(int arg);
+ extern int I_stricmp(const char *s1, const char *s2);
+ extern void CL_AddCgameCommand(const char *cmdName);
+-extern void CL_Popup(const char *name);
++extern qboolean CL_Popup(const char *name);
+ extern const char *UI_SafeTranslateString(const char *key);
+ 
+ void CG_TargetCommand_f(void);
+diff --git a/src/PC/cgame_mp/cg_draw_mp.c b/src/PC/cgame_mp/cg_draw_mp.c
+index cf736c8..b734df1 100644
+--- a/src/PC/cgame_mp/cg_draw_mp.c
++++ b/src/PC/cgame_mp/cg_draw_mp.c
+@@ -82,7 +82,7 @@ extern Bool CL_IsRenderingSplitScreen(void);
+ extern void CL_SetUserCmdAimValues(const vec_t *angles);
+ extern void CL_SetUserCmdValue(int weapon, int offHandIndex, float sensitivity);
+ extern void CL_RenderScene(const void *refdef);
+-extern void CG_DrawShellShockSavedScreenBlend(float r, float g, float b);
++extern qboolean CG_DrawShellShockSavedScreenBlend(const shellshock_parms_t *parms, int start, int duration);
+ extern void CG_TileClear(void);
+ extern const char *UI_SafeTranslateString(const char *ref);
+ extern const char *UI_ReplaceConversionString(const char *sourceString, const char *replaceString);
+@@ -149,7 +149,7 @@ extern const vec_t colorBlue[4];
+ extern void Menus_CloseByName(void *dc, const char *name);
+ extern void *Menus_FindByName(void *dc, const char *name);
+ extern void Window_AddDynamicFlags(void *window, int flags);
+-extern int Window_RemoveDynamicFlags(void *window, int flags);
++extern void Window_RemoveDynamicFlags(void *window, int flags);
+ extern void CG_MenuShowNotify(int menuToShow);
+ extern float CG_CalcPlayerHealth(void);
+ extern Bool CG_CheckPlayerForLowAmmo(void);
+@@ -816,7 +816,7 @@ after_buttons:
+     if (!menu) {
+         return 0;
+     }
+-    return Window_RemoveDynamicFlags(menu, 4);
++    return (Window_RemoveDynamicFlags(menu, 4), 0);
+ }
+ 
+ static unsigned int CG_DrawSoundOverlay(void)
+@@ -1076,10 +1076,7 @@ void CG_DrawActive(void)
+     CL_RenderScene(&cg->refdef);
+ 
+     if (!CL_IsRenderingSplitScreen()) {
+-        CG_DrawShellShockSavedScreenBlend(
+-            *(float *)&cg->shellshock.parms,
+-            *(float *)&cg->shellshock.startTime,
+-            *(float *)&cg->shellshock.duration);
++        CG_DrawShellShockSavedScreenBlend(cg->shellshock.parms, cg->shellshock.startTime, cg->shellshock.duration);
+     }
+ 
+     CG_TileClear();
+diff --git a/src/PC/cgame_mp/cg_ents_mp.c b/src/PC/cgame_mp/cg_ents_mp.c
+index a512144..fce91c6 100644
+--- a/src/PC/cgame_mp/cg_ents_mp.c
++++ b/src/PC/cgame_mp/cg_ents_mp.c
+@@ -11,7 +11,7 @@ extern void *BG_GetWeaponDef(int weapIndex);
+ extern void *XAnimCreateTree(void *anims, void *Alloc);
+ extern struct XAnim_s *XAnimCreateAnims(const char *debugName, int size, void *Alloc);
+ extern void XAnimBlend(struct XAnim_s *anims, unsigned int animIndex, const char *name, unsigned int children, unsigned int num, unsigned int flags);
+-extern void XAnimPrecache(const char *name, void *Alloc);
++extern XAnimParts *XAnimPrecache(const char *name, void *Alloc);
+ extern void XAnimCreate(struct XAnim_s *anims, unsigned int animIndex, const char *name);
+ extern void *Com_GetClientDObj(int entityNum, int localClientNum);
+ extern void Com_ClientDObjCreate(DObjModel_s *dobjModels, int numModels, struct XAnimTree_s *tree, int handle);
+@@ -22,9 +22,9 @@ extern void CG_RegisterItemVisuals(int itemNum);
+ extern void Com_Error(int code, const char *fmt, ...);
+ extern float AngleSubtract(float a1, float a2);
+ extern float LerpAngle(float from, float to, float frac);
+-extern void DObjSetControlTagAngles(void *obj, int *partBits, unsigned int tagName, float *angles);
++extern qboolean DObjSetControlTagAngles(void *obj, int *partBits, unsigned int tagName, float *angles);
+ extern void *DObjGetTree(void *obj);
+-extern void XAnimSetCompleteGoalWeightKnobAll(void *tree, int animIndex, float goalWeight, float goalTime, float rate, int notifyType, int notifyClient);
++extern int XAnimSetCompleteGoalWeightKnobAll(XAnimTree *tree, unsigned int animIndex, unsigned int rootIndex, float goalWeight, float goalTime, float rate, unsigned int notifyName, int bRestart);
+ extern void BG_Player_DoControllers(const struct DObj_s *pDObj, const entityState_t *es, int *partBits, clientInfo_t *ci, int frametime);
+ extern int DObjGetClientNotifyList(XAnimNotify **notifyList);
+ extern int stricmp(const char *s1, const char *s2);
+@@ -52,8 +52,9 @@ extern void MatrixTransformVector43(const float *in1, const float (*in2)[3], flo
+ extern int BG_GetNumWeapons(void);
+ extern int CG_PlaySoundAlias(int entitynum, const vec_t *origin, snd_alias_list_t *aliasList);
+ extern int FX_GetBoneIndex(int entNum, unsigned int bone);
++extern void Vec3Cross(const vec_t *a, const vec_t *b, vec_t *out);
+ extern void FX_PlayEntityEffect(EffectTemplate *fx, const vec_t *org, vec3_t *axis, const FxBoltInfo *bolt);
+-extern void FX_PlayEffect(EffectTemplate *fx, const vec_t *org, const vec_t *fwd, ...);
++extern void FX_PlayEffect(EffectTemplate *fx, const vec_t *org, const vec_t *fwd);
+ extern void FX_PlaySimpleEffect(EffectTemplate *fx, const vec_t *org);
+ extern void Com_Printf(const char *fmt, ...);
+ extern void ByteToDir(const int b, vec_t *dir);
+@@ -185,7 +186,7 @@ static void CG_mg42_DoControllers(const centity_t *cent, int *partBits)
+         float goalWeight = 1.0f;
+         float goalTime = 0.1f;
+         float rate = 1.0f;
+-        XAnimSetCompleteGoalWeightKnobAll(tree, animIndex, goalWeight, goalTime, rate, 0, 0);
++        XAnimSetCompleteGoalWeightKnobAll(tree, animIndex, 0, goalWeight, goalTime, rate, 0, 0);
+     }
+ }
+ 
+@@ -850,8 +851,17 @@ static void CG_PlayLoopedFx(centity_t *cent)
+             up[0] += scale * forward[0];
+             up[1] += scale * forward[1];
+             up[2] += scale * forward[2];
+-            Vec3Normalize(up);
+-            FX_PlayEffect(fx, cent->lerpOrigin, forward, up);
++            if (Vec3Normalize(up) > 0.0f) {
++                vec3_t axis[3] = {
++                    { forward[0], forward[1], forward[2] },
++                    { 0.0f, 0.0f, 0.0f },
++                    { up[0], up[1], up[2] }
++                };
++                Vec3Cross(axis[2], axis[0], axis[1]);
++                FX_PlayEntityEffect(fx, cent->lerpOrigin, axis, NULL);
++            } else {
++                FX_PlayEffect(fx, cent->lerpOrigin, forward);
++            }
+         } else {
+             FX_PlayEffect(fx, cent->lerpOrigin, forward);
+         }
+diff --git a/src/PC/cgame_mp/cg_event_mp.c b/src/PC/cgame_mp/cg_event_mp.c
+index b958e56..9bb21f6 100644
+--- a/src/PC/cgame_mp/cg_event_mp.c
++++ b/src/PC/cgame_mp/cg_event_mp.c
+@@ -17,10 +17,10 @@ extern void Com_DPrintf(const char *msg, ...);
+ extern void Com_Error(int level, const char *msg, ...);
+ extern void *BG_GetWeaponDef(int weapon);
+ extern int BG_WeaponIsClipOnly(int weapon);
+-extern void CG_PlayEntitySoundAlias(int entNum, int alias);
++extern int CG_PlayEntitySoundAlias(int entNum, int alias);
+ extern int CG_PlaySoundAlias(int entNum, const vec_t *origin, snd_alias_list_t *alias);
+ extern int CG_PlaySoundAliasByName(int entNum, const vec_t *origin, const char *name);
+-extern void CG_PlaySoundAliasAsMasterByName(int entNum, void *origin, const char *name);
++extern int CG_PlaySoundAliasAsMasterByName(int entNum, void *origin, const char *name);
+ extern void CG_FireWeapon(centity_t *cent, int weaponId, int hand);
+ extern void CG_EjectWeaponBrass(entityState_t *es, int weaponId);
+ extern void CG_PrepOffHand(entityState_t *es, int weaponId, int eventParm);
+@@ -35,9 +35,9 @@ extern void CG_StartShakeCamera(float scale, int duration, const vec_t *src, flo
+ extern void CG_BulletHitEvent(int otherEntNum, void *position, void *dir, void *reflect, int surfType, int event);
+ extern void CG_BulletHitClientEvent(int otherEntNum, void *position, int surfType, int event);
+ extern void CG_CompassAddWeaponPingInfo(void *ent, void *position, int duration);
+-extern unsigned int CG_PriorityCenterPrint(const char *msg, float scale, int priority);
++extern void CG_PriorityCenterPrint(const char *msg, float scale, int priority);
+ extern void CL_DeathMessagePrint(const char *attackerName, float *attackerColor, const char *targetName, float *victimColor, const char *iconShader, float iconWidth, float iconHeight, float *iconColor, int iconHorzFlip);
+-extern float CG_DrawScoreboard_GetTeamColor(int team, float *color);
++extern void CG_DrawScoreboard_GetTeamColor(int team, float *color);
+ extern void CL_SetADS(int val);
+ extern void CG_CalcEntityLerpPositions(centity_t *cent);
+ extern void CG_CheckOpenWaitingScriptMenu(void);
+diff --git a/src/PC/cgame_mp/cg_newDraw_mp.c b/src/PC/cgame_mp/cg_newDraw_mp.c
+index 3f2701c..720ed62 100644
+--- a/src/PC/cgame_mp/cg_newDraw_mp.c
++++ b/src/PC/cgame_mp/cg_newDraw_mp.c
+@@ -75,14 +75,14 @@ extern int Com_sprintf(char *dest, int size, const char *fmt, ...);
+ extern int UI_TextWidth(const char *text, int maxChars, FontHandle font, float fontScale);
+ extern int UI_TextHeight(FontHandle font, float fontScale);
+ extern void UI_DrawText(const char *text, int maxChars, FontHandle font, float x, float y, int horzAlign, int vertAlign, float scale, const vec_t *color, int style);
+-extern float UI_DrawHandlePic(float x, float y, float w, float h, int horzAlign, int vertAlign, const vec_t *color, MaterialHandle material);
++extern void UI_DrawHandlePic(float x, float y, float w, float h, int horzAlign, int vertAlign, const vec_t *color, MaterialHandle material);
+ extern const char *SEH_StringEd_GetString(const char *pszReference);
+ extern void Com_Error(errorParm_t code, const char *fmt, ...);
+ extern void Com_Printf(const char *fmt, ...);
+ extern void I_strncat(char *dest, int maxlen, const char *src);
+ extern qboolean CG_ScoreboardDisplayed(void);
+-extern int CG_ScrollScoreboardUp(void);
+-extern int CG_ScrollScoreboardDown(void);
++extern void CG_ScrollScoreboardUp(void);
++extern void CG_ScrollScoreboardDown(void);
+ extern float *CG_FadeColor(int startMsec, int totalMsec, int fadeMsec);
+ extern qboolean GetCommandHasBinding(const char *command);
+ extern void Dvar_GetUnpackedColor(const dvar_t *dvar, vec_t *expandedColor);
+@@ -94,7 +94,7 @@ extern void CG_DrawOffHandName(rectDef_s *rect, struct Font_s *font, float scale
+ extern void CG_DrawOffHandIcon(rectDef_s *rect, float scale, vec_t *color, MaterialHandle material, int weaponType);
+ extern void CG_DrawOffHandHighlight(rectDef_s *rect, float scale, vec_t *color, MaterialHandle material, int weaponType);
+ extern void CG_DrawOffHandAmmo(rectDef_s *rect, struct Font_s *font, float scale, vec_t *color, int textStyle, int weaponType);
+-extern unsigned int CG_DrawTeamBackground(float x, float y, float w, float h, float alpha, int team);
++extern void CG_DrawTeamBackground(float x, float y, float w, float h, float alpha, int team);
+ 
+ enum {
+     CG_PLAYER_AMMO_VALUE = 5,
+diff --git a/src/PC/cgame_mp/cg_players_mp.c b/src/PC/cgame_mp/cg_players_mp.c
+index 90a0e87..0e567b8 100644
+--- a/src/PC/cgame_mp/cg_players_mp.c
++++ b/src/PC/cgame_mp/cg_players_mp.c
+@@ -13,7 +13,7 @@ COD2_ASSERT_FIELD(WeaponDef, fAnimHorRotateInc, 0x564);
+ extern void *Com_GetClientDObj(int clientNum, int localClientNum);
+ extern void BG_UpdatePlayerDObj(void *obj, entityState_t *es, byte *ci, int p4);
+ extern void BG_PlayerAnimation(void *obj, entityState_t *es, byte *ci);
+-extern void XAnimClearTreeGoalWeights(void *pAnimTree, unsigned short animIndex, int flags);
++extern void XAnimClearTreeGoalWeights(XAnimTree *tree, unsigned int animIndex, float blendTime);
+ extern void XAnimSetCompleteGoalWeight(void *pAnimTree, unsigned short animIndex, float goalWeight, float goalTime, float rate, int p6, int p7, int p8);
+ extern void Com_Printf(const char *fmt, ...);
+ extern void AnglesToAxis(float *angles, float *axis);
+@@ -22,7 +22,7 @@ extern void CG_AddPlayerWeapon(byte *body, int unused, centity_t *cent, int flag
+ extern qboolean CG_DObjGetWorldTagPos(centity_t *cent, void *obj, unsigned short tag, float *origin);
+ extern void CL_DrawSprite(MaterialHandle material, byte *rgbaColor, float *origin, float radius, float minScreenRadius, int flags);
+ extern void XAnimClearTreeGoalWeightsStrict(void *pAnimTree, unsigned int animIndex, float blendTime);
+-extern void XAnimSetGoalWeight(void *pAnimTree, unsigned short animIndex, float goalWeight, float goalTime, float rate, int p6, int p7, int p8);
++extern int XAnimSetGoalWeight(void *pAnimTree, unsigned short animIndex, float goalWeight, float goalTime, float rate, int p6, int p7, int p8);
+ extern float XAnimGetWeight(void *pAnimTree, unsigned short animIndex);
+ extern int XAnimGetNumChildren(void *pXAnims, unsigned short animIndex);
+ extern unsigned short XAnimGetChildAt(void *pXAnims, unsigned short parentIndex, int childNum);
+diff --git a/src/PC/cgame_mp/cg_predict_mp.c b/src/PC/cgame_mp/cg_predict_mp.c
+index aa16822..6cf8ea9 100644
+--- a/src/PC/cgame_mp/cg_predict_mp.c
++++ b/src/PC/cgame_mp/cg_predict_mp.c
+@@ -16,13 +16,13 @@ static centity_t *cg_triggerEntities[256];
+ extern int CM_PointContents(const vec_t *point, unsigned int model);
+ extern int CM_TransformedPointContents(const vec_t *point, unsigned int model, const vec_t *origin, const vec_t *angles);
+ extern int CM_ContentsOfModel(unsigned int model);
+-extern void CM_BoxTrace(trace_t *results, const vec_t *start, const vec_t *end, const vec_t *mins, const vec_t *maxs, unsigned int model, int brushmask);
++extern int CM_BoxTrace(trace_t *results, const vec_t *start, const vec_t *end, const vec_t *mins, const vec_t *maxs, unsigned int model, int brushmask);
+ extern unsigned int CM_TempBoxModel(const vec_t *mins, const vec_t *maxs, int capsule);
+-extern void CM_TransformedBoxTraceExternal(trace_t *results, const vec_t *start, const vec_t *end, const vec_t *mins, const vec_t *maxs, unsigned int model, int brushmask, const vec_t *origin, const vec_t *angles);
++extern int CM_TransformedBoxTraceExternal(trace_t *results, const vec_t *start, const vec_t *end, const vec_t *mins, const vec_t *maxs, unsigned int model, int brushmask, const vec_t *origin, const vec_t *angles);
+ extern float CM_RadiusOfModel(unsigned int model);
+ extern int CL_GetCurrentCmdNumber(void);
+ extern qboolean CL_GetUserCmd(int cmdNumber, usercmd_t *ucmd);
+-extern void PM_UpdateViewAngles(playerState_t *ps, const usercmd_t *cmd, int, int);
++extern void PM_UpdateViewAngles(playerState_t *ps, float msec, usercmd_t *cmd, int handler);
+ extern float LerpAngle(float from, float to, float frac);
+ extern void Pmove(pmove_t *pm);
+ extern void CG_TransitionPlayerState(playerState_t *ps, playerState_t *ops);
+@@ -130,7 +130,7 @@ static void CG_InterpolatePlayerState(qboolean grabAngles)
+     if (grabAngles) {
+         int cmdNum = CL_GetCurrentCmdNumber();
+         CL_GetUserCmd(cmdNum, &cmd);
+-        PM_UpdateViewAngles(out, &cmd, 0, 0);
++        PM_UpdateViewAngles(out, (float)(cmd.serverTime - out->commandTime), &cmd, 0);
+     }
+ 
+     if (next->serverTime <= prev->serverTime)
+diff --git a/src/PC/cgame_mp/cg_scoreboard_mp.c b/src/PC/cgame_mp/cg_scoreboard_mp.c
+index 1d80dce..bb798e2 100644
+--- a/src/PC/cgame_mp/cg_scoreboard_mp.c
++++ b/src/PC/cgame_mp/cg_scoreboard_mp.c
+@@ -10,7 +10,7 @@ extern const dvar_t *cg_paused;
+ extern struct Material *CL_RegisterMaterialNoMip(const char *name, int imageTrack);
+ extern const char *Dvar_GetString(const char *dvarName);
+ extern void Dvar_GetUnpackedColorByName(const char *dvarName, vec_t *color);
+-extern float UI_DrawHandlePic(float x, float y, float w, float h, int horzAlign, int vertAlign, const vec_t *color, MaterialHandle material);
++extern void UI_DrawHandlePic(float x, float y, float w, float h, int horzAlign, int vertAlign, const vec_t *color, MaterialHandle material);
+ extern void UI_DrawText(const char *text, int maxChars, void *font, float x, float y, int horzAlign, int vertAlign, float scale, float *color, int style);
+ extern int UI_TextWidth(const char *text, int maxChars, void *font, float scale);
+ extern int UI_TextHeight(void *font, float scale);
+diff --git a/src/PC/cgame_mp/cg_shellshock.c b/src/PC/cgame_mp/cg_shellshock.c
+index f577c84..c7ffad5 100644
+--- a/src/PC/cgame_mp/cg_shellshock.c
++++ b/src/PC/cgame_mp/cg_shellshock.c
+@@ -60,9 +60,9 @@ extern void SND_SetEnvironmentEffects(int type, const char *name, float drylevel
+ extern void SND_DeactivateChannelVolumes(int type, int flags);
+ extern void SND_DeactivateEnvironmentEffects(int type, int flags);
+ extern void *CL_PickSoundAlias(const char *name);
+-extern void SND_PlayBlendedSoundAliases(void *alias0, void *alias1, float fade, int channel, int entity, int flags, int loop);
+-extern void SND_PlaySoundAlias(void *alias, int channel, int entity, int duration, int loop);
+-extern void CL_CapTurnRate(int min_rate, int max_rate);
++extern int SND_PlayBlendedSoundAliases(void *alias0, void *alias1, float fade, int channel, int entity, int flags, int loop);
++extern int SND_PlaySoundAlias(void *alias, int channel, int entity, int duration, int loop);
++extern void CL_CapTurnRate(float maxPitchSpeed, float maxYawSpeed);
+ extern void CL_SetUserCmdInShellshock(int inShellshock);
+ 
+ static inline float dvar_get_float(byte *dvar_pp)
+@@ -543,7 +543,7 @@ check_mouse: {
+             cgp = cg;
+             cgp->shellshock.sensitivity = parms->mouse.sensitivity;
+ 
+-            CL_CapTurnRate(*(int *)&parms->mouse.maxPitchSpeed, *(int *)&parms->mouse.maxYawSpeed);
++            CL_CapTurnRate(parms->mouse.maxPitchSpeed, parms->mouse.maxYawSpeed);
+         } else if (timeSinceStart2 <= 0) {
+ 
+             cgp = cg;
+@@ -556,7 +556,7 @@ check_mouse: {
+ 
+                 cgp = cg;
+                 cgp->shellshock.sensitivity = parms->mouse.sensitivity;
+-                CL_CapTurnRate(*(int *)&parms->mouse.maxPitchSpeed, *(int *)&parms->mouse.maxYawSpeed);
++                CL_CapTurnRate(parms->mouse.maxPitchSpeed, parms->mouse.maxYawSpeed);
+             } else {
+ 
+                 cgp = cg;
+@@ -565,7 +565,7 @@ check_mouse: {
+ 
+                 float minRate = parms->mouse.maxPitchSpeed / t;
+                 float maxRate = parms->mouse.maxYawSpeed / t;
+-                CL_CapTurnRate(*(int *)&minRate, *(int *)&maxRate);
++                CL_CapTurnRate(minRate, maxRate);
+             }
+         }
+     }
+diff --git a/src/PC/cgame_mp/cg_view_mp.c b/src/PC/cgame_mp/cg_view_mp.c
+index a3e8173..9b23291 100644
+--- a/src/PC/cgame_mp/cg_view_mp.c
++++ b/src/PC/cgame_mp/cg_view_mp.c
+@@ -77,7 +77,7 @@ extern float BG_GetVerticalBobFactor(const void *ps, float bobCycle, float xyspe
+ extern float BG_GetHorizontalBobFactor(const void *ps, float bobCycle, float xyspeed, float bobMax);
+ extern void BG_CalculateViewAngles(viewState_t *vs, vec_t *angles);
+ extern void AddLeanToPosition(vec_t *origin, float viewAngle, float leanFrac, float maxStand, float maxCrouch);
+-extern void CG_ShakeCamera(void);
++extern unsigned int CG_ShakeCamera(void);
+ extern void CG_PerturbCamera(void);
+ extern void AnglesToAxis(const vec_t *angles, void *axis);
+ 
+diff --git a/src/PC/cgame_mp/cg_weapons.c b/src/PC/cgame_mp/cg_weapons.c
+index 2da7e99..ab37307 100644
+--- a/src/PC/cgame_mp/cg_weapons.c
++++ b/src/PC/cgame_mp/cg_weapons.c
+@@ -26,10 +26,10 @@ extern void CG_SetWeaponDefToDefaultWeapon(int weaponNum);
+ extern void SCR_UpdateScreen(void);
+ extern struct XAnim_s *XAnimCreateAnims(const char *debugName, int size, void *Alloc);
+ extern void XAnimBlend(struct XAnim_s *anims, unsigned int animIndex, const char *name, unsigned int children, unsigned int num, unsigned int flags);
+-extern void XAnimPrecache(const char *name, void *Alloc);
++extern XAnimParts *XAnimPrecache(const char *name, void *Alloc);
+ extern void XAnimCreate(struct XAnim_s *anims, unsigned int animIndex, const char *name);
+ extern void *XAnimCreateTree(void *anims, void *Alloc);
+-extern void XAnimClearTreeGoalWeights(void *tree, int animIndex, int recursive);
++extern void XAnimClearTreeGoalWeights(XAnimTree *tree, unsigned int animIndex, float blendTime);
+ extern int XAnimSetGoalWeight(void *tree, unsigned int animIndex, float goalWeight, float goalTime, float rate, unsigned int notifyName, unsigned int notifyType, int bRestart);
+ extern void XAnimSetTime(void *tree, int animIndex, float time);
+ extern int XAnimIsLooped(struct XAnim_s *anims, int animIndex);
+diff --git a/src/PC/cgame_mp/offhandweapons_mp.c b/src/PC/cgame_mp/offhandweapons_mp.c
+index 4a8fc71..00cc88a 100644
+--- a/src/PC/cgame_mp/offhandweapons_mp.c
++++ b/src/PC/cgame_mp/offhandweapons_mp.c
+@@ -11,7 +11,7 @@ extern int BG_GetFirstEquippedOffhand(void *ps, int weaponType);
+ extern float CG_FadeHudMenu(void *hud, int val, int time);
+ extern void UI_DrawText(const char *text, int maxChars, void *font, float x, float y, int horzAlign, int vertAlign, float scale, const float *color, int textStyle);
+ extern const char *UI_SafeTranslateString(const char *str);
+-extern void CG_PlayEntitySoundAlias(int entNum, int soundAlias);
++extern int CG_PlayEntitySoundAlias(int entNum, int soundAlias);
+ extern int CG_PlaySoundAlias(int entNum, const vec_t *origin, snd_alias_list_t *soundAlias);
+ extern qboolean CG_DObjGetWorldTagPos(void *cent, void *dobj, unsigned short tag, float *origin);
+ extern int CG_DObjGetViewModelTagPos(void *dobj, unsigned short tag, float *origin);
+diff --git a/src/PC/client_mp/cl_input.c b/src/PC/client_mp/cl_input.c
+index 24e292f..fb6bb9f 100644
+--- a/src/PC/client_mp/cl_input.c
++++ b/src/PC/client_mp/cl_input.c
+@@ -56,7 +56,7 @@ extern void CL_SendCmdInternal(void);
+ extern Bool PM_IsBinocularsADS(const playerState_t *ps);
+ extern const signed char ClampChar(const int i);
+ extern float sqrtf(float x);
+-extern qboolean Sys_IsLANAddress(int addr0, int addr1, int addr2);
++extern qboolean Sys_IsLANAddress(netadr_t adr);
+ extern struct clientStatic_t cls;
+ extern int com_frameTime;
+ extern unsigned int frame_msec;
+@@ -1489,7 +1489,6 @@ void CL_SendCmdInternal(void)
+     clientConnection_t *clc;
+     clientActive_t *cl;
+     outPacket_t *outPacket;
+-    const int *serverAddrWords;
+     int connectElapsed;
+ 
+     clc = *(clientConnection_t **)imp_clc;
+@@ -1514,8 +1513,7 @@ void CL_SendCmdInternal(void)
+             goto not_ready;
+     }
+ 
+-    serverAddrWords = (const int *)&clc->serverAddress;
+-    if (clc->serverAddress.type == NA_LOOPBACK || Sys_IsLANAddress(serverAddrWords[0], serverAddrWords[1], serverAddrWords[2])) {
++    if (clc->serverAddress.type == NA_LOOPBACK || Sys_IsLANAddress(clc->serverAddress)) {
+         CL_WritePacket();
+         return;
+     }
+diff --git a/src/PC/client_mp/cl_main_mp.c b/src/PC/client_mp/cl_main_mp.c
+index d3037b8..8658196 100644
+--- a/src/PC/client_mp/cl_main_mp.c
++++ b/src/PC/client_mp/cl_main_mp.c
+@@ -58,7 +58,7 @@ extern void FS_FCloseFile(fileHandle_t f);
+ extern void MSG_WriteReliableCommandToBuffer(const char *cmd, char *buf, int bufSize);
+ extern int FS_Write(const void *buffer, int len, int f);
+ extern void CL_ShutdownCGame(void);
+-extern void CL_ShutdownUI(void);
++extern qboolean CL_ShutdownUI(void);
+ extern void Dvar_SetInt(const dvar_t *dvar, int value);
+ extern void Dvar_SetBool(const dvar_t *dvar, int value);
+ extern void Dvar_SetString(const dvar_t *dvar, const char *value);
+@@ -146,7 +146,7 @@ extern qboolean FS_ConditionalRestart(int checksumFeed);
+ extern void FS_Restart(int checksumFeed);
+ extern const char *FS_ReferencedIwdPureChecksums(void);
+ extern int FS_CompareIwds(char *buf, int bufLen, int flag);
+-extern void FS_ShiftStr(const char *name, int shift);
++extern char *FS_ShiftStr(const char *name, int shift);
+ extern void MSG_Init(void *msg, void *data, int length);
+ extern void MSG_WriteLong(void *msg, int value);
+ extern void MSG_WriteShort(void *msg, int value);
+@@ -165,9 +165,9 @@ extern void CL_Netchan_AddOOBProfilePacket(int size);
+ extern void CL_Netchan_Decode(byte *data, int len);
+ extern void CL_Netchan_SendOOBPacket(int len, const void *data, netadr_t to);
+ extern int CL_CDKeyValidate(const char *cdkey, const char *checksum);
+-extern int CL_ServerInfoPacket(netadr_t from, msg_t *msg, int time);
+-extern int CL_ServerStatusResponse(netadr_t from, msg_t *msg);
+-extern int CL_ServersResponsePacket(netadr_t from, msg_t *msg);
++extern void CL_ServerInfoPacket(netadr_t from, msg_t *msg, int time);
++extern void CL_ServerStatusResponse(netadr_t from, msg_t *msg);
++extern void CL_ServersResponsePacket(netadr_t from, msg_t *msg);
+ extern const char *CL_GetConfigString(int index);
+ extern void CL_ParseServerMessage(msg_t *msg);
+ extern void CL_ArchiveClientState(void *memFile);
+@@ -182,7 +182,7 @@ extern void *Z_MallocInternal(int size);
+ extern void *Z_VirtualAllocInternal(int size);
+ extern void Z_VirtualFreeInternal(void *ptr);
+ extern void CG_CalculateFPS(void);
+-extern void Voice_GetLocalVoiceData(void *dest);
++extern int Voice_GetLocalVoiceData(void *dest);
+ extern void Voice_Playback(void);
+ extern void SEH_UpdateLanguageInfo(void);
+ extern const char *SEH_LocalizeTextMessage(const char *ref, const char *defaultText, int flags);
+diff --git a/src/PC/client_mp/cl_main_pc_mp.c b/src/PC/client_mp/cl_main_pc_mp.c
+index db43ea1..bf4b741 100644
+--- a/src/PC/client_mp/cl_main_pc_mp.c
++++ b/src/PC/client_mp/cl_main_pc_mp.c
+@@ -35,9 +35,9 @@ extern void Com_Printf(const char *fmt, ...);
+ extern int I_stricmp(const char *s0, const char *s1);
+ extern int I_strnicmp(const char *s0, const char *s1, size_t n);
+ extern int Com_AddToString(const char *add, char *msg, int len, int maxlen, qboolean mayAddQuotes);
+-extern void CL_Netchan_SendOOBPacket(int len, const char *data, int type, int addr0, int addr1);
++extern void CL_Netchan_SendOOBPacket(int iLength, const void *pData, netadr_t to);
+ extern int NET_StringToAdr(const char *s, netadr_t *a);
+-extern int NET_OutOfBandPrint(int type, int addr0, int addr1, int addr2, const char *data);
++extern Bool NET_OutOfBandPrint(netsrc_t sock, netadr_t adr, const char *data);
+ extern int Com_sprintf(char *dest, int size, const char *fmt, ...);
+ extern int Sys_Milliseconds(void);
+ extern int sscanf(const char *str, const char *format, ...);
+@@ -48,7 +48,7 @@ extern void SND_StopSounds(int a);
+ extern void SV_Frame(int a);
+ extern void CL_Disconnect(void);
+ extern void Con_Close(void);
+-extern qboolean NET_IsLocalAddress(int addr0, int addr1, int addr2);
++extern qboolean NET_IsLocalAddress(netadr_t adr);
+ extern void UI_CloseAll(void);
+ extern void SCR_UpdateScreen(void);
+ extern void Com_Error(int level, const char *fmt, ...);
+@@ -419,7 +419,7 @@ void CL_Rcon_f(void)
+ 
+     {
+         int msgLen = strlen(message);
+-        CL_Netchan_SendOOBPacket(msgLen, message, sendAdr.type, *(int *)sendAdr.ip, *(int *)&sendAdr.port);
++        CL_Netchan_SendOOBPacket(msgLen, message, sendAdr);
+     }
+ }
+ 
+@@ -611,7 +611,7 @@ void CL_GlobalServers_f(void)
+         *(short *)(buffptr + 4) = 0x6f;
+     }
+ 
+-    NET_OutOfBandPrint(1, to.type, *(int *)to.ip, *(int *)&to.port, command);
++    NET_OutOfBandPrint(1, to, command);
+ }
+ 
+ void CL_ServersResponsePacket(netadr_t from, msg_t *msg)
+@@ -874,7 +874,7 @@ fill_slot:
+         CL_SetServerInfoByAddress(entry->adr, NULL, 0);
+     }
+ 
+-    NET_OutOfBandPrint(0, to.type, *(int *)to.ip, *(int *)&to.port, (const char *)"getinfo xxx");
++    NET_OutOfBandPrint(0, to, (const char *)"getinfo xxx");
+ 
+ }
+ 
+@@ -950,7 +950,7 @@ void CL_Connect_f(void)
+         }
+     }
+ 
+-    if (!NET_IsLocalAddress(*(int *)&clc->serverAddress, *(int *)clc->serverAddress.ip, *(int *)&clc->serverAddress.port)) {
++    if (!NET_IsLocalAddress(clc->serverAddress)) {
+ 
+         unsigned int crc = 0;
+         byte *cdkey = (byte *)imp_cl_cdkey;
+@@ -985,7 +985,7 @@ void CL_Connect_f(void)
+         clc = *(clientConnection_t **)imp_clc;
+         clcConn = (clientConnection_t *)clc;
+ 
+-        if (NET_IsLocalAddress(*(int *)&clcConn->serverAddress, *(int *)clcConn->serverAddress.ip, *(int *)&clcConn->serverAddress.port)) {
++        if (NET_IsLocalAddress(clcConn->serverAddress)) {
+             clcConn->state = 4;
+         } else {
+             clcConn = *(clientConnection_t **)imp_clc;
+@@ -1099,7 +1099,7 @@ found_entry:
+             serverStatus->time = 0;
+             serverStatus->startTime = Sys_Milliseconds();
+ 
+-            NET_OutOfBandPrint(0, to.type, *(int *)to.ip, *(int *)&to.port, (const char *)"getstatus");
++            NET_OutOfBandPrint(0, to, (const char *)"getstatus");
+             return 0;
+         }
+     }
+@@ -1114,7 +1114,7 @@ found_entry:
+     serverStatus->startTime = Sys_Milliseconds();
+     serverStatus->time = 0;
+ 
+-    NET_OutOfBandPrint(0, to.type, *(int *)to.ip, *(int *)&to.port, (const char *)"getstatus");
++    NET_OutOfBandPrint(0, to, (const char *)"getstatus");
+     return 0;
+ }
+ 
+@@ -1144,7 +1144,7 @@ void CL_ServerStatus_f(void)
+     if (!NET_StringToAdr(serverAddr, &to))
+         return;
+ 
+-    NET_OutOfBandPrint(0, to.type, *(int *)to.ip, *(int *)&to.port, (const char *)"getstatus");
++    NET_OutOfBandPrint(0, to, (const char *)"getstatus");
+ 
+     {
+         for (i = 0; i < 16; i++) {
+diff --git a/src/PC/client_mp/cl_net_chan_mp.c b/src/PC/client_mp/cl_net_chan_mp.c
+index e31114e..6c62fd2 100644
+--- a/src/PC/client_mp/cl_net_chan_mp.c
++++ b/src/PC/client_mp/cl_net_chan_mp.c
+@@ -27,7 +27,7 @@ extern void NetProf_UpdateStatistics(netProfileStream_t *stream);
+ extern int Com_sprintf(char *dest, int size, const char *fmt, ...);
+ extern void Com_Printf(const char *fmt, ...);
+ extern void CL_DrawString(int x, int y, const char *str, int color, int size);
+-extern void NET_SendPacket(netsrc_t sock, int length, const void *data, netadr_t to);
++extern Bool NET_SendPacket(netsrc_t sock, int length, const void *data, netadr_t to);
+ static int cl_decode_count = 0;
+ 
+ void CL_Netchan_Decode(byte *data, int size);
+diff --git a/src/PC/client_mp/cl_parse_mp.c b/src/PC/client_mp/cl_parse_mp.c
+index 46d5236..4f7343e 100644
+--- a/src/PC/client_mp/cl_parse_mp.c
++++ b/src/PC/client_mp/cl_parse_mp.c
+@@ -74,7 +74,7 @@ extern void Con_Close(void);
+ extern void CL_ClearState(void);
+ extern void CL_SystemInfoChanged(void);
+ extern qboolean FS_ConditionalRestart(int checksumFeed);
+-extern qboolean Sys_IsLANAddress(int addr0, int addr1, int addr2);
++extern qboolean Sys_IsLANAddress(netadr_t adr);
+ extern void CL_RequestAuthorization(void);
+ extern void CL_InitDownloads(void);
+ extern void CL_AddReliableCommand(const char *cmd);
+@@ -270,7 +270,7 @@ void CL_ParseGamestate(msg_t *msg)
+     FS_ConditionalRestart(clc->checksumFeed);
+ 
+     if (net_lanauthorize->current.enabled == 0) {
+-        if (Sys_IsLANAddress(*(int *)&clc->serverAddress, *(int *)((byte *)&clc->serverAddress + 4), *(int *)((byte *)&clc->serverAddress + 8))) {
++        if (Sys_IsLANAddress(clc->serverAddress)) {
+ 
+             CL_InitDownloads();
+             Dvar_SetInt(cl_paused, 0);
+diff --git a/src/PC/game_mp/g_active_mp.c b/src/PC/game_mp/g_active_mp.c
+index 27b004e..75a852d 100644
+--- a/src/PC/game_mp/g_active_mp.c
++++ b/src/PC/game_mp/g_active_mp.c
+@@ -1,5 +1,6 @@
+ #include "common_types.h"
+ #include "imports.h"
++extern void Com_Printf(const char *fmt, ...);
+ #include <string.h>
+ extern bgs_t level_bgs;
+ 
+@@ -9,16 +10,16 @@ extern bgs_t level_bgs;
+ #endif
+ 
+ extern int Scr_IsSystemActive(int);
+-extern unsigned int Scr_AddEntity(gentity_t *ent);
++extern void Scr_AddEntity(gentity_t *ent);
+ extern void Scr_Notify(gentity_t *ent, int stringValue, unsigned int paramcount);
+ extern void BG_WeaponFireRecoil(playerState_t *ps, float *kickAVel, float *kickAVel_out);
+ extern void BG_Player_DoControllers(void *obj, gentity_t *self, int *partBits, clientInfo_t *ci, int serverTime);
+ extern void *Com_GetServerDObj(int entityNum);
+ extern void SV_GetUsercmd(int clientNum, usercmd_t *ucmd);
+ extern void ClientThink_real(gentity_t *ent, usercmd_t *ucmd);
+-extern void G_SetFixedLink(gentity_t *ent, int mode);
++extern unsigned char G_SetFixedLink(gentity_t *ent, int mode);
+ extern unsigned char G_SetOrigin(gentity_t *ent, const vec_t *origin);
+-extern void G_SetAngle(gentity_t *ent, const vec_t *angles);
++extern unsigned char G_SetAngle(gentity_t *ent, const vec_t *angles);
+ extern void SV_LinkEntity(gentity_t *ent);
+ extern void SV_UnlinkEntity(gentity_t *ent);
+ extern void SV_GameDropClient(int clientNum, const char *reason);
+diff --git a/src/PC/game_mp/g_client_fields_mp.c b/src/PC/game_mp/g_client_fields_mp.c
+index 9684c7a..6372b89 100644
+--- a/src/PC/game_mp/g_client_fields_mp.c
++++ b/src/PC/game_mp/g_client_fields_mp.c
+@@ -5,18 +5,18 @@ extern const char *va(const char *fmt, ...);
+ extern void Scr_Error(const char *msg);
+ extern unsigned short Scr_GetConstString(int index);
+ extern const char *SL_ConvertToString(int stringId);
+-extern unsigned int Scr_AddConstString(int stringId);
++extern void Scr_AddConstString(int stringId);
+ extern int Scr_GetInt(int index);
+ extern const char *Scr_GetString(int index);
+ extern float Scr_GetFloat(int index);
+-extern unsigned int Scr_AddFloat(float value);
+-extern unsigned int Scr_AddInt(int value);
+-extern unsigned int Scr_AddString(const char *str);
++extern void Scr_AddFloat(float value);
++extern void Scr_AddInt(int value);
++extern void Scr_AddString(const char *str);
+ extern void Scr_AddClassField(int classnum, const char *name, unsigned int offset);
+ extern void Scr_SetGenericField(gclient_t *client, int type, int offset);
+ extern void Scr_GetGenericField(gclient_t *client, int type, int offset);
+ extern void ClientUserinfoChanged(int clientNum);
+-extern int CalculateRanks(void);
++extern void CalculateRanks(void);
+ extern int GScr_GetStatusIconIndex(const char *name);
+ extern int GScr_GetHeadIconIndex(const char *name);
+ extern void SV_GetConfigstring(int index, char *buf, int bufSize);
+@@ -103,7 +103,7 @@ static int ClientScr_SetSessionTeam(gclient_t *pSelf, const client_fields_s *pFi
+     }
+ 
+     ClientUserinfoChanged(ClientNum(client));
+-    return CalculateRanks();
++    return (CalculateRanks(), 0);
+ }
+ 
+ static unsigned int ClientScr_GetSessionTeam(gclient_t *pSelf, const client_fields_s *pField)
+@@ -113,13 +113,13 @@ static unsigned int ClientScr_GetSessionTeam(gclient_t *pSelf, const client_fiel
+ 
+     switch (team) {
+     case 1:
+-        return Scr_AddConstString(SCR_CONST()->axis);
++        return (Scr_AddConstString(SCR_CONST()->axis), 0);
+     case 2:
+-        return Scr_AddConstString(SCR_CONST()->allies);
++        return (Scr_AddConstString(SCR_CONST()->allies), 0);
+     case 3:
+-        return Scr_AddConstString(SCR_CONST()->spectator);
++        return (Scr_AddConstString(SCR_CONST()->spectator), 0);
+     case 0:
+-        return Scr_AddConstString(SCR_CONST()->none);
++        return (Scr_AddConstString(SCR_CONST()->none), 0);
+     default:
+         return team;
+     }
+@@ -152,13 +152,13 @@ static unsigned int ClientScr_GetSessionState(gclient_t *pSelf, const client_fie
+ 
+     switch (state) {
+     case 0:
+-        return Scr_AddConstString(SCR_CONST()->playing);
++        return (Scr_AddConstString(SCR_CONST()->playing), 0);
+     case 1:
+-        return Scr_AddConstString(SCR_CONST()->dead);
++        return (Scr_AddConstString(SCR_CONST()->dead), 0);
+     case 2:
+-        return Scr_AddConstString(SCR_CONST()->spectator);
++        return (Scr_AddConstString(SCR_CONST()->spectator), 0);
+     case 3:
+-        return Scr_AddConstString(SCR_CONST()->intermission);
++        return (Scr_AddConstString(SCR_CONST()->intermission), 0);
+     default:
+         return state;
+     }
+@@ -194,7 +194,7 @@ static int ClientScr_SetScore(gclient_t *pSelf, const client_fields_s *pField)
+ {
+     gclient_s *client = (gclient_s *)pSelf;
+     client->sess.score = Scr_GetInt(0);
+-    return CalculateRanks();
++    return (CalculateRanks(), 0);
+ }
+ 
+ static void ClientScr_SetSpectatorClient(gclient_t *pSelf, const client_fields_s *pField)
+@@ -283,13 +283,13 @@ static unsigned int ClientScr_GetHeadIconTeam(gclient_t *pSelf, const client_fie
+ 
+     switch (team) {
+     case 2:
+-        return Scr_AddConstString(sc->allies);
++        return (Scr_AddConstString(sc->allies), 0);
+     case 3:
+-        return Scr_AddConstString(sc->spectator);
++        return (Scr_AddConstString(sc->spectator), 0);
+     case 1:
+-        return Scr_AddConstString(sc->axis);
++        return (Scr_AddConstString(sc->axis), 0);
+     default:
+-        return Scr_AddConstString(sc->none);
++        return (Scr_AddConstString(sc->none), 0);
+     }
+ }
+ 
+@@ -302,7 +302,7 @@ static void ClientScr_SetArchiveTime(gclient_t *pSelf, const client_fields_s *pF
+ static unsigned int ClientScr_GetArchiveTime(gclient_t *pSelf, const client_fields_s *pField)
+ {
+     gclient_s *client = (gclient_s *)pSelf;
+-    return Scr_AddFloat((float)client->sess.archiveTime * 0.001f);
++    return (Scr_AddFloat((float)client->sess.archiveTime * 0.001f), 0);
+ }
+ 
+ static void ClientScr_SetPSOffsetTime(gclient_t *pSelf, const client_fields_s *pField)
+@@ -314,7 +314,7 @@ static void ClientScr_SetPSOffsetTime(gclient_t *pSelf, const client_fields_s *p
+ static unsigned int ClientScr_GetPSOffsetTime(gclient_t *pSelf, const client_fields_s *pField)
+ {
+     gclient_s *client = (gclient_s *)pSelf;
+-    return Scr_AddInt(client->sess.archiveTime);
++    return (Scr_AddInt(client->sess.archiveTime), 0);
+ }
+ 
+ void GScr_AddFieldsForClient(void)
+diff --git a/src/PC/game_mp/g_client_mp.c b/src/PC/game_mp/g_client_mp.c
+index 0dedfc4..449a255 100644
+--- a/src/PC/game_mp/g_client_mp.c
++++ b/src/PC/game_mp/g_client_mp.c
+@@ -12,17 +12,17 @@ extern void AngleVectors(const vec_t *angles, vec_t *forward, vec_t *right, vec_
+ extern float AngleDelta(float a1, float a2);
+ extern float AngleNormalize180(float angle);
+ extern float AngleNormalize360(float angle);
+-extern int CalculateRanks(void);
++extern void CalculateRanks(void);
+ extern void Scr_Notify(gentity_t *ent, unsigned short name, int numArgs);
+ extern int Scr_IsSystemActive(int flag);
+-extern unsigned int Scr_AddString(const char *str);
++extern void Scr_AddString(const char *str);
+ extern void Scr_PlayerConnect(gentity_t *ent);
+ extern void Scr_PlayerDisconnect(gentity_t *ent);
+ extern void StopFollowing(gentity_t *ent);
+ extern void HudElem_ClientDisconnect(gentity_t *ent);
+ extern unsigned char G_FreeEntity(gentity_t *ent);
+-extern void G_InitGentity(gentity_t *ent);
+-extern void G_EntUnlink(gentity_t *ent);
++extern unsigned char G_InitGentity(gentity_t *ent);
++extern unsigned char G_EntUnlink(gentity_t *ent);
+ extern unsigned char G_SetOrigin(gentity_t *ent, const vec_t *origin);
+ extern void G_SetClientContents(gentity_t *ent);
+ extern void G_ClientStopUsingTurret(gentity_t *ent);
+diff --git a/src/PC/game_mp/g_client_script_cmd_mp.c b/src/PC/game_mp/g_client_script_cmd_mp.c
+index f79705a..052f0fb 100644
+--- a/src/PC/game_mp/g_client_script_cmd_mp.c
++++ b/src/PC/game_mp/g_client_script_cmd_mp.c
+@@ -77,14 +77,14 @@ extern const char *Scr_GetString(unsigned int index);
+ extern int GScr_GetScriptMenuIndex(const char *menu);
+ extern void SV_GameSendServerCommand(int clientNum, int type, const char *text);
+ extern int SV_GetGuid(int clientNum);
+-extern unsigned int Scr_AddInt(int value);
+-extern unsigned int Scr_AddFloat(float value);
+-extern unsigned int Scr_AddVector(vec_t *value);
++extern void Scr_AddInt(int value);
++extern void Scr_AddFloat(float value);
++extern void Scr_AddVector(vec_t *value);
+ extern void Scr_GetVector(unsigned int index, vec_t *value);
+-extern unsigned int Scr_AddString(const char *value);
+-extern unsigned int Scr_AddBool(int value);
+-extern unsigned int Scr_AddConstString(unsigned int value);
+-extern unsigned int Scr_AddEntity(gentity_t *ent);
++extern void Scr_AddString(const char *value);
++extern void Scr_AddBool(int value);
++extern void Scr_AddConstString(unsigned int value);
++extern void Scr_AddEntity(gentity_t *ent);
+ extern void Scr_ParamError(unsigned int index, const char *msg);
+ extern unsigned int Scr_GetNumParam(void);
+ extern int Scr_GetType(unsigned int index);
+@@ -123,9 +123,9 @@ extern gentity_t *Drop_Weapon(gentity_t *pEnt, int iWeaponIndex, unsigned int ta
+ extern const gitem_t *G_FindItem(const char *pickupName);
+ extern gentity_t *Drop_Item(gentity_t *ent, const gitem_t *item, float angle, qboolean novelocity);
+ extern int Add_Ammo(gentity_t *ent, int weapon, int count, qboolean fillClip);
+-extern unsigned int GScr_AddEntity(gentity_t *pEnt);
++extern void GScr_AddEntity(gentity_t *pEnt);
+ extern void player_die(gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int damage, int meansOfDeath, int iWeapon, const vec_t *vDir, const hitLocation_t hitLoc, int psTimeOffset);
+-extern unsigned int Scr_MakeGameMessage(int iClientNum, const char *pszCmd);
++extern void Scr_MakeGameMessage(int iClientNum, const char *pszCmd);
+ extern void ClientSpawn(gentity_t *ent, const vec_t *spawn_origin, const vec_t *spawn_angles);
+ extern int Scr_GetInt(unsigned int index);
+ extern float Scr_GetFloat(unsigned int index);
+@@ -137,7 +137,7 @@ extern unsigned int Scr_ConstructMessageString(int firstParmIndex, int lastParmI
+ extern void G_Say(gentity_t *ent, gentity_t *target, int mode, const char *chatText);
+ extern void Scr_Notify(gentity_t *ent, unsigned int stringValue, int paramCount);
+ extern void SV_UnlinkEntity(gentity_t *gEnt);
+-extern int SV_LinkEntity(gentity_t *gEnt);
++extern void SV_LinkEntity(gentity_t *gEnt);
+ extern const char *SL_ConvertToString(unsigned int stringValue);
+ extern const dvar_t *g_voiceChatTalkingDuration;
+ extern Bool Dvar_IsValidName(const char *dvarName);
+@@ -333,7 +333,7 @@ unsigned int PlayerCmd_getAngles(scr_entref_t entref)
+ {
+     gentity_t *pSelf = PlayerCmd_GetPlayerEntity(entref);
+ 
+-    return Scr_AddVector(pSelf->client->ps.viewangles);
++    return (Scr_AddVector(pSelf->client->ps.viewangles), 0);
+ }
+ 
+ void PlayerCmd_useButtonPressed(scr_entref_t entref)
+@@ -355,7 +355,7 @@ unsigned int PlayerCmd_playerADS(scr_entref_t entref)
+ {
+     gentity_t *pSelf = PlayerCmd_GetPlayerEntity(entref);
+ 
+-    return Scr_AddFloat(pSelf->client->ps.fWeaponPosFrac);
++    return (Scr_AddFloat(pSelf->client->ps.fWeaponPosFrac), 0);
+ }
+ 
+ void PlayerCmd_isOnGround(scr_entref_t entref)
+@@ -392,7 +392,7 @@ unsigned int PlayerCmd_GetViewmodel(scr_entref_t entref)
+ {
+     gentity_t *pSelf = PlayerCmd_GetPlayerEntity(entref);
+ 
+-    return Scr_AddString(G_ModelName(pSelf->client->sess.viewmodelIndex));
++    return (Scr_AddString(G_ModelName(pSelf->client->sess.viewmodelIndex)), 0);
+ }
+ 
+ void PlayerCmd_showScoreboard(scr_entref_t entref)
+@@ -442,7 +442,7 @@ unsigned int PlayerCmd_dropItem(scr_entref_t entref)
+             dropped = Drop_Item(pSelf, item, 0.0f, 0);
+     }
+ 
+-    return GScr_AddEntity(dropped);
++    return (GScr_AddEntity(dropped), 0);
+ }
+ 
+ void PlayerCmd_Suicide(scr_entref_t entref)
+@@ -470,7 +470,7 @@ unsigned int PlayerCmd_OpenMenu(scr_entref_t entref)
+                 Com_Printf("[menu-trace] openMenu client=%u connected=%d menu='%s' rejected\n",
+                            entref.entnum, pSelf->client->sess.connected, menuName);
+         }
+-        return Scr_AddInt(0);
++        return (Scr_AddInt(0), 0);
+     }
+ 
+     menuIndex = GScr_GetScriptMenuIndex(menuName);
+@@ -480,7 +480,7 @@ unsigned int PlayerCmd_OpenMenu(scr_entref_t entref)
+                        entref.entnum, pSelf->client->sess.connected, menuName, menuIndex, menuIndex);
+     }
+     SV_GameSendServerCommand(entref.entnum, 1, va("%c %i", 0x74, menuIndex));
+-    return Scr_AddInt(1);
++    return (Scr_AddInt(1), 0);
+ }
+ 
+ unsigned int PlayerCmd_OpenMenuNoMouse(scr_entref_t entref)
+@@ -498,7 +498,7 @@ unsigned int PlayerCmd_OpenMenuNoMouse(scr_entref_t entref)
+                 Com_Printf("[menu-trace] openMenuNoMouse client=%u connected=%d menu='%s' rejected\n",
+                            entref.entnum, pSelf->client->sess.connected, menuName);
+         }
+-        return Scr_AddInt(0);
++        return (Scr_AddInt(0), 0);
+     }
+ 
+     menuIndex = GScr_GetScriptMenuIndex(menuName);
+@@ -508,7 +508,7 @@ unsigned int PlayerCmd_OpenMenuNoMouse(scr_entref_t entref)
+                        entref.entnum, pSelf->client->sess.connected, menuName, menuIndex, menuIndex);
+     }
+     SV_GameSendServerCommand(entref.entnum, 1, va("%c %i 1", 0x74, menuIndex));
+-    return Scr_AddInt(1);
++    return (Scr_AddInt(1), 0);
+ }
+ 
+ void PlayerCmd_CloseMenu(scr_entref_t entref)
+@@ -961,7 +961,7 @@ unsigned int PlayerCmd_GetGuid(scr_entref_t entref)
+     if (Scr_GetNumParam())
+         Scr_Error("USAGE: self getGuid()\n");
+ 
+-    return Scr_AddInt(SV_GetGuid(entref.entnum));
++    return (Scr_AddInt(SV_GetGuid(entref.entnum)), 0);
+ }
+ 
+ static gentity_t *PlayerCmd_GetBotEntity(scr_entref_t entref)
+@@ -1214,17 +1214,17 @@ unsigned int PlayerCmd_getFractionStartAmmo(scr_entref_t entref)
+ 
+     weaponIndex = G_GetWeaponIndexForName(Scr_GetString(0));
+     if (!PlayerCmd_HasWeapon(&pSelf->client->ps, weaponIndex))
+-        return Scr_AddFloat(1.0f);
++        return (Scr_AddFloat(1.0f), 0);
+ 
+     weapDef = BG_GetWeaponDef(weaponIndex);
+     if (weapDef->iStartAmmo <= 0)
+-        return Scr_AddFloat(1.0f);
++        return (Scr_AddFloat(1.0f), 0);
+ 
+     ammo = pSelf->client->ps.ammo[weapDef->iAmmoIndex];
+     if (ammo <= 0)
+-        return Scr_AddFloat(0.0f);
++        return (Scr_AddFloat(0.0f), 0);
+     else
+-        return Scr_AddFloat((float)ammo / (float)weapDef->iStartAmmo);
++        return (Scr_AddFloat((float)ammo / (float)weapDef->iStartAmmo), 0);
+ }
+ 
+ unsigned int PlayerCmd_getFractionMaxAmmo(scr_entref_t entref)
+@@ -1237,18 +1237,18 @@ unsigned int PlayerCmd_getFractionMaxAmmo(scr_entref_t entref)
+ 
+     weaponIndex = G_GetWeaponIndexForName(Scr_GetString(0));
+     if (!PlayerCmd_HasWeapon(&pSelf->client->ps, weaponIndex))
+-        return Scr_AddFloat(1.0f);
++        return (Scr_AddFloat(1.0f), 0);
+ 
+     weapDef = BG_GetWeaponDef(weaponIndex);
+     maxAmmo = BG_GetAmmoTypeMax(weapDef->iAmmoIndex);
+     if (maxAmmo <= 0)
+-        return Scr_AddFloat(1.0f);
++        return (Scr_AddFloat(1.0f), 0);
+ 
+     ammo = pSelf->client->ps.ammo[weapDef->iAmmoIndex];
+     if (ammo <= 0)
+-        return Scr_AddFloat(0.0f);
++        return (Scr_AddFloat(0.0f), 0);
+     else
+-        return Scr_AddFloat((float)ammo / (float)maxAmmo);
++        return (Scr_AddFloat((float)ammo / (float)maxAmmo), 0);
+ }
+ 
+ void PlayerCmd_setOrigin(scr_entref_t entref)
+@@ -1591,14 +1591,14 @@ unsigned int PlayerCmd_GetWeaponSlotWeapon(scr_entref_t entref)
+     int weaponIndex;
+ 
+     if (pSelf->client->sess.sessionState != SESS_STATE_PLAYING)
+-        return Scr_AddConstString(scrConst->none);
++        return (Scr_AddConstString(scrConst->none), 0);
+ 
+     slot = PlayerCmd_GetWeaponSlotParam(0);
+     weaponIndex = (signed char)pSelf->client->ps.weaponslots[slot];
+     if (!weaponIndex)
+-        return Scr_AddConstString(scrConst->none);
++        return (Scr_AddConstString(scrConst->none), 0);
+ 
+-    return Scr_AddString(BG_GetWeaponDef(weaponIndex)->szInternalName);
++    return (Scr_AddString(BG_GetWeaponDef(weaponIndex)->szInternalName), 0);
+ }
+ 
+ void PlayerCmd_GetWeaponSlotAmmo(scr_entref_t entref)
+diff --git a/src/PC/game_mp/g_cmds_mp.c b/src/PC/game_mp/g_cmds_mp.c
+index f9651c0..2f8464f 100644
+--- a/src/PC/game_mp/g_cmds_mp.c
++++ b/src/PC/game_mp/g_cmds_mp.c
+@@ -25,7 +25,7 @@ extern const dvar_t *g_gametype;
+ extern int Com_sprintf(char *dest, int size, const char *fmt, ...);
+ extern char *va(const char *fmt, ...);
+ extern void Com_Printf(const char *fmt, ...);
+-extern int G_LogPrintf(const char *fmt, ...);
++extern void G_LogPrintf(const char *fmt, ...);
+ extern int SV_GetClientPing(int clientNum);
+ extern int SV_GetGuid(int clientNum);
+ extern void SV_GameSendServerCommand(int clientNum, int type, const char *text);
+@@ -43,9 +43,9 @@ extern const dvar_t *Dvar_RegisterString_mac(const char *dvarName, const char *v
+ extern void Cbuf_ExecuteText(int exec_when, const char *text);
+ extern void SV_GetConfigstring(int index, char *buffer, int bufferLength);
+ extern qboolean SV_MapExists(const char *name);
+-extern unsigned int Scr_AddString(const char *value);
++extern void Scr_AddString(const char *value);
+ extern void Scr_Notify(gentity_t *ent, unsigned short stringValue, int paramcount);
+-extern unsigned int Scr_VoteCalled(gentity_t *self, char *command, char *param1, char *param2);
++extern void Scr_VoteCalled(gentity_t *self, char *command, char *param1, char *param2);
+ extern qboolean Scr_IsValidGameType(const char *pszGameType);
+ extern const char *Scr_GetGameTypeNameForScript(const char *pszGameTypeScript);
+ extern void G_GetPlayerViewOrigin(const gentity_t *ent, vec_t *origin);
+@@ -76,7 +76,7 @@ extern char *vtos(const vec_t *v);
+ extern unsigned char G_PrintEntities(void);
+ extern double atof(const char *nptr);
+ extern int atoi(const char *nptr);
+-extern unsigned int Scr_PlayerVote(gentity_t *self, char *option);
++extern void Scr_PlayerVote(gentity_t *self, char *option);
+ 
+ enum {
+     GCMDS_MAX_CLIENTS = 64
+diff --git a/src/PC/game_mp/g_combat_mp.c b/src/PC/game_mp/g_combat_mp.c
+index 7a27000..96f7010 100644
+--- a/src/PC/game_mp/g_combat_mp.c
++++ b/src/PC/game_mp/g_combat_mp.c
+@@ -22,8 +22,8 @@ extern void G_GetPlayerViewOrigin(gentity_t *ent, vec_t *origin);
+ extern float Vec3Normalize(vec_t *v);
+ extern float Vec3NormalizeTo(const vec_t *v, vec_t *out);
+ extern int G_LocationalTracePassed(const vec_t *start, const vec_t *end, int entityNum, int contentmask);
+-extern unsigned int Scr_AddEntity(gentity_t *ent);
+-extern unsigned int Scr_AddInt(int value);
++extern void Scr_AddEntity(gentity_t *ent);
++extern void Scr_AddInt(int value);
+ extern void Scr_Notify(gentity_t *ent, int name, int numArgs);
+ extern int LogAccuracyHit(gentity_t *target, gentity_t *attacker);
+ extern int CM_AreaEntities(const vec_t *mins, const vec_t *maxs, int *entityList, int maxcount, int areatype);
+@@ -31,7 +31,7 @@ extern void G_TraceCapsule(void *results, const vec_t *start, const vec_t *end,
+ extern void Scr_PlayerDamage(gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, int damage, int dflags, int mod, int weapon, const vec_t *dir, const vec_t *point, hitLocation_t hitLoc, int timeOffset);
+ extern int Com_GetServerDObj(int clientNum);
+ extern int BG_AnimScriptEvent(void *ps, int event, int isContinue, int force);
+-extern void Scr_PlayerKilled(gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int damage, int meansOfDeath, int iWeapon, const vec_t *vDir, hitLocation_t hitLoc, int psTimeOffset);
++extern void Scr_PlayerKilled(gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int damage, int meansOfDeath, int iWeapon, const vec_t *vDir, const hitLocation_t hitLoc, int psTimeOffset, int deathAnimDuration);
+ extern gentity_t *fire_grenade(gentity_t *self, vec_t *start, vec_t *dir, int grenadeWPID, int clientNum);
+ extern void Cmd_Score_f(gentity_t *ent);
+ extern void SV_UnlinkEntity(gentity_t *ent);
+@@ -647,7 +647,7 @@ void player_die(gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int
+     animResult = BG_AnimScriptEvent(&cl->ps, 1, 0, 1);
+ 
+     Scr_PlayerKilled(self, inflictor, attacker, damage, meansOfDeath,
+-                     iWeapon, vDir, hitLoc, psTimeOffset);
++                     iWeapon, vDir, hitLoc, psTimeOffset, animResult);
+ 
+     {
+         int maxClients = level.maxclients;
+diff --git a/src/PC/game_mp/g_hudelem_mp.c b/src/PC/game_mp/g_hudelem_mp.c
+index a2ca842..e43ecfd 100644
+--- a/src/PC/game_mp/g_hudelem_mp.c
++++ b/src/PC/game_mp/g_hudelem_mp.c
+@@ -62,7 +62,7 @@ static const BuiltinMethodDef methods[] __attribute__((used)) = {
+     { "destroy", (BuiltinMethod)HECmd_Destroy, 0 },
+ };
+ 
+-extern unsigned int Scr_AddFloat(float value);
++extern void Scr_AddFloat(float value);
+ extern void Scr_GetVector(unsigned int index, float *vectorValue);
+ extern void Scr_GetGenericField(byte *b, fieldtype_t type, int ofs);
+ extern void Scr_SetGenericField(byte *b, fieldtype_t type, int ofs);
+@@ -73,7 +73,7 @@ extern const char *Scr_GetIString(unsigned int index);
+ extern unsigned int Scr_GetConstString(unsigned int index);
+ extern int G_LocalizedStringIndex(const char *str);
+ extern void Scr_AddHudElem(game_hudelem_t *hud);
+-extern unsigned int Scr_AddVector(vec_t *vec);
++extern void Scr_AddVector(vec_t *vec);
+ extern void Scr_Error(const char *msg);
+ extern const char *va(const char *fmt, ...);
+ extern void Scr_ObjectError(const char *msg);
+@@ -161,7 +161,7 @@ void GScr_NewTeamHudElem(void);
+ 
+ extern const char *Scr_GetString(unsigned int index);
+ extern int I_stricmp(const char *s1, const char *s2);
+-extern unsigned int Scr_AddString(const char *s);
++extern void Scr_AddString(const char *s);
+ extern int G_ShaderIndex(const char *name);
+ 
+ static void HudElem_SetEnumString_impl(game_hudelem_t *hud_base, const game_hudelem_field_t *f, const char **names, int nameCount)
+diff --git a/src/PC/game_mp/g_items_mp.c b/src/PC/game_mp/g_items_mp.c
+index addb3a6..e87c917 100644
+--- a/src/PC/game_mp/g_items_mp.c
++++ b/src/PC/game_mp/g_items_mp.c
+@@ -23,15 +23,15 @@ extern int G_RunThink(gentity_t *ent);
+ extern char *va(const char *format, ...);
+ extern void Scr_Error(const char *error);
+ extern int G_ModelIndex(const char *name);
+-extern void G_SetModel(gentity_t *ent, const char *modelName);
++extern unsigned char G_SetModel(gentity_t *ent, const char *modelName);
+ extern void G_DObjUpdate(gentity_t *ent);
+-extern void G_SetAngle(gentity_t *ent, const vec_t *angle);
+-extern void G_SetOrigin(gentity_t *ent, const vec_t *origin);
+-extern int SV_LinkEntity(gentity_t *gEnt);
++extern unsigned char G_SetAngle(gentity_t *ent, const vec_t *angle);
++extern unsigned char G_SetOrigin(gentity_t *ent, const vec_t *origin);
++extern void SV_LinkEntity(gentity_t *gEnt);
+ extern int G_GetHintStringIndex(int *piIndex, const char *pszString);
+ extern void Com_Error(int code, const char *fmt, ...);
+ extern qboolean G_XModelBad(int index);
+-extern void G_OverrideModel(int modelIndex, const char *defaultModelName);
++extern unsigned char G_OverrideModel(int modelIndex, const char *defaultModelName);
+ extern void BG_UpdatePlayerDObj(struct DObj_s *pDObj, entityState_t *es, clientInfo_t *ci, int attachIgnoreCollision);
+ extern void BG_PlayerAnimation(const struct DObj_s *pDObj, entityState_t *es, clientInfo_t *ci);
+ extern int BG_AmmoForWeapon(int weapon);
+@@ -71,14 +71,14 @@ extern void SV_GameSendServerCommand(int clientNum, int type, const char *text);
+ extern void I_strncpyz(char *dest, const char *src, int destsize);
+ extern char *I_CleanStr(char *str);
+ extern int SV_GetGuid(int clientNum);
+-extern int G_LogPrintf(const char *fmt, ...);
++extern void G_LogPrintf(const char *fmt, ...);
+ extern Bool BG_DoesWeaponNeedSlot(int weapIndex);
+ extern int BG_IsPlayerWeaponInSlot(const playerState_t *pPS, int iWeaponIndex, qboolean bAnyMode);
+ extern int BG_GetEmptySlotForWeapon(const playerState_t *pPS, int iWeaponIndex);
+ extern int BG_GetStackSlotForWeapon(const playerState_t *pPS, int iWeaponIndex, weapSlot_t preferredSlot);
+ extern void G_SelectWeaponIndex(int clientNum, int iWeaponIndex);
+-extern unsigned int Scr_AddEntity(gentity_t *ent);
+-extern unsigned int Scr_AddUndefined(void);
++extern void Scr_AddEntity(gentity_t *ent);
++extern void Scr_AddUndefined(void);
+ extern void Scr_Notify(gentity_t *ent, int stringValue, unsigned int paramcount);
+ extern void G_AddPredictableEvent(gentity_t *ent, int event, int eventParm);
+ extern unsigned char G_AddEvent(gentity_t *ent, int event, int eventParm);
+diff --git a/src/PC/game_mp/g_main_mp.c b/src/PC/game_mp/g_main_mp.c
+index 3fadbb0..ec52e59 100644
+--- a/src/PC/game_mp/g_main_mp.c
++++ b/src/PC/game_mp/g_main_mp.c
+@@ -4,25 +4,25 @@
+ #include <stdarg.h>
+ #include <float.h>
+ 
+-extern void BodyEnd();
+-extern void Die_trigger_damage();
+-extern void DroppedItemClearOwner();
+-extern void FinishSpawningItem();
+-extern void G_ExplodeMissile();
+-extern void G_PlayerController();
+-extern void Pain_trigger_damage();
+-extern void Reached_ScriptMover();
+-extern void Touch_Item_Auto();
+-extern void Touch_Multi();
+-extern void Use_trigger_damage();
+-extern void hurt_touch();
+-extern void hurt_use();
+-extern void player_die();
+-extern void turret_controller();
+-extern void turret_think();
+-extern void turret_think_init();
+-extern void turret_use();
+-extern void use_trigger_use();
++extern void BodyEnd(gentity_t *ent);
++extern void Die_trigger_damage(gentity_t *pSelf, gentity_t *pInflictor, gentity_t *pAttacker, int iDamage, int iMod, int iWeapon, const vec_t *vDir, const hitLocation_t hitLoc, int timeOffset);
++extern void DroppedItemClearOwner(gentity_t *pSelf);
++extern void FinishSpawningItem(gentity_t *ent);
++extern void G_ExplodeMissile(gentity_t *ent);
++extern void G_PlayerController(gentity_t *self, int *partBits);
++extern void Pain_trigger_damage(gentity_t *pSelf, gentity_t *pAttacker, int iDamage, const vec_t *vPoint, const int iMod, const vec_t *vDir, const hitLocation_t hitLoc);
++extern void Reached_ScriptMover(gentity_t *pEnt);
++extern void Touch_Item_Auto(gentity_t *ent, gentity_t *other, qboolean bTouched);
++extern void Touch_Multi(gentity_t *self, gentity_t *other, qboolean bTouched);
++extern void Use_trigger_damage(gentity_t *pEnt, gentity_t *pOther, gentity_t *pActivator);
++extern void hurt_touch(gentity_t *self, gentity_t *other, qboolean bTouched);
++extern void hurt_use(gentity_t *self, gentity_t *other, gentity_t *activator);
++extern void player_die(gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int damage, int meansOfDeath, int iWeapon, const vec_t *vDir, const hitLocation_t hitLoc, int psTimeOffset);
++extern void turret_controller(gentity_t *self, int *partBits);
++extern void turret_think(gentity_t *self);
++extern void turret_think_init(gentity_t *self);
++extern void turret_use(gentity_t *self, gentity_t *owner, gentity_t *activator);
++extern void use_trigger_use(gentity_t *ent, gentity_t *other, gentity_t *activator);
+ extern entityHandler_t entityHandlers[20];
+ 
+ #define SCR_CONST() ((const scr_const_t *)imp_scr_const)
+@@ -115,9 +115,9 @@ extern const dvar_t *g_dumpAnims;
+ extern unsigned char g_clients[];
+ 
+ extern float ceilf(float x);
+-extern int Com_ServerDObjCreate(DObjModel_s *models, int numModels, struct XAnimTree_s *tree, int handle);
++extern void Com_ServerDObjCreate(DObjModel_s *models, int numModels, struct XAnimTree_s *tree, int handle);
+ extern int *Hunk_AllocLowInternal(int size);
+-extern int SV_Trace(trace_t *results, const vec_t *start, const vec_t *mins, const vec_t *maxs, const vec_t *end, int passEntityNum, int contentmask, qboolean locational, unsigned char *priorityMap, qboolean staticmodels);
++extern void SV_Trace(trace_t *results, const vec_t *start, const vec_t *mins, const vec_t *maxs, const vec_t *end, int passEntityNum, int contentmask, qboolean locational, unsigned char *priorityMap, qboolean staticmodels);
+ extern qboolean SV_TracePassed(const vec_t *start, const vec_t *mins, const vec_t *maxs, const vec_t *end, int passEntityNum, int passOwnerNum, int contentmask, int locational, int staticmodels);
+ extern int SV_SightTrace(int *hitNum, const vec_t *start, const vec_t *mins, const vec_t *maxs, const vec_t *end, int passEntityNum, int passOwnerNum, int contentmask);
+ extern void CL_AddDebugString(const vec_t *xyz, const vec_t *color, float scale, const char *pszText, int fromServer);
+@@ -138,7 +138,7 @@ extern void Scr_ShutdownSystem(int inst, qboolean freeScripts);
+ extern void SV_FreeClientScriptPers(void);
+ extern void Z_FreeInternal(void *ptr);
+ extern void Mantle_ShutdownAnims(void);
+-extern unsigned int GScr_FreeScripts(void);
++extern void GScr_FreeScripts(void);
+ extern void Scr_FreeScripts(int inst);
+ extern void XAnimFreeTree(struct XAnimTree_s *tree, int inst);
+ extern void Hunk_ClearToMarkLow(int mark);
+@@ -147,7 +147,7 @@ extern void G_RunItem(gentity_t *ent);
+ extern void G_RunCorpse(gentity_t *ent);
+ extern void G_RunMover(gentity_t *ent);
+ extern void G_RunClient(gentity_t *ent);
+-extern unsigned char G_GeneralLink(gentity_t *ent);
++extern void G_GeneralLink(gentity_t *ent);
+ 
+ static vec3_t vec3_zero = { 0.0f, 0.0f, 0.0f };
+ 
+@@ -170,7 +170,7 @@ int G_GetClientScore(int clientNum);
+ int G_GetClientArchiveTime(int clientNum);
+ void G_SetClientArchiveTime(int clientNum, int time);
+ clientState_t *G_GetClientState(int clientNum);
+-static int G_CreateDObj(DObjModel_s *dobjModels, int numModels, struct XAnimTree_s *tree, int handle, clientInfo_t *ci);
++static void G_CreateDObj(DObjModel_s *dobjModels, int numModels, struct XAnimTree_s *tree, int handle, clientInfo_t *ci);
+ int *Hunk_AllocXAnimServer(int size);
+ static int SortRanks(const int *a, const int *b);
+ void CalculateRanks(void);
+@@ -312,11 +312,11 @@ clientState_t *G_GetClientState(int clientNum)
+     return &level.clients[clientNum].sess.cs;
+ }
+ 
+-static int G_CreateDObj(DObjModel_s *dobjModels, int numModels, struct XAnimTree_s *tree, int handle, clientInfo_t *ci)
++static void G_CreateDObj(DObjModel_s *dobjModels, int numModels, struct XAnimTree_s *tree, int handle, clientInfo_t *ci)
+ {
+     numModels = (unsigned short)numModels;
+     (void)ci;
+-    return Com_ServerDObjCreate(dobjModels, numModels, tree, handle);
++    Com_ServerDObjCreate(dobjModels, numModels, tree, handle);
+ }
+ 
+ int *Hunk_AllocXAnimServer(int size)
+@@ -471,20 +471,20 @@ extern void Scr_BeginLoadAnimScripts(void);
+ extern void GScr_LoadAnimScripts(void);
+ extern void Scr_EndLoadAnimScripts(void);
+ extern void Scr_FreeEntityList(void);
+-extern void Scr_InitSystem(int sys);
++extern void Scr_InitSystem(void);
+ extern void Scr_SetLoading(int loading);
+ extern void Scr_AllocGameVariable(void);
+ extern void G_LoadStructs(void);
+-extern unsigned int Scr_LoadLevel(void);
+-extern unsigned int Scr_LoadGameType(void);
+-extern unsigned int Scr_StartupGameType(void);
++extern void Scr_LoadLevel(void);
++extern void Scr_LoadGameType(void);
++extern void Scr_StartupGameType(void);
+ extern void RestoreBody(void);
+ extern void ClientUserinfoChanged(int clientNum);
+ extern void G_InitTurrets(void);
+ extern int SV_GetBrushModelCount(void);
+ extern void G_SpawnTriggerHurt(int numBrushModels);
+ extern void GScr_PostResetTimeout(void);
+-extern short int CheckTeamStatus(void);
++extern void CheckTeamStatus(void);
+ extern void DeathmatchScoreboardMessage(gentity_t *ent);
+ extern const char *SL_ConvertToString(unsigned int index);
+ extern void Dvar_SetBool(const dvar_t *dvar, int value);
+@@ -501,7 +501,7 @@ extern void ClientEndFrame(gentity_t *ent);
+ extern void HudElem_UpdateClient(gclient_t *client, int clientNum, int which);
+ extern unsigned char scrVarPub[];
+ extern unsigned char scrVmPub[];
+-extern unsigned int Scr_AddEntity(void *ent);
++extern void Scr_AddEntity(void *ent);
+ extern void Scr_Notify(void *ent, int stringValue, unsigned int paramcount);
+ extern void BG_LoadAnim(void);
+ extern int Com_FindSoundAlias(const char *name);
+@@ -618,7 +618,7 @@ void G_InitGame(int levelTime, int randomSeed, qboolean restart, qboolean savepe
+ 
+     Com_Printf(str_dbg_vmtop_fmt, *(void **)((byte *)&scrVmPub + 16));
+     Scr_FreeEntityList();
+-    Scr_InitSystem(1);
++    Scr_InitSystem();
+     Com_Printf(str_dbg_ff_trace, *(void **)((byte *)&scrVmPub + 12));
+     Scr_SetLoading(1);
+     Scr_AllocGameVariable();
+@@ -683,20 +683,20 @@ extern void Scr_BeginLoadAnimScripts(void);
+ extern void GScr_LoadAnimScripts(void);
+ extern void Scr_EndLoadAnimScripts(void);
+ extern void Scr_FreeEntityList(void);
+-extern void Scr_InitSystem(int sys);
++extern void Scr_InitSystem(void);
+ extern void Scr_SetLoading(int loading);
+ extern void Scr_AllocGameVariable(void);
+ extern void G_LoadStructs(void);
+-extern unsigned int Scr_LoadLevel(void);
+-extern unsigned int Scr_LoadGameType(void);
+-extern unsigned int Scr_StartupGameType(void);
++extern void Scr_LoadLevel(void);
++extern void Scr_LoadGameType(void);
++extern void Scr_StartupGameType(void);
+ extern void RestoreBody(void);
+ extern void ClientUserinfoChanged(int clientNum);
+ extern void G_InitTurrets(void);
+ extern int SV_GetBrushModelCount(void);
+ extern void G_SpawnTriggerHurt(int numBrushModels);
+ extern void GScr_PostResetTimeout(void);
+-extern short int CheckTeamStatus(void);
++extern void CheckTeamStatus(void);
+ extern void DeathmatchScoreboardMessage(gentity_t *ent);
+ extern const char *SL_ConvertToString(unsigned int index);
+ extern void Dvar_SetBool(const dvar_t *dvar, int value);
+@@ -713,7 +713,7 @@ extern void ClientEndFrame(gentity_t *ent);
+ extern void HudElem_UpdateClient(gclient_t *client, int clientNum, int which);
+ extern unsigned char scrVarPub[];
+ extern unsigned char scrVmPub[];
+-extern unsigned int Scr_AddEntity(void *ent);
++extern void Scr_AddEntity(void *ent);
+ extern void Scr_Notify(void *ent, int stringValue, unsigned int paramcount);
+ 
+ static void G_RegisterDvars_impl(void)
+@@ -897,7 +897,7 @@ void G_InitGame(int levelTime, int randomSeed, qboolean restart, qboolean savepe
+ 
+     Com_Printf(str_dbg_vmtop_fmt, *(void **)((byte *)&scrVmPub + 16));
+     Scr_FreeEntityList();
+-    Scr_InitSystem(1);
++    Scr_InitSystem();
+     Com_Printf(str_dbg_ff_trace, *(void **)((byte *)&scrVmPub + 12));
+     Scr_SetLoading(1);
+     Scr_AllocGameVariable();
+diff --git a/src/PC/game_mp/g_misc_mp.c b/src/PC/game_mp/g_misc_mp.c
+index 308ae7c..62c637c 100644
+--- a/src/PC/game_mp/g_misc_mp.c
++++ b/src/PC/game_mp/g_misc_mp.c
+@@ -2,14 +2,14 @@
+ #include "imports.h"
+ #include "bytematch.h"
+ 
+-extern void G_FreeEntity(gentity_t *ent);
++extern unsigned char G_FreeEntity(gentity_t *ent);
+ extern unsigned char G_SetOrigin(gentity_t *ent, const vec_t *origin);
+ extern qboolean G_SpawnString(const char *key, const char *defaultString, const char **out);
+ extern qboolean G_SpawnFloat(const char *key, const char *defaultString, float *out);
+ extern qboolean G_SpawnInt(const char *key, const char *defaultString, int *out);
+ extern void Com_Error(int code, const char *fmt, ...);
+ extern DObj_s *Com_GetServerDObj(int entNum);
+-extern void DObjSetControlTagAngles(DObj_s *obj, int *partBits, unsigned short tag, vec_t *angles);
++extern qboolean DObjSetControlTagAngles(DObj_s *obj, int *partBits, unsigned short tag, vec_t *angles);
+ extern void SV_UnlinkEntity(gentity_t *ent);
+ extern void SV_LinkEntity(gentity_t *ent);
+ extern void SetClientViewAngle(gentity_t *ent, vec_t *angles);
+@@ -22,7 +22,7 @@ extern float AngleNormalize180(float angle);
+ extern void YawVectors(const vec_t yaw, vec_t *forward, vec_t *right);
+ extern float Vec3Normalize(vec_t *v);
+ extern float Q_acos(float x);
+-extern unsigned char G_GeneralLink(gentity_t *ent);
++extern void G_GeneralLink(gentity_t *ent);
+ extern DObjAnimMat_s *G_DObjGetLocalTagMatrix(gentity_t *ent, unsigned int tagName);
+ extern void AnglesToAxis(const vec_t *angles, vec_t *axis);
+ extern void MatrixTransformVector(const vec_t *in1, const vec_t *in2, vec_t *out);
+@@ -36,7 +36,7 @@ extern const char *va(const char *fmt, ...);
+ extern qboolean IsItemRegistered(unsigned int item);
+ extern SoundAlias G_SoundAliasIndex(const char *name);
+ extern void G_DObjUpdate(gentity_t *ent);
+-extern void G_SetAngle(gentity_t *ent, const vec_t *angles);
++extern unsigned char G_SetAngle(gentity_t *ent, const vec_t *angles);
+ extern struct level_locals_t level;
+ extern struct bgs_t level_bgs;
+ 
+@@ -59,7 +59,7 @@ extern void ConvertQuatToMat(const DObjAnimMat *mat, float axis[3][3]);
+ extern void XAnimClearTreeGoalWeightsStrict(XAnimTree_s *tree, unsigned int animIndex, float blendTime);
+ extern int XAnimGetNumChildren(const XAnim_s *anims, unsigned int animIndex);
+ extern unsigned int XAnimGetChildAt(const XAnim_s *anims, unsigned int animIndex, unsigned int childIndex);
+-extern void XAnimSetGoalWeight(XAnimTree_s *tree, unsigned int animIndex, float goalWeight, float goalTime, float rate, unsigned int notifyName, unsigned int notifyType, int bRestart);
++extern int XAnimSetGoalWeight(XAnimTree_s *tree, unsigned int animIndex, float goalWeight, float goalTime, float rate, unsigned int notifyName, unsigned int notifyType, int bRestart);
+ extern void XAnimCalcAbsDelta(XAnimTree_s *tree, unsigned int animIndex, float *rot, float *trans);
+ extern float XAnimGetWeight(const XAnimTree_s *tree, unsigned int animIndex);
+ extern const char *XAnimGetAnimDebugName(const XAnim_s *anims, unsigned int animIndex);
+diff --git a/src/PC/game_mp/g_missile_mp.c b/src/PC/game_mp/g_missile_mp.c
+index 8e667f6..8b51882 100644
+--- a/src/PC/game_mp/g_missile_mp.c
++++ b/src/PC/game_mp/g_missile_mp.c
+@@ -9,11 +9,9 @@ extern int rand(void);
+ 
+ #define _ENT(e) ((gentity_t *)(e))
+ 
+-#define ENTITY_STRIDE sizeof(gentity_s)
+-
+ extern byte level_ptr[];
+ extern byte scr_const_ptr[];
+-extern byte g_entities_ptr[];
++extern gentity_t g_entities[];
+ extern entityHandler_t entityHandlers[20];
+ extern byte *vec3_origin_ptr;
+ extern byte *pPriorityMap;
+@@ -24,7 +22,7 @@ extern byte *pPriorityMap;
+ #define HANDLER_MOD(h) (entityHandlers[(h)].methodOfDeath)
+ #define HANDLER_SPLASHMOD(h) (entityHandlers[(h)].splashMethodOfDeath)
+ 
+-#define G_ENTITY(num) ((gentity_t *)(g_entities_ptr + (num) * ENTITY_STRIDE))
++#define G_ENTITY(num) (&g_entities[(num)])
+ 
+ enum {
+     GMISSILE_ENTITYNUM_WORLD = 0x3fe,
+@@ -43,7 +41,7 @@ extern WeaponDef *BG_GetWeaponDef(int weaponIndex);
+ extern void BG_EvaluateTrajectory(trajectory_t *tr, int atTime, vec_t *result);
+ extern void BG_EvaluateTrajectoryDelta(trajectory_t *tr, int atTime, vec_t *result);
+ extern unsigned char G_SetOrigin(gentity_t *ent, const vec_t *origin);
+-extern void G_SetAngle(gentity_t *ent, vec_t *angles);
++extern unsigned char G_SetAngle(gentity_t *ent, vec_t *angles);
+ extern void G_TraceCapsule(trace_t *result, vec_t *start, vec_t *mins, vec_t *maxs, vec_t *end, int skipNumber, int mask);
+ extern int DirToByte(vec_t *dir);
+ extern unsigned char G_AddEvent(gentity_t *ent, int event, int eventParm);
+diff --git a/src/PC/game_mp/g_mover_mp.c b/src/PC/game_mp/g_mover_mp.c
+index 9540163..11e157d 100644
+--- a/src/PC/game_mp/g_mover_mp.c
++++ b/src/PC/game_mp/g_mover_mp.c
+@@ -55,7 +55,7 @@ extern int CM_AreaEntities(vec_t *mins, vec_t *maxs, int *entityList, int maxcou
+ extern void BG_EvaluateTrajectory(trajectory_t *tr, int atTime, vec_t *result);
+ extern void G_Damage(gentity_t *targ, gentity_t *inflictor, gentity_t *attacker, const vec_t *dir, const vec_t *point, int damage, int dflags, int mod, int hitLoc, int timeOffset);
+ extern void G_GeneralLink(gentity_t *ent);
+-extern void G_RunThink(gentity_t *ent);
++extern int G_RunThink(gentity_t *ent);
+ 
+ void use_trigger_use(gentity_t *ent, gentity_t *other, gentity_t *activator);
+ static void trigger_use_shared(gentity_t *ent);
+diff --git a/src/PC/game_mp/g_scr_main_mp.c b/src/PC/game_mp/g_scr_main_mp.c
+index 9b05cb8..e10c2fd 100644
+--- a/src/PC/game_mp/g_scr_main_mp.c
++++ b/src/PC/game_mp/g_scr_main_mp.c
+@@ -13,11 +13,11 @@ extern const gitem_t *G_FindItem(const char *pickupName);
+ 
+ extern struct scr_data_t g_scr_data;
+ extern unsigned int Scr_AllocString(const char *s, int user);
+-extern unsigned int Scr_AddString(const char *s);
+-extern unsigned int Scr_AddInt(int value);
+-extern unsigned int Scr_AddArray(void);
+-extern unsigned int Scr_MakeArray(void);
+-extern unsigned int Scr_AddArrayStringIndexed(unsigned int stringValue);
++extern void Scr_AddString(const char *s);
++extern void Scr_AddInt(int value);
++extern void Scr_AddArray(void);
++extern void Scr_MakeArray(void);
++extern void Scr_AddArrayStringIndexed(unsigned int stringValue);
+ extern int Scr_GetInt(int argIndex);
+ extern void Scr_AddEntity(gentity_t *ent);
+ extern void Scr_AddUndefined(void);
+@@ -26,7 +26,7 @@ extern int SV_AddTestClient(void);
+ extern qboolean SV_MapExists(const char *name);
+ extern float Vec3Normalize(vec3_t v);
+ extern void SV_EnableArchivedSnapshot(int enable);
+-extern unsigned int Scr_Error(const char *msg);
++extern void Scr_Error(const char *msg);
+ extern const char *va(const char *fmt, ...);
+ extern const char *Scr_GetString(unsigned int index);
+ extern int Scr_GetType(unsigned int index);
+@@ -38,16 +38,22 @@ extern void Dvar_AddFlags(const dvar_t *dvar, int flags);
+ extern const dvar_t *Dvar_RegisterString_mac(const char *dvarName, const char *value, int flags);
+ extern int Dvar_IsValidName(const char *dvarName);
+ extern void Dvar_SetFromStringByName(const char *dvarName, const char *string);
+-extern unsigned int Scr_AddFloat(float value);
+-extern unsigned int Scr_AddBool(int value);
++extern void Scr_AddFloat(float value);
++extern void Scr_AddBool(int value);
+ extern const char *Scr_GetDebugString(unsigned int index);
+-extern unsigned int Scr_GetAnim(unsigned int index, int treeIndex);
++extern scr_anim_t Scr_GetAnim(unsigned int index, struct XAnimTree_s *tree);
++
++static unsigned int GScr_PackedAnim(unsigned int index)
++{
++    scr_anim_t anim = Scr_GetAnim(index, NULL);
++    return ((unsigned int)anim.tree << 16) | anim.index;
++}
+ extern void *Scr_GetAnims(unsigned int treeIndex);
+ extern void XAnimGetRelDelta(const void *anims, unsigned int animIndex, vec_t *rot, vec_t *trans, float time1, float time2);
+ extern Bool XAnimIsPrimitive(void *anims, unsigned int animIndex);
+ extern float XAnimGetLength(void *anims, unsigned int animIndex);
+ extern float RotationToYaw(const vec_t *rot);
+-extern unsigned int Scr_ParamError(unsigned int index, const char *msg);
++extern void Scr_ParamError(unsigned int index, const char *msg);
+ extern unsigned int Scr_GetConstString(unsigned int index);
+ extern unsigned int Scr_GetConstLowercaseString(unsigned int index);
+ extern int XAnimNotetrackExists(void *anims, unsigned int animIndex, unsigned int notetrack);
+@@ -122,8 +128,8 @@ extern void SV_LinkEntity(gentity_t *ent);
+ extern float Vec3Distance(float *a, float *b);
+ extern float Vec3DistanceSq(float *a, float *b);
+ extern void vectoangles(float *vec, float *angles);
+-extern unsigned int Scr_AddVector(float *vec);
+-extern unsigned int Scr_AddConstString(unsigned int value);
++extern void Scr_AddVector(float *vec);
++extern void Scr_AddConstString(unsigned int value);
+ extern void AngleVectors(float *angles, float *forward, float *right, float *up);
+ extern void AnglesToAxis(const vec_t *angles, vec3_t *axis);
+ extern void MatrixTransformVector(const vec_t *in1, const vec3_t *in2, vec_t *out);
+@@ -637,27 +643,27 @@ void GScr_FreeScripts(void)
+ 
+ unsigned int ScrCmd_GetClanId(struct scr_entref_t entref)
+ {
+-    return Scr_AddString("0");
++    return (Scr_AddString("0"), 0);
+ }
+ 
+ unsigned int ScrCmd_GetClanName(scr_entref_t entref)
+ {
+-    return Scr_AddString("");
++    return (Scr_AddString(""), 0);
+ }
+ 
+ unsigned int ScrCmd_GetClanMotto(scr_entref_t entref)
+ {
+-    return Scr_AddString("");
++    return (Scr_AddString(""), 0);
+ }
+ 
+ unsigned int ScrCmd_GetClanDescription(scr_entref_t entref)
+ {
+-    return Scr_AddString("");
++    return (Scr_AddString(""), 0);
+ }
+ 
+ unsigned int ScrCmd_GetClanURL(scr_entref_t entref)
+ {
+-    return Scr_AddString("");
++    return (Scr_AddString(""), 0);
+ }
+ 
+ void print(void)
+@@ -717,7 +723,7 @@ void GScr_IsDefined(void)
+ 
+ unsigned int GScr_IsString(void)
+ {
+-    return Scr_AddInt(Scr_GetType(0) == 2);
++    return (Scr_AddInt(Scr_GetType(0) == 2), 0);
+ }
+ 
+ void GScr_IsAlive(void)
+@@ -743,17 +749,17 @@ void GScr_GetDvar(void)
+ 
+ unsigned int GScr_GetDvarInt(void)
+ {
+-    return Scr_AddInt(atoi(Dvar_GetVariantString(Scr_GetString(0))));
++    return (Scr_AddInt(atoi(Dvar_GetVariantString(Scr_GetString(0)))), 0);
+ }
+ 
+ unsigned int GScr_GetDvarFloat(void)
+ {
+-    return Scr_AddFloat((float)atof(Dvar_GetVariantString(Scr_GetString(0))));
++    return (Scr_AddFloat((float)atof(Dvar_GetVariantString(Scr_GetString(0)))), 0);
+ }
+ 
+ unsigned int GScr_GetTime(void)
+ {
+-    return Scr_AddInt(level.time);
++    return (Scr_AddInt(level.time), 0);
+ }
+ 
+ void Scr_GetEntByNum(void)
+@@ -786,7 +792,7 @@ void Scr_GetWeaponModel(void)
+ 
+ void GScr_GetAnimLength(void)
+ {
+-    unsigned int anim = Scr_GetAnim(0, 0);
++    unsigned int anim = GScr_PackedAnim(0);
+     void *anims = Scr_GetAnims(anim >> 16);
+     unsigned short animIndex = anim;
+ 
+@@ -797,7 +803,7 @@ void GScr_GetAnimLength(void)
+ 
+ void GScr_AnimHasNotetrack(void)
+ {
+-    unsigned int anim = Scr_GetAnim(0, 0);
++    unsigned int anim = GScr_PackedAnim(0);
+     unsigned int treeIndex = anim >> 16;
+     unsigned int animIndex = anim & 0xffff;
+     unsigned int notetrack = Scr_GetConstString(1);
+@@ -816,7 +822,7 @@ void GScr_PrecacheTurret(void)
+ 
+ unsigned int ScrCmd_SoundExists(void)
+ {
+-    return Scr_AddBool(Com_FindSoundAlias(Scr_GetString(0)) != 0);
++    return (Scr_AddBool(Com_FindSoundAlias(Scr_GetString(0)) != 0), 0);
+ }
+ 
+ void ScrCmd_PlayRumble(scr_entref_t entref) {}
+@@ -1000,7 +1006,7 @@ void GScr_LogPrint(void)
+ 
+ unsigned int GScr_WorldEntNumber(void)
+ {
+-    return Scr_AddInt(0x3fe);
++    return (Scr_AddInt(0x3fe), 0);
+ }
+ 
+ void GScr_Obituary(void)
+@@ -1033,7 +1039,7 @@ void GScr_Obituary(void)
+ 
+ unsigned int GScr_getStartTime(void)
+ {
+-    return Scr_AddInt(level.startTime);
++    return (Scr_AddInt(level.startTime), 0);
+ }
+ 
+ void GScr_PrecacheMenu(void)
+@@ -1459,7 +1465,7 @@ unsigned int Scr_GetSubStr(void)
+     }
+ 
+     tempString[dest] = '\0';
+-    return Scr_AddString(tempString);
++    return (Scr_AddString(tempString), 0);
+ }
+ 
+ void Scr_ToLower(void)
+@@ -1685,7 +1691,7 @@ void GScr_GetMoveDelta(void)
+ 
+     GScr_GetAnimDeltaTimes(&startTime, &endTime);
+ 
+-    anim = Scr_GetAnim(0, 0);
++    anim = GScr_PackedAnim(0);
+     XAnimGetRelDelta(Scr_GetAnims(anim >> 16), (unsigned short)anim, rot, trans, startTime, endTime);
+     Scr_AddVector(trans);
+     return;
+@@ -1701,7 +1707,7 @@ void GScr_GetAngleDelta(void)
+ 
+     GScr_GetAnimDeltaTimes(&startTime, &endTime);
+ 
+-    anim = Scr_GetAnim(0, 0);
++    anim = GScr_PackedAnim(0);
+     XAnimGetRelDelta(Scr_GetAnims(anim >> 16), (unsigned short)anim, rot, trans, startTime, endTime);
+     Scr_AddFloat(RotationToYaw(rot));
+     return;
+@@ -1867,7 +1873,7 @@ unsigned int GScr_SetWinningTeam(void)
+     else if (team == scr_const.none)
+         winner = 0;
+     else
+-        return Scr_ParamError(0, va("Illegal team string '%s'. Must be allies, axis, or none.", SL_ConvertToString(team)));
++        return (Scr_ParamError(0, va("Illegal team string '%s'. Must be allies, axis, or none.", SL_ConvertToString(team))), 0);
+ 
+     GScr_UpdateWinnerConfig(winner);
+ }
+@@ -1969,7 +1975,7 @@ void GScr_GetTeamPlayersAlive(void)
+ 
+ unsigned int GScr_GetNumParts(void)
+ {
+-    return Scr_AddInt(XModelNumBones(SV_XModelGet(Scr_GetString(0))));
++    return (Scr_AddInt(XModelNumBones(SV_XModelGet(Scr_GetString(0)))), 0);
+ }
+ 
+ void GScr_GetPartName(void)
+@@ -2412,7 +2418,7 @@ void Scr_StopAllRumbles(void) {}
+ 
+ unsigned int Scr_IsSplitscreen(void)
+ {
+-    return Scr_AddInt(0);
++    return (Scr_AddInt(0), 0);
+ }
+ 
+ void GScr_MatchEnd(void) {}
+@@ -3494,7 +3500,7 @@ unsigned int ScrCmd_ShowToPlayer(scr_entref_t entref)
+     gentity_t *clientEnt = Scr_GetEntity(0);
+ 
+     if (clientEnt->s.number > 63)
+-        return Scr_Error("showToClient error: param must be a client entity\n");
++        return (Scr_Error("showToClient error: param must be a client entity\n"), 0);
+ 
+     ent->flags &= ~0x800;
+     ent->r.clientMask[clientEnt->s.number >> 5] &= ~(1u << (clientEnt->s.number & 31));
+@@ -3624,7 +3630,7 @@ unsigned int ScrCmd_GetAttachSize(scr_entref_t entref)
+             break;
+     }
+ 
+-    return Scr_AddInt(i);
++    return (Scr_AddInt(i), 0);
+ }
+ 
+ unsigned int ScrCmd_GetAttachModelName(scr_entref_t entref)
+@@ -3635,7 +3641,7 @@ unsigned int ScrCmd_GetAttachModelName(scr_entref_t entref)
+     if ((unsigned int)i > 6 || !ent->attachModelNames[i])
+         Scr_ParamError(0, "bad index");
+ 
+-    return Scr_AddString(G_ModelName(ent->attachModelNames[i]));
++    return (Scr_AddString(G_ModelName(ent->attachModelNames[i])), 0);
+ }
+ 
+ unsigned int ScrCmd_GetAttachTagName(scr_entref_t entref)
+@@ -3646,7 +3652,7 @@ unsigned int ScrCmd_GetAttachTagName(scr_entref_t entref)
+     if ((unsigned int)i > 6 || !ent->attachModelNames[i])
+         Scr_ParamError(0, "bad index");
+ 
+-    return Scr_AddConstString(ent->attachTagNames[i]);
++    return (Scr_AddConstString(ent->attachTagNames[i]), 0);
+ }
+ 
+ unsigned int ScrCmd_GetAttachIgnoreCollision(scr_entref_t entref)
+@@ -3657,7 +3663,7 @@ unsigned int ScrCmd_GetAttachIgnoreCollision(scr_entref_t entref)
+     if ((unsigned int)i > 6 || !ent->attachModelNames[i])
+         Scr_ParamError(0, "bad index");
+ 
+-    return Scr_AddBool((ent->attachIgnoreCollision >> i) & 1);
++    return (Scr_AddBool((ent->attachIgnoreCollision >> i) & 1), 0);
+ }
+ 
+ void ScrCmd_LinkTo(scr_entref_t entref)
+@@ -3894,7 +3900,7 @@ unsigned int ScrCmd_GetNormalHealth(scr_entref_t entref)
+         normalHealth = (float)ent->health;
+     }
+ 
+-    return Scr_AddFloat(normalHealth);
++    return (Scr_AddFloat(normalHealth), 0);
+ }
+ 
+ void ScrCmd_SetNormalHealth(scr_entref_t entref)
+@@ -4116,8 +4122,8 @@ unsigned int GScr_GetAmmoCount(scr_entref_t entref)
+ 
+     weaponIndex = G_GetWeaponIndexForName(Scr_GetString(0));
+     if (!weaponIndex)
+-        return Scr_AddInt(0);
+-    return Scr_AddInt(BG_WeaponAmmo(&ent->client->ps, weaponIndex));
++        return (Scr_AddInt(0), 0);
++    return (Scr_AddInt(BG_WeaponAmmo(&ent->client->ps, weaponIndex)), 0);
+ }
+ 
+ void GScr_LocalToWorldCoords(scr_entref_t entref)
+@@ -4179,7 +4185,7 @@ unsigned int GScr_SetBottomArc(scr_entref_t entref)
+ 
+ unsigned int GScr_GetEntityNumber(scr_entref_t entref)
+ {
+-    return Scr_AddInt(GScr_EntityFromEntRef(entref)->s.number);
++    return (Scr_AddInt(GScr_EntityFromEntRef(entref)->s.number), 0);
+ }
+ 
+ void GScr_PlaceSpawnPoint(scr_entref_t entref)
+diff --git a/src/PC/game_mp/g_spawn_mp.c b/src/PC/game_mp/g_spawn_mp.c
+index 61b9b90..c0a75f9 100644
+--- a/src/PC/game_mp/g_spawn_mp.c
++++ b/src/PC/game_mp/g_spawn_mp.c
+@@ -1,25 +1,25 @@
+ #include "common_types.h"
+ #include "imports.h"
+ 
+-extern void G_FreeEntity();
+-extern void SP_corona();
+-extern void SP_info_notnull();
+-extern void SP_info_null();
+-extern void SP_light();
+-extern void SP_misc_model();
+-extern void SP_script_brushmodel();
+-extern void SP_script_model();
+-extern void SP_script_origin();
+-extern void SP_trigger_damage();
+-extern void SP_trigger_disk();
+-extern void SP_trigger_hurt();
+-extern void SP_trigger_lookat();
+-extern void SP_trigger_multiple();
+-extern void SP_trigger_once();
+-extern void SP_trigger_radius();
+-extern void SP_turret();
+-extern void trigger_use();
+-extern void trigger_use_touch();
++extern unsigned char G_FreeEntity(gentity_t *ed);
++extern void SP_corona(gentity_t *ent);
++extern void SP_info_notnull(gentity_t *self);
++extern void SP_info_null(gentity_t *self);
++extern void SP_light(gentity_t *self);
++extern void SP_misc_model(gentity_t *ent);
++extern void SP_script_brushmodel(gentity_t *pSelf);
++extern void SP_script_model(gentity_t *pSelf);
++extern void SP_script_origin(gentity_t *pSelf);
++extern void SP_trigger_damage(gentity_t *pSelf);
++extern void SP_trigger_disk(gentity_t *ent);
++extern void SP_trigger_hurt(gentity_t *self);
++extern void SP_trigger_lookat(gentity_t *self);
++extern void SP_trigger_multiple(gentity_t *ent);
++extern void SP_trigger_once(gentity_t *ent);
++extern void SP_trigger_radius(gentity_t *ent);
++extern void SP_turret(gentity_t *self);
++extern void trigger_use(gentity_t *ent);
++extern void trigger_use_touch(gentity_t *ent);
+ extern spawn_t spawns[24];
+ 
+ extern void Scr_AddUndefined(void);
+@@ -33,12 +33,12 @@ extern void Com_Printf(const char *fmt, ...);
+ extern int atoi(const char *str);
+ extern double atof(const char *str);
+ extern unsigned int Scr_FindField(const char *name, int *type);
+-extern unsigned int Scr_AddInt(int value);
+-extern unsigned int Scr_AddString(const char *value);
+-extern unsigned int Scr_AddFloat(float value);
+-extern unsigned int Scr_AddVector(const float *value);
++extern void Scr_AddInt(int value);
++extern void Scr_AddString(const char *value);
++extern void Scr_AddFloat(float value);
++extern void Scr_AddVector(const float *value);
+ extern void Scr_AddObject(unsigned int id);
+-extern unsigned int Scr_AddConstString(unsigned int value);
++extern void Scr_AddConstString(unsigned int value);
+ extern void Scr_SetString(scr_string_t *to, unsigned int value);
+ extern const char *SL_ConvertToString(unsigned int stringValue);
+ extern int G_GetWeaponIndexForName(const char *name);
+@@ -60,8 +60,8 @@ extern unsigned int Scr_GetConstString(unsigned int index);
+ extern const char *Scr_GetString(unsigned int index);
+ extern int Scr_GetOffset(int classnum, const char *name);
+ extern unsigned int Scr_GetNumParam(void);
+-extern unsigned int Scr_MakeArray(void);
+-extern unsigned int Scr_AddArray(void);
++extern void Scr_MakeArray(void);
++extern void Scr_AddArray(void);
+ extern int Scr_GetInt(unsigned int index);
+ extern float Scr_GetFloat(unsigned int index);
+ extern void Scr_GetVector(unsigned int index, float *vectorValue);
+diff --git a/src/PC/game_mp/g_trigger_mp.c b/src/PC/game_mp/g_trigger_mp.c
+index 146e1e3..340f832 100644
+--- a/src/PC/game_mp/g_trigger_mp.c
++++ b/src/PC/game_mp/g_trigger_mp.c
+@@ -2,9 +2,9 @@
+ #include "imports.h"
+ 
+ extern int Scr_IsSystemActive(int flag);
+-extern unsigned int Scr_AddEntity(gentity_t *ent);
++extern void Scr_AddEntity(gentity_t *ent);
+ extern void Scr_Notify(gentity_t *ent, unsigned int stringId, int numArgs);
+-extern unsigned int Scr_AddInt(int value);
++extern void Scr_AddInt(int value);
+ extern unsigned int Scr_GetNumParam(void);
+ extern float Scr_GetFloat(int param);
+ extern void Scr_Error(const char *msg);
+diff --git a/src/PC/game_mp/player_use_mp.c b/src/PC/game_mp/player_use_mp.c
+index 5270da5..89dcc29 100644
+--- a/src/PC/game_mp/player_use_mp.c
++++ b/src/PC/game_mp/player_use_mp.c
+@@ -5,7 +5,7 @@
+ extern level_locals_t level;
+ 
+ extern qboolean Scr_IsSystemActive(int localClientNum);
+-extern unsigned int Scr_AddEntity(gentity_t *ent);
++extern void Scr_AddEntity(gentity_t *ent);
+ extern void Scr_Notify(gentity_t *ent, int stringValue, unsigned int paramcount);
+ extern void G_GetPlayerViewOrigin(gentity_t *ent, vec3_t origin);
+ extern void G_GetPlayerViewDirection(gentity_t *ent, vec3_t forward, vec3_t right, vec3_t up);
+@@ -15,7 +15,7 @@ extern qboolean SV_EntityContact(vec3_t mins, vec3_t maxs, gentity_t *ent);
+ extern qboolean G_IsTurretUsable(gentity_t *turret, gentity_t *player);
+ extern qboolean BG_CanItemBeGrabbed(const entityState_t *ent, const playerState_t *ps, qboolean bTouched);
+ extern int G_TraceCapsuleComplete(vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, int passEntityNum, int contentMask);
+-extern void G_DObjGetWorldTagPos(gentity_t *ent, unsigned int tagName, vec_t *pos);
++extern int G_DObjGetWorldTagPos(gentity_t *ent, unsigned int tagName, vec_t *pos);
+ extern void G_LocationalTrace(trace_t *trace, vec3_t start, vec3_t end, int passEntityNum, int contentMask, unsigned char *priorityMap);
+ extern float SV_FX_GetVisibility(vec3_t start, vec3_t end);
+ extern void G_Trigger(gentity_t *self, gentity_t *other);
+diff --git a/src/PC/gfx_d3d/r_image_load_obj.c b/src/PC/gfx_d3d/r_image_load_obj.c
+index a420c24..86bbde6 100644
+--- a/src/PC/gfx_d3d/r_image_load_obj.c
++++ b/src/PC/gfx_d3d/r_image_load_obj.c
+@@ -17,7 +17,7 @@ extern void *Hunk_AllocateTempMemoryInternal(int size);
+ extern void Hunk_FreeTempMemory(void *buf);
+ extern void R_LoadJpg(const char *filepath, void **file, byte **pic, int *width, int *height, int *imageFormat);
+ extern void R_GenerateOutdoorImage(GfxImage *image);
+-extern void Image_BuildSpecularityMap(int unused, byte *pic);
++extern void Image_BuildSpecularityMap(float shift, byte *pic);
+ 
+ extern GfxImage *Image_Alloc(const char *name, int category, int semantic, int imageTrack);
+ static vec3_t lightGridLookupMatrix[3];
+diff --git a/src/PC/gfx_d3d/r_screenshot.c b/src/PC/gfx_d3d/r_screenshot.c
+index 1480953..9b49b3c 100644
+--- a/src/PC/gfx_d3d/r_screenshot.c
++++ b/src/PC/gfx_d3d/r_screenshot.c
+@@ -44,7 +44,7 @@ extern float Vec3Normalize(vec3_t v);
+ extern float FresnelTerm(float n0, float n1, float cosAngle);
+ extern int MacDisplay_GetCardType(void);
+ extern int MacOpenGLUtils_GetPCPixelShaderVersion(void);
+-extern void MacDisplay_GetCurrentDimensions(int *width, int *height);
++extern short unsigned int MacDisplay_GetCurrentDimensions(int *width, int *height);
+ 
+ static void R_ClearGLErrors(void)
+ {
+diff --git a/src/PC/gfx_d3d/r_xsurface_optimize.c b/src/PC/gfx_d3d/r_xsurface_optimize.c
+index 4a75476..79173a1 100644
+--- a/src/PC/gfx_d3d/r_xsurface_optimize.c
++++ b/src/PC/gfx_d3d/r_xsurface_optimize.c
+@@ -27,8 +27,8 @@ extern void *R_AllocStaticIndexBuffer(IDirect3DIndexBuffer9 **ib, int sizeInByte
+ extern void R_FinishStaticIndexBuffer(IDirect3DIndexBuffer9 *ib);
+ extern void R_FreeStaticIndexBuffer(IDirect3DIndexBuffer9 *ib);
+ extern int XSurfaceGetBoneOffset(const XSurface *surf);
+-extern unsigned long XSurfaceTransfer(const XVertexBuffer *surfVerts, void *verts, int vertCount);
+-extern unsigned long XSurfaceTransferDx7(const XVertexBuffer *surfVerts, void *verts, int vertCount);
++extern void XSurfaceTransfer(const XVertexBuffer *surfVerts, void *verts, int vertCount);
++extern void XSurfaceTransferDx7(const XVertexBuffer *surfVerts, void *verts, int vertCount);
+ extern void Com_Memcpy(void *dest, const void *src, int count);
+ 
+ void XSurfaceOptimizeRigid(XModel *model, XSurface *surface, XVertexBuffer *surfVerts);
+diff --git a/src/PC/gfx_d3d/rb_backend.c b/src/PC/gfx_d3d/rb_backend.c
+index 758e004..5ea11d4 100644
+--- a/src/PC/gfx_d3d/rb_backend.c
++++ b/src/PC/gfx_d3d/rb_backend.c
+@@ -225,7 +225,7 @@ extern void *RB_GetActiveWorldMatrix(void);
+ extern void MatrixIdentity44(void *matrix);
+ extern void MatrixMultiply44(const void *a, const void *b, void *out);
+ extern Bool RB_GetViewport(void *viewport);
+-extern void MacOpenGLUtils_ConvertD3DProjectionMatrixToOpenGL(void *proj, float width, float height);
++extern int MacOpenGLUtils_ConvertD3DProjectionMatrixToOpenGL(void *proj, float width, float height);
+ extern void RB_SetViewMatrix(const void *matrix);
+ extern void RB_SetProjectionMatrix(const void *matrix);
+ extern void MatrixForViewer(void *out, const void *origin, const void *axis);
+diff --git a/src/PC/gfx_d3d/rb_shade.c b/src/PC/gfx_d3d/rb_shade.c
+index e1fa1d9..f776c01 100644
+--- a/src/PC/gfx_d3d/rb_shade.c
++++ b/src/PC/gfx_d3d/rb_shade.c
+@@ -39,9 +39,9 @@ extern void MatrixTranspose44(const void *src, void *dst);
+ extern void MatrixMultiply44(const void *a, const void *b, void *out);
+ extern void MatrixTransformVector44(const void *vec, const void *mat, void *out);
+ extern Bool RB_GetViewport(void *viewport);
+-extern void MacOpenGLUtils_ConvertD3DProjectionMatrixToOpenGL(void *proj, float width, float height);
++extern int MacOpenGLUtils_ConvertD3DProjectionMatrixToOpenGL(void *proj, float width, float height);
+ extern void RB_UpdateViewport(void);
+-extern int RB_SetIteratorFog(void);
++extern void RB_SetIteratorFog(void);
+ extern int RB_DeriveEntityLights(vec4_t *colorForDir, float sunVisibility, const Material *material, D3DLIGHT9 *lights, int maxLights);
+ extern void RB_SetupEntityLighting(const GfxEntity *ent, GfxEntityLighting *lighting);
+ extern void RB_SetCodeConstant(int constant, vec_t x, vec_t y, vec_t z, vec_t w);
+diff --git a/src/PC/gfx_d3d/rb_state.c b/src/PC/gfx_d3d/rb_state.c
+index 78a5cf0..d70fc0d 100644
+--- a/src/PC/gfx_d3d/rb_state.c
++++ b/src/PC/gfx_d3d/rb_state.c
+@@ -49,7 +49,7 @@ typedef struct {
+ extern void MatrixInverse44(const float *mat, float *dst);
+ extern void MatrixIdentity44(float (*out)[4]);
+ extern void MatrixSet44(float (*out)[4], const vec_t *origin, vec3_t *axis, vec_t scale);
+-extern void MacOpenGLUtils_GetSubPixelOffset(float *xOffset, float *yOffset);
++extern int MacOpenGLUtils_GetSubPixelOffset(float *xOffset, float *yOffset);
+ extern void RB_SetCodeConstant(int constant, vec_t x, vec_t y, vec_t z, vec_t w);
+ 
+ enum {
+diff --git a/src/PC/gfx_d3d/rb_tess.c b/src/PC/gfx_d3d/rb_tess.c
+index 11eed9f..592016a 100644
+--- a/src/PC/gfx_d3d/rb_tess.c
++++ b/src/PC/gfx_d3d/rb_tess.c
+@@ -23,7 +23,7 @@ extern void RB_ChangedWorldMatrix(float worldScale);
+ extern void Com_Memcpy(void *dest, const void *src, int count);
+ extern int XSurfaceGetNumVerts(const XSurface *surface);
+ extern int XSurfaceGetNumTris(const XSurface *surface);
+-extern long unsigned int XSurfaceGetTris(const XSurface *surface, r_index_t *dstIndices, int offset);
++extern void XSurfaceGetTris(const XSurface *surface, r_index_t *dstIndices, int offset);
+ extern float Vec3Normalize(vec3_t v);
+ extern void Vec3Cross(const vec3_t v0, const vec3_t v1, vec3_t cross);
+ extern int VecNCompareCustomEpsilon(const vec_t *v0, const vec_t *v1, float epsilon, int coordCount);
+diff --git a/src/PC/groupvoice/encode.c b/src/PC/groupvoice/encode.c
+index d59eb59..b2f524b 100644
+--- a/src/PC/groupvoice/encode.c
++++ b/src/PC/groupvoice/encode.c
+@@ -7,13 +7,13 @@ int g_current_bandwidth_setting = 0x0;
+ int g_frame_size = 0x0;
+ int g_speex_initialized = 0x0;
+ 
+-extern void speex_encoder_ctl(void *state, int request, void *ptr);
++extern int speex_encoder_ctl(void *state, int request, void *ptr);
+ extern void *speex_encoder_init(const void *mode);
+ extern void speex_encoder_destroy(void *state);
+ extern void speex_bits_init(SpeexBits *bits);
+ extern void speex_bits_destroy(SpeexBits *bits);
+ extern void speex_bits_reset(SpeexBits *bits);
+-extern void speex_encode_int(void *state, short *in, SpeexBits *bits);
++extern int speex_encode_int(void *state, short *in, SpeexBits *bits);
+ extern int speex_bits_write(SpeexBits *bits, char *bytes, int max_len);
+ extern void Com_Printf(const char *fmt, ...);
+ 
+diff --git a/src/PC/groupvoice/play.c b/src/PC/groupvoice/play.c
+index cf76bd9..db11cfb 100644
+--- a/src/PC/groupvoice/play.c
++++ b/src/PC/groupvoice/play.c
+@@ -5,10 +5,10 @@
+ extern int DSound_UpdateSample(sample_t *sample, char *data, unsigned int data_len);
+ extern sample_t *DSound_NewSample(void);
+ extern int Record_DestroySample(sample_t *sample);
+-extern void DSound_Frame(void);
++extern unsigned char DSound_Frame(void);
+ extern void DSound_SampleFrame(sample_t *sample);
+ extern int DSound_Init(int numChannels, const unsigned char *handle);
+-extern void DSound_Shutdown(void);
++extern unsigned char DSound_Shutdown(void);
+ 
+ int Sound_UpdateSample(sample_t *sample, char *data, unsigned int data_len)
+ {
+diff --git a/src/PC/groupvoice/record.c b/src/PC/groupvoice/record.c
+index 0769358..6b0c2e7 100644
+--- a/src/PC/groupvoice/record.c
++++ b/src/PC/groupvoice/record.c
+@@ -17,14 +17,14 @@ extern recordingSample_t *DSOUNDRecord_NewSample(void);
+ extern int DSOUNDRecord_DestroySample(recordingSample_t *sample);
+ extern void DSOUNDRecord_Shutdown(void);
+ extern void DSOUNDRecord_Frame(void);
+-extern int DSOUNDRecord_Init(int callInit, const void *handle);
+-extern void Encode_Shutdown(void);
++extern int DSOUNDRecord_Init(void);
++extern Bool Encode_Shutdown(void);
+ extern int Encode_GetFrameSize(void);
+ extern int Encode_Sample(void *audioData, void *outBuf, int outSize);
+ extern int Voice_SendVoiceData(void);
+ extern int IsTalking(void);
+ extern void CL_VoiceTransmit(void);
+-extern void Client_SendVoiceData(int size, void *data);
++extern int Client_SendVoiceData(int size, void *data);
+ extern void Com_Printf(const char *msg, ...);
+ 
+ extern byte *encode_vol_ptr;
+@@ -182,5 +182,5 @@ int Record_AudioCallback(audioSample_t *sample)
+ int Record_Init(int callInit, const void *handle)
+ {
+     *(void **)record_callback_ptr = (void *)Record_AudioCallback;
+-    return DSOUNDRecord_Init(1, handle);
++    return DSOUNDRecord_Init();
+ }
+diff --git a/src/PC/qcommon/cm_trace.c b/src/PC/qcommon/cm_trace.c
+index c5b8d97..f5a85fc 100644
+--- a/src/PC/qcommon/cm_trace.c
++++ b/src/PC/qcommon/cm_trace.c
+@@ -44,7 +44,7 @@ extern clipMap_t cm;
+ extern void CM_CalcTraceEntents(TraceExtents *extents);
+ extern int CM_BoxLeafnums(const vec_t *mins, const vec_t *maxs, int *list, int listsize, int *lastLeaf);
+ extern short int CM_MeshTestInLeaf(const traceWork_t *tw, cLeaf_t *leaf, trace_t *trace);
+-extern short int CM_TraceThroughAabbTree(const traceWork_t *tw, CollisionAabbTree *aabbTree, trace_t *trace);
++extern void CM_TraceThroughAabbTree(const traceWork_t *tw, CollisionAabbTree *aabbTree, trace_t *trace);
+ extern void AnglesToAxis(vec3_t angles, float *axis);
+ extern void MatrixTransformVector(const vec_t *in, const vec_t *matrix, vec_t *out);
+ extern void MatrixTransposeTransformVector(const vec_t *in, const vec_t *matrix, vec_t *out);
+diff --git a/src/PC/qcommon/cm_world.c b/src/PC/qcommon/cm_world.c
+index 2def1a6..1225273 100644
+--- a/src/PC/qcommon/cm_world.c
++++ b/src/PC/qcommon/cm_world.c
+@@ -13,10 +13,10 @@ extern int SV_PointSightTraceToEntity(const sightpointtrace_t *clip, svEntity_t
+ extern int XModelGetContents(const XModel *model);
+ extern qboolean CM_TraceBox(const TraceExtents *extents, const vec_t *mins, const vec_t *maxs, float fraction);
+ extern qboolean CM_TraceStaticModelComplete(cStaticModel_t *sm, const vec_t *start, const vec_t *end, int contentmask);
+-extern float CM_TraceStaticModel(cStaticModel_t *sm, trace_t *results, const vec_t *start, const vec_t *end, int contentmask);
++extern void CM_TraceStaticModel(cStaticModel_t *sm, trace_t *results, const vec_t *start, const vec_t *end, int contentmask);
+ extern int SV_ClipSightToEntity(const sightclip_t *clip, svEntity_t *check);
+-extern int SV_PointTraceToEntity(const pointtrace_t *clip, svEntity_t *check, trace_t *trace);
+-extern int SV_ClipMoveToEntity(const moveclip_t *clip, svEntity_t *check, trace_t *trace);
++extern void SV_PointTraceToEntity(const pointtrace_t *clip, svEntity_t *check, trace_t *trace);
++extern void SV_ClipMoveToEntity(const moveclip_t *clip, svEntity_t *check, trace_t *trace);
+ extern void CM_ModelBounds(clipHandle_t model, vec_t *mins, vec_t *maxs);
+ extern cmodel_t *CM_ClipHandleToModel(clipHandle_t handle);
+ extern void Com_DPrintf(const char *fmt, ...);
+diff --git a/src/PC/qcommon/common.c b/src/PC/qcommon/common.c
+index 76ae01f..1112932 100644
+--- a/src/PC/qcommon/common.c
++++ b/src/PC/qcommon/common.c
+@@ -109,7 +109,7 @@ extern void Sys_ShowConsole(int visLevel, qboolean quitOnClose);
+ extern void Sys_NormalExit(void);
+ extern void SV_AddDedicatedCommands(void);
+ extern qboolean Com_HasPlayerProfile(void);
+-extern void Com_BuildPlayerProfilePath(char *buf, int bufsize, const char *suffix);
++extern int Com_BuildPlayerProfilePath(char *path, int pathSize, const char *format, ...);
+ 
+ extern const dvar_t *Dvar_RegisterInt(const char *name, int value, int min, int max, int flags);
+ extern int Sys_Milliseconds(void);
+@@ -517,7 +517,7 @@ static void Com_Crash_f(void)
+ void Com_WriteCDKey(void)
+ {
+     extern qboolean CL_CDKeyValidate(const char *key, const char *checksum);
+-    extern unsigned char MacPreferences_PutString(const char *key, const char *value);
++    extern void MacPreferences_PutString(const char *key, const char *value);
+     char regkey[21];
+ 
+     if (!CL_CDKeyValidate(cl_cdkey, cl_cdkeychecksum)) {
+@@ -1390,7 +1390,7 @@ int Com_EventLoop(void)
+ {
+     extern void CL_KeyEvent(int key, int down, int time);
+     extern void CL_CharEvent(int ch);
+-    extern void CL_PacketEvent(netadr_t from, msg_t * msg, int time);
++    extern Bool CL_PacketEvent(netadr_t from, msg_t * msg, int time);
+     extern void SV_PacketEvent(netadr_t from, msg_t * msg);
+     extern void Cbuf_AddText(const char *text);
+     extern void LargeLocal_LargeLocal(LargeLocal * ll, int size);
+diff --git a/src/PC/qcommon/files.c b/src/PC/qcommon/files.c
+index 485b4c4..8b92679 100644
+--- a/src/PC/qcommon/files.c
++++ b/src/PC/qcommon/files.c
+@@ -53,7 +53,7 @@ extern int Cmd_Argc(void);
+ extern char *Cmd_Argv(int arg);
+ extern char **FS_ListFiles(const char *path, const char *extension, int wantSubs, int *numfiles, int flags);
+ extern void FS_FreeFileList(char **list, int flags);
+-extern char **FS_ListFilteredFiles(void *searchPath, const char *path, const char *extension, const char *filter, int *numfiles, int flags);
++extern const char **FS_ListFilteredFiles(searchpath_t *searchPath, const char *path, const char *extension, const char *filter, FsListBehavior behavior, int *numfiles, int allocTrackType);
+ extern void FS_SortFileList(char **list, int numfiles);
+ extern void FS_ConvertPath(char *s);
+ extern qboolean FS_TouchFile(const char *filename);
+@@ -353,7 +353,7 @@ void FS_NewDir_f(void)
+ 
+     {
+         void *searchpaths = *(void **)imp_fs_searchpaths;
+-        dirnames = FS_ListFilteredFiles(searchpaths, "", "", filter, &ndirs, 10);
++        dirnames = (char **)FS_ListFilteredFiles(searchpaths, "", "", filter, FS_LIST_ALL, &ndirs, 10);
+     }
+ 
+     FS_SortFileList(dirnames, ndirs);
+diff --git a/src/PC/qcommon/msg_mp.c b/src/PC/qcommon/msg_mp.c
+index 320c0d4..f1ef50c 100644
+--- a/src/PC/qcommon/msg_mp.c
++++ b/src/PC/qcommon/msg_mp.c
+@@ -317,7 +317,7 @@ void MSG_WriteShort(msg_t *msg, int c);
+ void MSG_WriteLong(msg_t *msg, int c);
+ void MSG_Init(msg_t *buf, byte *data, int length);
+ void MSG_WriteString(msg_t *sb, const char *s);
+-void MSG_WriteBigString(msg_t *sb, const char *s, msg_t *msg, int key, int oldV, int bits);
++void MSG_WriteBigString(msg_t *sb, const char *s);
+ void MSG_ReadDeltaField(msg_t *msg, byte *from, byte *to, const NetField *field, qboolean print);
+ static qboolean __attribute_regparm__(3) MSG_ReadDeltaStruct(msg_t *msg, byte *from, byte *to, unsigned int number, int numFields, int indexBits, const NetField *stateFields);
+ qboolean MSG_ReadDeltaClient(msg_t *msg, clientState_t *from, clientState_t *to, int number);
+@@ -860,7 +860,7 @@ void MSG_WriteLong(msg_t *msg, int c)
+ }
+ 
+ extern void Huff_Init(void *huff);
+-extern void Huff_addRef(void *huff, int ch);
++extern void Huff_addRef(huff_t *huff, int ch, msg_t *mbuf, int offset);
+ void MSG_Init(msg_t *buf, byte *data, int length)
+ {
+     int i, j;
+@@ -870,9 +870,9 @@ void MSG_Init(msg_t *buf, byte *data, int length)
+         Huff_Init(&msgHuff);
+         for (i = 0; i < 256; i++) {
+             for (j = 0; j < msg_hData[i]; j++) {
+-                Huff_addRef(&msgHuff, (byte)i);
++                Huff_addRef(&msgHuff.compressor, (byte)i, NULL, 0);
+ 
+-                Huff_addRef(&msgHuff.decompressor, (byte)i);
++                Huff_addRef(&msgHuff.decompressor, (byte)i, NULL, 0);
+             }
+         }
+     }
+@@ -902,17 +902,12 @@ void MSG_WriteString(msg_t *sb, const char *s)
+     MSG_WriteData_core(sb, string, l + 1);
+ }
+ 
+-void MSG_WriteBigString(msg_t *sb, const char *s, msg_t *msg, int key, int oldV, int bits)
++void MSG_WriteBigString(msg_t *sb, const char *s)
+ {
+     char string[8192];
+     int l = strlen(s);
+     int i;
+ 
+-    (void)msg;
+-    (void)key;
+-    (void)oldV;
+-    (void)bits;
+-
+     if (l > 8191) {
+         Com_Printf("MSG_WriteString: BIG_INFO_STRING");
+         MSG_WriteByte(sb, 0);
+diff --git a/src/PC/script/scr_animtree.c b/src/PC/script/scr_animtree.c
+index 12263d0..75ad1d5 100644
+--- a/src/PC/script/scr_animtree.c
++++ b/src/PC/script/scr_animtree.c
+@@ -70,13 +70,13 @@ extern const char *SL_ConvertToString(unsigned int stringValue);
+ extern unsigned int SL_GetLowercaseString_(const char *str, unsigned int user, int type);
+ extern unsigned int SL_GetString_(const char *str, unsigned int user, int type);
+ extern unsigned int Scr_CreateCanonicalFilename(const char *filename);
+-extern int Scr_EvalVariable(unsigned int varId);
++extern unsigned long long Scr_EvalVariable(unsigned int varId);
+ extern int Scr_IsInOpcodeMemory(const char *pos);
+ extern Bool Scr_IsIdentifier(const char *token);
+ extern int Scr_AllocArray(void);
+ extern void *XAnimCreateAnims(const char *debugName, int size, Alloc_t Alloc);
+ extern void XAnimBlend(void *anims, unsigned int animIndex, const char *name, unsigned int children, unsigned int num, unsigned int flags);
+-extern void XAnimPrecache(const char *name, Alloc_t Alloc);
++extern XAnimParts *XAnimPrecache(const char *name, Alloc_t Alloc);
+ extern void XAnimCreate(void *anims, unsigned int animIndex, const char *name);
+ extern void XAnimSetupSyncNodes(void *anims);
+ extern byte *Scr_AddSourceBuffer(const char *filename, const char *extFilename, byte *oldFilename, int flag);
+diff --git a/src/PC/script/scr_compiler.c b/src/PC/script/scr_compiler.c
+index 2ff8733..3d69ac4 100644
+--- a/src/PC/script/scr_compiler.c
++++ b/src/PC/script/scr_compiler.c
+@@ -7,7 +7,7 @@ extern struct scrCompilePub_t scrCompilePub;
+ extern void Z_FreeInternal(void *ptr);
+ extern void *Z_MallocInternal(int size);
+ extern unsigned int FindVariable(unsigned int parentId, unsigned int value);
+-extern int Scr_EvalVariable(unsigned int id);
++extern unsigned long long Scr_EvalVariable(unsigned int id);
+ extern VariableUnion *GetVariableValueAddress(unsigned int id);
+ extern void AddRefToValue(int type, VariableUnion u);
+ extern void Scr_EvalBinaryOperator(int op, VariableValue *value1, VariableValue *value2);
+@@ -22,7 +22,7 @@ extern unsigned int GetArray(unsigned int id);
+ extern void SetVariableValue(unsigned int id, VariableValue *value);
+ extern void Com_Error(int code, const char *fmt, ...);
+ extern void CompileError(unsigned int sourcePos, const char *fmt, ...);
+-extern void CompileError2(int codePos, const char *msg);
++extern void CompileError2(const char *codePos, const char *msg, ...);
+ extern void AddOpcodePos(unsigned int sourcePos, int type);
+ extern void RemoveOpcodePos(void);
+ extern void AddThreadStartOpcodePos(unsigned int sourcePos);
+@@ -6039,18 +6039,18 @@ static unsigned int LinkThread(unsigned int threadId, VariableUnion (*pos)[16])
+ 
+         if (posType == 0xc) {
+             if (type == 7) {
+-                CompileError2(*value, (const char *)"normal script cannot reference a function in a /# ... #/ comment");
++                CompileError2((const char *)(intptr_t)*value, (const char *)"normal script cannot reference a function in a /# ... #/ comment");
+                 continue;
+             }
+         } else {
+             if (!posType) {
+-                CompileError2(*value, (const char *)"unknown function");
++                CompileError2((const char *)(intptr_t)*value, (const char *)"unknown function");
+                 continue;
+             }
+             if (!allowFarCall) {
+                 int *target = (int *)*value;
+                 if (*target == 1) {
+-                    CompileError2(*value, (const char *)"unknown function");
++                    CompileError2((const char *)(intptr_t)*value, (const char *)"unknown function");
+                     continue;
+                 }
+             }
+diff --git a/src/PC/script/scr_main.c b/src/PC/script/scr_main.c
+index ba802b8..38db6d7 100644
+--- a/src/PC/script/scr_main.c
++++ b/src/PC/script/scr_main.c
+@@ -19,7 +19,7 @@ extern void Scr_LoadAnimTreeAtIndex(int index, Alloc_t Alloc, int user);
+ extern void Scr_InitOpcodeLookup(void);
+ extern void Scr_ShutdownOpcodeLookup(void);
+ extern void Scr_ClearErrorMessage(void);
+-extern int Scr_EvalVariable(unsigned int varId);
++extern unsigned long long Scr_EvalVariable(unsigned int varId);
+ 
+ extern void ScriptParse(sval_t *parseData, int flag);
+ extern void ScriptCompile(sval_t parseData, unsigned int compiledObj, unsigned int scriptId);
+diff --git a/src/PC/script/scr_vm.c b/src/PC/script/scr_vm.c
+index 0d56e06..e7c2b7f 100644
+--- a/src/PC/script/scr_vm.c
++++ b/src/PC/script/scr_vm.c
+@@ -282,7 +282,7 @@ extern struct XAnim_s *Scr_GetAnims(int index);
+ extern XAnim *XAnimGetAnims(const struct XAnimTree_s *tree);
+ extern const char *XAnimGetAnimTreeDebugName(const XAnim *anims);
+ extern const char *XAnimGetAnimDebugName(const XAnim *anims, unsigned int animIndex);
+-extern unsigned int Scr_CompileShutdown(void);
++extern void Scr_CompileShutdown(void);
+ extern void Scr_FreeEntityList(void);
+ extern void Scr_FreeGameVariable(int bComplete);
+ extern void ClearObject(unsigned int parentId);
+diff --git a/src/PC/server_mp/sv_client_mp.c b/src/PC/server_mp/sv_client_mp.c
+index 01747fb..e300b3b 100644
+--- a/src/PC/server_mp/sv_client_mp.c
++++ b/src/PC/server_mp/sv_client_mp.c
+@@ -93,7 +93,7 @@ extern int FS_SV_FOpenFileRead(const char *filename, fileHandle_t *fp);
+ extern int FS_Read(void *buffer, int len, fileHandle_t f);
+ extern void *Z_MallocInternal(int size);
+ extern void Dvar_SetInt(const dvar_t *dvar, int value);
+-extern void MSG_WriteBigString(msg_t *sb, const char *s, msg_t *msg, int key, int oldV, int bits);
++extern void MSG_WriteBigString(msg_t *sb, const char *s);
+ extern void MSG_WriteDeltaEntity(msg_t *msg, entityState_t *from, entityState_t *to, qboolean force);
+ extern void SV_UpdateServerCommandsToClient(client_t *client, msg_t *msg);
+ extern void SV_SendMessageToClient(msg_t *msg, client_t *client);
+@@ -600,7 +600,7 @@ void SV_SendClientGameState(client_t *client)
+             if (svcfg->configstrings[i][0]) {
+                 MSG_WriteByte(&msg, 2);
+                 MSG_WriteShort(&msg, i);
+-                MSG_WriteBigString(&msg, svcfg->configstrings[i], NULL, 0, 0, 0);
++                MSG_WriteBigString(&msg, svcfg->configstrings[i]);
+             }
+         }
+     }
+diff --git a/src/PC/server_mp/sv_game_mp.c b/src/PC/server_mp/sv_game_mp.c
+index caff115..e2c3b1f 100644
+--- a/src/PC/server_mp/sv_game_mp.c
++++ b/src/PC/server_mp/sv_game_mp.c
+@@ -53,7 +53,7 @@ extern int Sys_MillisecondsRaw(void);
+ extern void Com_DvarDump(int channel);
+ extern void *G_GetSavePersist(void);
+ extern int SV_ClipHandleForEntity(const gentity_t *gEnt);
+-extern void CM_TransformedBoxTraceExternal(void *trace, const void *p1, const void *p2, const vec_t *mins, const vec_t *maxs, unsigned int model, int brushmask, const vec_t *origin, const vec_t *angles);
++extern int CM_TransformedBoxTraceExternal(void *trace, const void *p1, const void *p2, const vec_t *mins, const vec_t *maxs, unsigned int model, int brushmask, const vec_t *origin, const vec_t *angles);
+ extern float Vec2DistanceSq(const float *p1, const float *p2);
+ extern int CM_PointLeafnum(const vec_t *p);
+ extern int CM_LeafCluster(int leafnum);
+diff --git a/src/PC/server_mp/sv_main_mp.c b/src/PC/server_mp/sv_main_mp.c
+index b52d227..69b27c6 100644
+--- a/src/PC/server_mp/sv_main_mp.c
++++ b/src/PC/server_mp/sv_main_mp.c
+@@ -11,7 +11,7 @@ extern Bool NET_OutOfBandPrint(netsrc_t sock, netadr_t adr, const char *data);
+ 
+ extern void Scr_FreeValue(int value);
+ extern void SV_ResetSkeletonCache(void);
+-extern void G_RunFrame(int levelTime);
++extern int G_RunFrame(int levelTime);
+ extern void LargeLocal_LargeLocal(LargeLocal *ll, int size);
+ extern void *LargeLocal_GetBuf(LargeLocal *ll);
+ extern void ZN10LargeLocalD1Ev(LargeLocal *ll);
+diff --git a/src/PC/server_mp/sv_main_pc_mp.c b/src/PC/server_mp/sv_main_pc_mp.c
+index 17785ce..4fbe7f4 100644
+--- a/src/PC/server_mp/sv_main_pc_mp.c
++++ b/src/PC/server_mp/sv_main_pc_mp.c
+@@ -15,8 +15,8 @@ extern void Com_BeginRedirect(char *buffer, int buffersize, void (*flush)(char *
+ extern void Com_EndRedirect(void);
+ extern int Com_AddToString(const char *add, char *msg, int len, int maxlen, qboolean mayAddQuotes);
+ extern const char *va(const char *fmt, ...);
+-extern long int SVC_Status(netadr_t from);
+-extern long int SVC_GameCompleteStatus(netadr_t from);
++extern void SVC_Status(netadr_t from);
++extern void SVC_GameCompleteStatus(netadr_t from);
+ 
+ extern byte svs_ptr[];
+ extern const dvar_t *sv_dedicated_dvar;
+diff --git a/src/PC/server_mp/sv_snapshot_mp.c b/src/PC/server_mp/sv_snapshot_mp.c
+index 9e30deb..545e4ae 100644
+--- a/src/PC/server_mp/sv_snapshot_mp.c
++++ b/src/PC/server_mp/sv_snapshot_mp.c
+@@ -88,12 +88,12 @@ extern void MSG_WriteDeltaEntity(msg_t *msg, byte *from, byte *to, int force);
+ extern void MSG_WriteDeltaClient(msg_t *msg, byte *from, byte *to, int force);
+ extern void MSG_WriteDeltaPlayerstate(msg_t *msg, byte *from, byte *to);
+ extern void MSG_WriteDeltaArchivedEntity(msg_t *msg, byte *from, byte *to, int force);
+-extern void MSG_ReadDeltaClient(msg_t *msg, byte *from, byte *to, int clientNum);
++extern qboolean MSG_ReadDeltaClient(msg_t *msg, byte *from, byte *to, int clientNum);
+ extern void MSG_ReadDeltaPlayerstate(msg_t *msg, byte *from, byte *to);
+-extern void MSG_ReadDeltaArchivedEntity(msg_t *msg, byte *from, byte *to, int entNum);
++extern qboolean MSG_ReadDeltaArchivedEntity(msg_t *msg, byte *from, byte *to, int entNum);
+ extern void SV_DropClient(client_t *client, const char *reason);
+-extern void SV_Netchan_Transmit(client_t *client, int length, byte *data);
+-extern void SV_Netchan_TransmitNextFragment(netchan_t *chan);
++extern Bool SV_Netchan_Transmit(client_t *client, int length, byte *data);
++extern Bool SV_Netchan_TransmitNextFragment(netchan_t *chan);
+ extern void SV_WriteDownloadToClient(client_t *client, msg_t *msg);
+ extern void SV_SendClientVoiceData(client_t *client);
+ extern byte *SV_GentityNum(int num);
+@@ -108,11 +108,11 @@ extern int CM_PointLeafnum(byte *p);
+ extern int CM_LeafCluster(int leafnum);
+ extern byte *CM_ClusterPVS(int cluster);
+ extern int CM_BoxLeafnums(byte *mins, byte *maxs, int *leafs, int count, int *lastLeaf);
+-extern void AddLeanToPosition(byte *org, int viewAngleYaw, int leanf, float a, float b);
++extern void AddLeanToPosition(vec_t *position, const float fViewYaw, const float fLeanFrac, const float fViewRoll, const float fLeanDist);
+ extern void LargeLocal_LargeLocal(byte *ll, int size);
+ extern byte *LargeLocal_GetBuf(byte *ll);
+ extern void ZN10LargeLocalD1Ev(byte *ll);
+-extern int Sys_IsLANAddress(int a, int b, int c);
++extern qboolean Sys_IsLANAddress(netadr_t adr);
+ extern void Dvar_SetInt(const dvar_t *dvar, int value);
+ extern Bool NET_OutOfBandPrint(netsrc_t sock, netadr_t adr, const char *data);
+ extern void *SV_GameClientNum(int clientNum);
+@@ -955,7 +955,7 @@ void SV_SendMessageToClient(msg_t *msg, client_t *client)
+     {
+         netadr_t *addr = &client->netchan.remoteAddress;
+         if (addr->type == 2 ||
+-            Sys_IsLANAddress(((int *)addr)[0], ((int *)addr)[1], ((int *)addr)[2])) {
++            Sys_IsLANAddress(*addr)) {
+ 
+             client->nextSnapshotTime = psvs->time - 1;
+             ZN10LargeLocalD1Ev(compressedBuf_ll);
+@@ -1625,7 +1625,7 @@ static void SV_BuildClientSnapshotLocal(client_t *client)
+     org[0] = frame->ps.origin[0];
+     org[1] = frame->ps.origin[1];
+     org[2] = frame->ps.origin[2] + frame->ps.viewHeightCurrent;
+-    AddLeanToPosition((byte *)org, (int)frame->ps.viewangles[1], (int)frame->ps.leanf, 16.0f, 20.0f);
++    AddLeanToPosition(org, frame->ps.viewangles[1], frame->ps.leanf, 16.0f, 20.0f);
+ 
+     if (cachedFrame) {
+         SV_BuildVisibleCachedEntitiesLocal(frame, cachedFrame, org, clientNum, deltaTime);
+diff --git a/src/PC/server_mp/sv_world_mp.c b/src/PC/server_mp/sv_world_mp.c
+index cfdd545..041db7f 100644
+--- a/src/PC/server_mp/sv_world_mp.c
++++ b/src/PC/server_mp/sv_world_mp.c
+@@ -10,7 +10,7 @@ extern void CM_UnlinkEntity(svEntity_t *svEntity);
+ extern int CM_BoxSightTrace(int oldHitNum, const vec_t *start, const vec_t *end, const vec_t *mins, const vec_t *maxs, int brushmask, int contentmask);
+ extern int CM_PointSightTraceToEntities(const sightpointtrace_t *clip);
+ extern int CM_ClipSightTraceToEntities(const sightclip_t *clip);
+-extern void CM_BoxTrace(trace_t *results, const vec_t *start, const vec_t *end, const vec_t *mins, const vec_t *maxs, int brushmask, int contentmask);
++extern int CM_BoxTrace(trace_t *results, const vec_t *start, const vec_t *end, const vec_t *mins, const vec_t *maxs, int brushmask, int contentmask);
+ extern void CM_PointTraceStaticModels(trace_t *results, const vec_t *start, const vec_t *end, int contentmask);
+ extern void CM_CalcTraceEntents(const void *extents);
+ extern void CM_PointTraceToEntities(const pointtrace_t *clip, trace_t *results);
+@@ -22,7 +22,7 @@ extern int CM_BoxLeafnums(const vec_t *mins, const vec_t *maxs, int *leafs, int
+ extern int CM_LeafCluster(int leafnum);
+ extern void CM_LinkEntity(svEntity_t *svEntity, const vec_t *absmin, const vec_t *absmax, int clipHandle);
+ extern int CM_TraceBox(const void *extents, const vec_t *absmin, const vec_t *absmax, float fraction);
+-extern void CM_TransformedBoxTrace(trace_t *results, const vec_t *start, const vec_t *end, const vec_t *mins, const vec_t *maxs, int clipHandle, int contentmask, const vec_t *origin, const vec_t *angles);
++extern int CM_TransformedBoxTrace(trace_t *results, const vec_t *start, const vec_t *end, const vec_t *mins, const vec_t *maxs, int clipHandle, int contentmask, const vec_t *origin, const vec_t *angles);
+ extern int CM_TransformedBoxSightTrace(int oldHitNum, const vec_t *start, const vec_t *end, const vec_t *mins, const vec_t *maxs, int clipHandle, int contentmask, const vec_t *origin, const vec_t *angles);
+ extern int CM_AreaEntities(const vec_t *mins, const vec_t *maxs, int *entityList, int maxcount, int contentmask);
+ extern int CM_PointContents(const vec_t *p, int brushmask);
+@@ -32,7 +32,7 @@ extern gentity_t *SV_GentityNum(int num);
+ extern void *Com_GetServerDObj(int entityNum);
+ extern void DObjGetBounds(void *obj, vec_t *absmin, vec_t *absmax);
+ extern int DObjHasContents(void *obj, int contentmask);
+-extern void G_DObjCalcPose(gentity_t *ent);
++extern int G_DObjCalcPose(gentity_t *ent);
+ extern void AnglesToAxis(const vec_t *angles, float (*axis)[3]);
+ extern void MatrixTransposeTransformVector43(const vec_t *in, const float *mat, vec_t *out);
+ extern void MatrixTransformVector(const vec_t *in, const float (*axis)[3], vec_t *out);
+diff --git a/src/PC/snd.c b/src/PC/snd.c
+index 62da252..64d101e 100644
+--- a/src/PC/snd.c
++++ b/src/PC/snd.c
+@@ -56,7 +56,7 @@ void Com_Printf(const char *fmt, ...);
+ void Com_DPrintf(const char *fmt, ...);
+ void Z_FreeInternal(void *ptr);
+ void AxisCopy(vec3_t *in, vec3_t *out);
+-unsigned int Voice_Shutdown(void);
++void Voice_Shutdown(void);
+ void Com_UnloadSoundAliases(snd_alias_system_t system);
+ void SND_ShutdownDriver(void);
+ void Cmd_RemoveCommand(const char *cmdName);
+@@ -70,7 +70,7 @@ const dvar_t *Dvar_RegisterFloat(const char *name, float defaultValue, float min
+ Bool SND_InitDriver(void);
+ int Sys_Milliseconds(void);
+ void Cmd_AddCommand(const char *cmdName, void (*function)(void));
+-void Voice_Init(void);
++Bool Voice_Init(void);
+ void CG_GetEntityOrientation(int entnum, vec_t *origin, vec3_t *axis);
+ 
+ Bool SND_Is2DChannelFree(int index);
+@@ -180,7 +180,7 @@ void SND_StopSounds(snd_stopsounds_arg_t which);
+ void SND_ShutdownChannels(void);
+ void SND_Shutdown(void);
+ void SND_FadeAllSounds(float volume, int fadetime);
+-void SND_SetEnvironmentEffects_f(void);
++int SND_SetEnvironmentEffects_f(void);
+ void SND_DeactivateEnvironmentEffects_f(void);
+ void SND_Save(MemoryFile *memFile);
+ static __attribute_regparm__(2) Bool SND_RestoreStreamChannel(int channel, MemoryFile *memFile);
+@@ -692,12 +692,57 @@ void SND_SetListener(int entnum, const vec_t *origin, vec3_t *axis)
+     g_snd.listeners[0].active = 1;
+ }
+ 
++void SND_SetChannelInfo(int index, int entnum, const snd_alias_t *pAlias0, const snd_alias_t *pAlias1, float lerp, const vec_t *origin, float volume, float pitch, int srcChannelCount, int baserate, int total_msec, int start_msec, int startDelay, int master, snd_alias_system_t system)
++{
++    if ((unsigned)index >= sizeof(g_snd.chaninfo) / sizeof(g_snd.chaninfo[0]) || !pAlias0)
++        return;
++
++    snd_channel_info_t *channel = &g_snd.chaninfo[index];
++    memset(channel, 0, sizeof(*channel));
++    channel->entnum = entnum;
++    channel->entchannel = (pAlias0->flags & 0x780) >> 7;
++    channel->startDelay = startDelay;
++    channel->looptime = g_snd.looptime;
++    /* The driver includes the delay in the duration and reports zero
++     * for a loop. Resume offsets only affect finite sounds. */
++    channel->endtime = total_msec ? g_snd.time + total_msec - start_msec : 0;
++    channel->basevolume = volume;
++    channel->baserate = baserate;
++    channel->pitch = pitch;
++    channel->srcChannelCount = srcChannelCount;
++    channel->pAlias0 = pAlias0;
++    channel->pAlias1 = pAlias1 ? pAlias1 : pAlias0;
++    channel->lerp = lerp;
++    if (channel->entchannel < 11)
++        channel->paused = g_snd.paused && g_snd.pauseSettings[channel->entchannel];
++    channel->master = master != 0;
++    channel->system = system;
++    if (origin) {
++        memcpy(channel->org, origin, sizeof(channel->org));
++        if ((unsigned)entnum < 1022u) {
++            /* Inverse of SND_GetCurrent3DPosition for a moving entity. */
++            vec3_t base, axis[3];
++            CG_GetEntityOrientation(entnum, base, axis);
++            for (int i = 0; i < 3; ++i) {
++                for (int j = 0; j < 3; ++j)
++                    channel->offset[i] += (origin[j] - base[j]) * axis[i][j];
++            }
++        } else {
++            memcpy(channel->offset, origin, sizeof(channel->offset));
++        }
++    }
++}
++
+ void SND_GetCurrent3DPosition(int entnum, const vec_t *offset, vec_t *pos_out)
+ {
+     vec3_t org;
+     vec3_t axis[3];
+     float scale;
+ 
++    if ((unsigned)entnum >= 1022u) {
++        memcpy(pos_out, offset, sizeof(vec3_t));
++        return;
++    }
+     CG_GetEntityOrientation(entnum, org, axis);
+ 
+     scale = offset[0];
+diff --git a/src/PC/speex/speex.c b/src/PC/speex/speex.c
+index e69e141..febbe65 100644
+--- a/src/PC/speex/speex.c
++++ b/src/PC/speex/speex.c
+@@ -6,8 +6,8 @@
+ 
+ float * speex_encoder_init(const SpeexMode *mode);
+ float * speex_decoder_init(const SpeexMode *mode);
+-float speex_encoder_destroy(float *state);
+-float speex_decoder_destroy(float *state);
++void speex_encoder_destroy(void *state);
++void speex_decoder_destroy(void *state);
+ int speex_encode_native(float *state, spx_word16_t *in, SpeexBits *bits);
+ int speex_decode_native(float *state, SpeexBits *bits, spx_word16_t *out);
+ int speex_encoder_ctl(float *state, int request, float *ptr);
+@@ -31,17 +31,17 @@ float * speex_decoder_init(const SpeexMode *mode)
+ }
+ 
+ /* line 60 */
+-float speex_encoder_destroy(float *state)
++void speex_encoder_destroy(void *state)
+ {
+     const SpeexMode *mode = *(const SpeexMode **)state;
+-    return ((float (*)(float *))mode->enc_destroy)(state);
++    ((void (*)(void *))mode->enc_destroy)(state);
+ }
+ 
+ /* line 65 */
+-float speex_decoder_destroy(float *state)
++void speex_decoder_destroy(void *state)
+ {
+     const SpeexMode *mode = *(const SpeexMode **)state;
+-    return ((float (*)(float *))mode->dec_destroy)(state);
++    ((void (*)(void *))mode->dec_destroy)(state);
+ }
+ 
+ /* line 72 */
+diff --git a/src/PC/ui_mp/ui_main_mp.c b/src/PC/ui_mp/ui_main_mp.c
+index 67ba41e..78a8a60 100644
+--- a/src/PC/ui_mp/ui_main_mp.c
++++ b/src/PC/ui_mp/ui_main_mp.c
+@@ -202,9 +202,9 @@ extern int LAN_ServerIsDirty(int source, int index);
+ extern int LAN_GetServerPing(int source, int index);
+ extern void LAN_MarkServerDirty(int source, int index, int dirty);
+ extern int LAN_UpdateDirtyPings(int source);
+-extern int LAN_GetServerAddressString(int source, int index, char *addr, int addrSize);
+-extern int LAN_RemoveServer(int source, const char *addr);
+-extern int LAN_LoadCachedServers(void);
++extern void LAN_GetServerAddressString(int source, int index, char *addr, int addrSize);
++extern void LAN_RemoveServer(int source, const char *addr);
++extern void LAN_LoadCachedServers(void);
+ extern int CIN_StopCinematic(int handle);
+ extern int CIN_PlayCinematic(const char *name, int x, int y, int w, int h, int flags);
+ extern int CIN_RunCinematic(int handle);
+@@ -253,7 +253,7 @@ extern void ListBox_SetEndPos(void *listPtr, int pos);
+ extern void ListBox_SetCursorPos(void *listPtr, int pos);
+ extern int CL_IsPlayerTalking(int index);
+ extern int CL_IsPlayerMuted(int index);
+-extern int CL_MutePlayer(int index);
++extern void CL_MutePlayer(int index);
+ extern int Int_Parse(const char **args, int *out);
+ extern void CLUI_GetCDKey(char *buf, int bufSize, char *checksum, int checksumSize);
+ extern void CLUI_SetCDKey(char *key, char *checksum);
+diff --git a/src/PC/ui_mp/ui_shared_mp.c b/src/PC/ui_mp/ui_shared_mp.c
+index 5c4b135..99ab6bb 100644
+--- a/src/PC/ui_mp/ui_shared_mp.c
++++ b/src/PC/ui_mp/ui_shared_mp.c
+@@ -53,16 +53,16 @@ extern int UI_PlayLocalSoundAliasByName(const char *name);
+ extern void UI_RunMenuScript(const char **args);
+ extern qboolean UI_ClientIsInGame(void);
+ extern void UI_Pause(qboolean pause);
+-extern float UI_DrawHandlePic(float x, float y, float w, float h, int horzAlign, int vertAlign, const vec_t *color, MaterialHandle material);
++extern void UI_DrawHandlePic(float x, float y, float w, float h, int horzAlign, int vertAlign, const vec_t *color, MaterialHandle material);
+ extern void UI_DrawRect(float x, float y, float w, float h, int horzAlign, int vertAlign, float size, const vec_t *color);
+-extern float UI_FillRect(float x, float y, float w, float h, int horzAlign, int vertAlign, const vec_t *color);
++extern void UI_FillRect(float x, float y, float w, float h, int horzAlign, int vertAlign, const vec_t *color);
+ extern void UI_DrawSides(float x, float y, float w, float h, int horzAlign, int vertAlign, float size, const vec_t *color);
+ extern void UI_DrawTopBottom(float x, float y, float w, float h, int horzAlign, int vertAlign, float size, const vec_t *color);
+ extern void UI_DrawLoadBar(float x, float y, float w, float h, int horzAlign, int vertAlign, const vec_t *color, MaterialHandle material);
+ extern int UI_TextWidth(const char *text, int maxChars, FontHandle font, float scale);
+ extern int UI_TextHeight(FontHandle font, float scale);
+ extern const char *UI_SafeTranslateString(const char *key);
+-extern int UI_OwnerDrawWidth(int ownerDraw, float scale);
++extern int UI_OwnerDrawWidth(int ownerDraw, FontHandle font, float scale);
+ extern qboolean UI_OwnerDrawVisible(int flags);
+ extern void UI_OwnerDraw(float x, float y, float w, float h, int horzAlign, int vertAlign, float text_x, float text_y, int ownerDraw, int ownerDrawFlags, int align, float special, FontHandle font, float scale, vec_t *color, MaterialHandle shader, int textStyle);
+ extern qboolean UI_OwnerDrawHandleKey(int ownerDraw, int flags, int *special, int key);
+@@ -1215,7 +1215,7 @@ compute:;
+     if (itemType == 8) {
+         int alignment = (((itemDef_s*)(it))->textalignment);
+         if (alignment == 1 || alignment == 2)
+-            originalWidth += UI_OwnerDrawWidth(((itemDef_t *)it)->window.ownerDraw, scale);
++            originalWidth += UI_OwnerDrawWidth(((itemDef_t *)it)->window.ownerDraw, font, scale);
+     } else if (itemType <= 0x12 && ((1 << itemType) & 0x70210)) {
+         if ((((itemDef_s*)(it))->textalignment) == 1 && (*(void **)&((itemDef_t *)it)->dvar)) {
+             originalWidth += UI_TextWidth(Dvar_GetVariantString(item->dvar), 0, font, scale);
+diff --git a/src/PC/universal/com_sndalias.c b/src/PC/universal/com_sndalias.c
+index 87e6376..4eb0e02 100644
+--- a/src/PC/universal/com_sndalias.c
++++ b/src/PC/universal/com_sndalias.c
+@@ -3,7 +3,7 @@
+ 
+ extern int stricmp(const char *s1, const char *s2);
+ 
+-extern void *Hunk_AllocateTempMemoryInternal(int size, const char *name);
++extern void *Hunk_AllocateTempMemoryInternal(int size);
+ extern void *Hunk_AllocInternal(int size);
+ extern float GraphGetValueFromFraction(int knotCount, float *knots, float fraction);
+ 
+@@ -326,7 +326,7 @@ SndCurve *Com_GetDefaultSoundAliasVolumeFalloffCurve(void)
+ 
+ void *Com_AllocateTempSoundMemory(int size, const char *name)
+ {
+-    return (void *)Hunk_AllocateTempMemoryInternal(size, name);
++    return (void *)Hunk_AllocateTempMemoryInternal(size);
+ }
+ 
+ void *Com_AllocSoundMemory(int size, const char *name, int type)
+diff --git a/src/PC/universal/com_sndalias_load_obj.c b/src/PC/universal/com_sndalias_load_obj.c
+index 919b690..c353a00 100644
+--- a/src/PC/universal/com_sndalias_load_obj.c
++++ b/src/PC/universal/com_sndalias_load_obj.c
+@@ -89,9 +89,9 @@ extern int sprintf(char *str, const char *format, ...);
+ extern void *imp_fs_basepath;
+ extern void *imp_fs_gamedir;
+ extern void *imp_fs_homepath;
+-extern char *FS_BuildOSPath(const char *base, const char *game, const char *qpath, char *ospath);
++extern void FS_BuildOSPath(const char *base, const char *game, const char *qpath, char *ospath);
+ extern void *FS_FileOpen(const char *path, const char *mode);
+-extern void FS_FileClose(void *stream);
++extern int FS_FileClose(void *stream);
+ extern int FS_FileExists(const char *qpath);
+ extern void FS_CopyFile(const char *fromOSPath, const char *toOSPath);
+ extern char **FS_ListFiles(const char *path, const char *extension, int behavior, int *numfiles, int wantsubs);
+diff --git a/src/PC/win32/cinematics.c b/src/PC/win32/cinematics.c
+index a9df611..ceccd86 100644
+--- a/src/PC/win32/cinematics.c
++++ b/src/PC/win32/cinematics.c
+@@ -7,7 +7,7 @@ extern void SND_StopSounds(int);
+ extern void SND_EndRawSamples(void);
+ extern void Sys_EndStreamedFile(fileHandle_t);
+ extern void Sys_BeginStreamedFile(fileHandle_t, int);
+-extern void Sys_StreamedRead(void *, int, int, fileHandle_t);
++extern int Sys_StreamedRead(void *, int, int, fileHandle_t);
+ extern void FS_FCloseFile(fileHandle_t);
+ extern int FS_FOpenFileRead(const char *, fileHandle_t *, int);
+ extern char *va(const char *fmt, ...);
+diff --git a/src/PC/win32/snd_driver.c b/src/PC/win32/snd_driver.c
+index a36297d..134d67f 100644
+--- a/src/PC/win32/snd_driver.c
++++ b/src/PC/win32/snd_driver.c
+@@ -63,7 +63,7 @@ extern void AIL_set_3D_sample_volume(void *S, float volume);
+ extern void AIL_set_3D_sample_distances(void *S, float min_dist, float max_dist);
+ extern void AIL_set_3D_sample_loop_count(void *S, int count);
+ extern void AIL_set_3D_sample_effects_level(void *S, float level);
+-extern void AIL_set_3D_sample_info(void *S, void *info);
++extern long int AIL_set_3D_sample_info(void *S, void *info);
+ extern void AIL_set_3D_sample_offset(void *S, int offset);
+ extern void AIL_set_3D_position(void *S, float x, float y, float z);
+ extern void AIL_set_3D_stream_position(void *S, float x, float y, float z);
+@@ -81,7 +81,7 @@ extern void AIL_set_digital_master_room_type(void *dig, int room_type);
+ extern void AIL_set_digital_master_reverb_levels(void *dig, float dry, float wet);
+ extern void AIL_set_3D_room_type(void *provider, int room_type);
+ extern int AIL_startup(int flags);
+-extern void AIL_set_redist_directory(const char *dir);
++extern char *AIL_set_redist_directory(const char *dir);
+ extern void *AIL_open_digital_driver(int freq, int bits, int channels, int flags);
+ extern int AIL_set_preference(int pref, int value);
+ extern int AIL_enumerate_3D_providers(void *provider, void **handle, const char **name);
+diff --git a/src/PC/win32/win_net.c b/src/PC/win32/win_net.c
+index 2a2755f..813d088 100644
+--- a/src/PC/win32/win_net.c
++++ b/src/PC/win32/win_net.c
+@@ -61,7 +61,7 @@ static qboolean NET_GetDvars(void);
+ void NET_Sleep(int msec);
+ qboolean Sys_StringToAdr(const char *s, netadr_t *a);
+ qboolean Sys_GetPacket(netadr_t *net_from, msg_t *net_message);
+-void Sys_SendPacket(int length, const void *data, netadr_t to);
++Bool Sys_SendPacket(int length, const void *data, netadr_t to);
+ void NET_OpenIP(void);
+ void NET_Config(qboolean enableNetworking);
+ void NET_Init(void);
+@@ -304,7 +304,7 @@ qboolean Sys_GetPacket(netadr_t *net_from, msg_t *net_message)
+     return 0;
+ }
+ 
+-void Sys_SendPacket(int length, const void *data, netadr_t to)
++Bool Sys_SendPacket(int length, const void *data, netadr_t to)
+ {
+     int net_socket;
+     struct sockaddr_in addr;
+@@ -313,13 +313,13 @@ void Sys_SendPacket(int length, const void *data, netadr_t to)
+ 
+     if (to.type != NA_BROADCAST && to.type != NA_IP) {
+         Com_Error(0, "Sys_SendPacket: bad address type");
+-        return;
++        return 0;
+     }
+ 
+     net_socket = ip_socket;
+ 
+     if (!net_socket) {
+-        return;
++        return 0;
+     }
+ 
+     memset(&addr, 0, sizeof(addr));
+@@ -348,21 +348,22 @@ void Sys_SendPacket(int length, const void *data, netadr_t to)
+     }
+ 
+     if (ret != -1) {
+-        return;
++        return ret == length + (usingSocks && to.type == NA_IP ? 10 : 0);
+     }
+ 
+     err = WSAGetLastError();
+     if (err == 10035) {
+-        return;
++        return 0;
+     }
+ 
+     if (err == 10049) {
+         if (to.type == NA_BROADCAST) {
+-            return;
++            return 0;
+         }
+     }
+ 
+     Com_Printf("Sys_SendPacket: %s\n", strerror(errno));
++    return 0;
+ }
+ 
+ void NET_OpenIP(void)
+diff --git a/src/PC/win32/win_voice.c b/src/PC/win32/win_voice.c
+index 708afbb..2385e9e 100644
+--- a/src/PC/win32/win_voice.c
++++ b/src/PC/win32/win_voice.c
+@@ -8,28 +8,28 @@ int g_voice_initialized = 0x0;
+ extern const dvar_t *Dvar_RegisterBool(const char *name, int defaultValue, int flags);
+ extern const dvar_t *Dvar_RegisterFloat(const char *name, float defaultValue, float min, float max, int flags);
+ extern int Record_Init(int callInit, const void *handle);
+-extern void Sound_Init(int freq);
++extern int Sound_Init(int freq);
+ extern Bool Encode_Init(int freq);
+-extern void Decode_Init(int freq);
++extern Bool Decode_Init(int freq);
+ extern void Record_Shutdown(void);
+-extern void Encode_Shutdown(void);
++extern Bool Encode_Shutdown(void);
+ extern void Decode_Shutdown(void);
+ extern void Sound_Shutdown(void);
+ extern void *Sound_NewSample(void);
+ extern void Sound_SampleFrame(void *sample);
+ extern int Sound_DestroySample(void *sample);
+-extern void Sound_UpdateSample(void *sample, void *data, int size);
++extern int Sound_UpdateSample(void *sample, void *data, int size);
+ extern void Sound_Frame(void);
+ extern void Record_Frame(void);
+ extern int Record_Start(recordingSample_t *sample);
+ extern int Record_Stop(recordingSample_t *sample);
+ extern recordingSample_t *Record_NewSample(void);
+ extern int Record_DestroySample(recordingSample_t *sample);
+-extern void mixerGetRecordSource(char *source);
+-extern void mixerSetRecordSource(const char *source);
++extern int mixerGetRecordSource(char *source);
++extern int mixerSetRecordSource(const char *source);
+ extern int mixerGetRecordLevel(const char *source);
+-extern void mixerSetRecordLevel(const char *source, int level);
+-extern void mixerSetMicrophoneMute(int mute);
++extern int mixerSetRecordLevel(const char *source, int level);
++extern int mixerSetMicrophoneMute(int mute);
+ extern int Sys_Milliseconds(void);
+ extern int Decode_Sample(void *inData, int inSize, void *outData, int maxOutSize);
+ 
+diff --git a/src/PC/xanim/xanim.c b/src/PC/xanim/xanim.c
+index 4c90c14..334a921 100644
+--- a/src/PC/xanim/xanim.c
++++ b/src/PC/xanim/xanim.c
+@@ -13,7 +13,7 @@ static unsigned int g_end;
+ extern void SL_RemoveRefToString(unsigned int stringValue);
+ extern void SL_AddRefToString(unsigned int stringValue);
+ extern const char *SL_ConvertToString(unsigned int stringValue);
+-extern unsigned int Scr_AddConstString(unsigned int value);
++extern void Scr_AddConstString(unsigned int value);
+ extern void Scr_NotifyNum(int entnum, int classnum, unsigned int stringValue, unsigned int paramcount);
+ static XAnimNotify g_notifyList[128];
+ static int g_notifyListSize;
+diff --git a/src/headers/PC/qcommon/qcommon_funcs.h b/src/headers/PC/qcommon/qcommon_funcs.h
+index 7ec7ee7..ca90c2a 100644
+--- a/src/headers/PC/qcommon/qcommon_funcs.h
++++ b/src/headers/PC/qcommon/qcommon_funcs.h
+@@ -270,7 +270,7 @@ void MSG_WriteShort(msg_t *msg, int c);
+ void MSG_WriteLong(msg_t *msg, int c);
+ void MSG_Init(msg_t *buf, byte *data, int length);
+ void MSG_WriteString(msg_t *sb, const char *s);
+-void MSG_WriteBigString(msg_t *sb, const char *s, msg_t *msg, int key, int oldV, int bits);
++void MSG_WriteBigString(msg_t *sb, const char *s);
+ void MSG_ReadDeltaField(msg_t *msg, byte *from, byte *to, const NetField *field, qboolean print);
+ qboolean MSG_ReadDeltaClient(msg_t *msg, clientState_t *from, clientState_t *to, int number);
+ qboolean MSG_ReadDeltaArchivedEntity(msg_t *msg, archivedEntity_t *from, archivedEntity_t *to, int number);
+diff --git a/src/imports/agl.h b/src/imports/agl.h
+index 612ff63..f2b43a2 100644
+--- a/src/imports/agl.h
++++ b/src/imports/agl.h
+@@ -11,6 +11,6 @@ int aglSetCurrentContext();
+ int aglSetDrawable();
+ int aglSetFullScreen();
+ int aglSetInteger();
+-int aglSwapBuffers();
++void aglSwapBuffers(void *context);
+ 
+ #endif
+diff --git a/src/imports/libc.h b/src/imports/libc.h
+index 6ce1f83..cd0f9ad 100644
+--- a/src/imports/libc.h
++++ b/src/imports/libc.h
+@@ -204,8 +204,8 @@ Boolean PtInRect();
+ int PtrAndHand();
+ int QDBeginCGContext();
+ int QDEndCGContext();
+-int QDGlobalToLocalPoint();
+-int QDLocalToGlobalPoint();
++void QDGlobalToLocalPoint(void *port, void *pt);
++void QDLocalToGlobalPoint(void *port, void *pt);
+ int QDRegisterNamedPixMapCursor();
+ int QDSetNamedPixMapCursor();
+ int QuitAppModalLoopForWindow();
+diff --git a/src/stubs/link_stubs.c b/src/stubs/link_stubs.c
+index 9c638fb..18e64ad 100644
+--- a/src/stubs/link_stubs.c
++++ b/src/stubs/link_stubs.c
+@@ -380,10 +380,6 @@ int GetControlReference()
+ {
+     return 0;
+ }
+-int SND_SetChannelInfo()
+-{
+-    return 0;
+-}
+ int SND_SetEnvironmentEffects_f()
+ {
+     return 0;
+diff --git a/src/stubs/macos_compat.c b/src/stubs/macos_compat.c
+index b608c2d..140e230 100644
+--- a/src/stubs/macos_compat.c
++++ b/src/stubs/macos_compat.c
+@@ -228,6 +228,37 @@ SDL_Window *sdl_gl_window = NULL;
+ int sdl_gl_width = 640;
+ int sdl_gl_height = 480;
+ 
++#ifdef __EMSCRIPTEN__
++int Cod2_GetDisplaySize(int *width, int *height)
++{
++    *width = sdl_gl_width;
++    *height = sdl_gl_height;
++    if (sdl_gl_window)
++        SDL_GL_GetDrawableSize(sdl_gl_window, width, height);
++    return *width > 0 && *height > 0 ? 0 : -1;
++}
++
++int Cod2_GetDisplayMode(int *width, int *height, int *depth, int *refresh)
++{
++    SDL_DisplayMode mode;
++    int display = sdl_gl_window ? SDL_GetWindowDisplayIndex(sdl_gl_window) : 0;
++    int rc = Cod2_GetDisplaySize(width, height);
++    if (display < 0 || SDL_GetCurrentDisplayMode(display, &mode) != 0)
++        return -1;
++    *depth = SDL_BITSPERPIXEL(mode.format);
++    *refresh = mode.refresh_rate;
++    return rc;
++}
++
++int Cod2_SetDisplayGamma(const unsigned short *red, const unsigned short *green,
++                         const unsigned short *blue)
++{
++    if (!sdl_gl_window)
++        return -1;
++    return SDL_SetWindowGammaRamp(sdl_gl_window, red, green, blue);
++}
++#endif
++
+ static int sdl_quit_watch(void *ud, SDL_Event *e)
+ {
+     (void)ud;
+diff --git a/src/stubs/missing_c_syms.c b/src/stubs/missing_c_syms.c
+index c108b30..e38a3ea 100644
+--- a/src/stubs/missing_c_syms.c
++++ b/src/stubs/missing_c_syms.c
+@@ -1,5 +1,3 @@
+-void ZN14CAudioRecorderD1Ev(void) {}
+-
+ #include "common_types.h"
+ #include <string.h>
+ 

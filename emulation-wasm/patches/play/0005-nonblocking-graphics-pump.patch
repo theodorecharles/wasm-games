@@ -1,0 +1,85 @@
+diff --git a/Source/MailBox.h b/Source/MailBox.h
+--- a/Source/MailBox.h
++++ b/Source/MailBox.h
+@@ -40,6 +40,6 @@
+ 	typedef std::deque<MESSAGE> FunctionCallQueue;
+ 
+ 	FunctionCallQueue m_calls;
+-	std::mutex m_callMutex;
++	mutable std::mutex m_callMutex;
+ 	std::condition_variable m_waitCondition;
+ };
+diff --git a/Source/MailBox.cpp b/Source/MailBox.cpp
+--- a/Source/MailBox.cpp
++++ b/Source/MailBox.cpp
+@@ -2,13 +2,14 @@
+ 
+ bool CMailBox::IsPending() const
+ {
+-	return m_calls.size() != 0;
++	std::lock_guard callLock(m_callMutex);
++	return !m_calls.empty();
+ }
+ 
+ void CMailBox::WaitForCall()
+ {
+ 	std::unique_lock callLock(m_callMutex);
+-	while(!IsPending())
++	while(m_calls.empty())
+ 	{
+ 		m_waitCondition.wait(callLock);
+ 	}
+@@ -17,7 +18,7 @@
+ void CMailBox::WaitForCall(unsigned int timeOut)
+ {
+ 	std::unique_lock callLock(m_callMutex);
+-	if(IsPending()) return;
++	if(!m_calls.empty()) return;
+ 	m_waitCondition.wait_for(callLock, std::chrono::milliseconds(timeOut));
+ }
+ 
+@@ -70,7 +71,7 @@
+ 	MESSAGE message;
+ 	{
+ 		std::lock_guard callLock(m_callMutex);
+-		if(!IsPending()) return;
++		if(m_calls.empty()) return;
+ 		message = std::move(m_calls.front());
+ 		m_calls.pop_front();
+ 	}
+diff --git a/Source/gs/GSHandler.h b/Source/gs/GSHandler.h
+--- a/Source/gs/GSHandler.h
++++ b/Source/gs/GSHandler.h
+@@ -901,6 +901,7 @@
+ 	void SendGSCall(const CMailBox::FunctionType&, bool = false, bool = false);
+ 
+ 	void ProcessSingleFrame();
++	bool ProcessPendingFrame(unsigned int);
+ 
+ 	FlipCompleteEvent OnFlipComplete;
+ 	NewFrameEvent OnNewFrame;
+diff --git a/Source/gs/GSHandler.cpp b/Source/gs/GSHandler.cpp
+--- a/Source/gs/GSHandler.cpp
++++ b/Source/gs/GSHandler.cpp
+@@ -2198,6 +2198,21 @@
+ 	m_mailBox.SendCall(std::move(function));
+ }
+ 
++// Without a GS thread the browser owns the graphics context. Only drain
++// work already submitted, so pending disc I/O cannot block the event loop.
++bool CGSHandler::ProcessPendingFrame(unsigned int budget)
++{
++	assert(!m_gsThreaded);
++	while(budget && m_mailBox.IsPending() && !m_flipped)
++	{
++		m_mailBox.ReceiveCall();
++		--budget;
++	}
++	bool flipped = m_flipped;
++	m_flipped = false;
++	return flipped;
++}
++
+ void CGSHandler::ProcessSingleFrame()
+ {
+ 	assert(!m_gsThreaded);

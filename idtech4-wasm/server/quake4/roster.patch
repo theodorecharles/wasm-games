@@ -1,0 +1,24 @@
+--- a/src/framework/async/AsyncServer.cpp
++++ b/src/framework/async/AsyncServer.cpp
+@@ -2170 +2170,20 @@
+-	outMsg.WriteDeltaDict( sessLocal.mapSpawnData.serverInfo, NULL );
++	// A browser socket is not an admitted player. Keep the published counts
++	// separate from replicated serverInfo and the native slot list below.
++	idDict statusInfo = sessLocal.mapSpawnData.serverInfo;
++	int admittedHumans = 0;
++	int admittedBots = 0;
++	for ( int slot = 0; slot < MAX_ASYNC_CLIENTS; ++slot ) {
++		if ( clients[slot].clientState != SCS_INGAME ) {
++			continue;
++		}
++		if ( clients[slot].channel.GetRemoteAddress().type == NA_BOT ) {
++			++admittedBots;
++		} else {
++			++admittedHumans;
++		}
++	}
++	statusInfo.SetInt( "browserHumans", admittedHumans );
++	statusInfo.SetInt( "browserBots", admittedBots );
++	const char *match = cvarSystem->GetCVarString( "browserMatch" );
++	if ( match && *match ) statusInfo.Set( "browserMatch", match );
++	outMsg.WriteDeltaDict( statusInfo, NULL );

@@ -319,6 +319,7 @@ public:
 		hTexture = (HTEXTURE)g_pClientMgr->AddSharedTexture(&ref);
 		if (!hTexture)
 			return LT_MISSINGFILE;
+		hTexture->SetRefCount(hTexture->GetRefCount() + 1);
 		r_BindTexture((SharedTexture*)hTexture, LTFALSE);
 		return LT_OK;
 	}
@@ -433,7 +434,12 @@ public:
 	{
 		if (!hTexture)
 			return false;
-		g_pClientMgr->FreeSharedTexture((SharedTexture*)hTexture);
+		SharedTexture *st = (SharedTexture*)hTexture;
+		if (!st->GetRefCount())
+			return false;
+		st->SetRefCount(st->GetRefCount() - 1);
+		if (!st->GetRefCount())
+			g_pClientMgr->FreeSharedTexture(st);
 		return true;
 	}
 

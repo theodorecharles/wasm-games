@@ -1,0 +1,54 @@
+{
+  "id": "nolf-wasm",
+  "title": "No One Lives Forever",
+  "kicker": "LithTech 2.1",
+  "description": "Development preview of the NOLF campaign. Mission behavior and presentation are still in progress.",
+  "runtimeStatus": "development",
+  "provisioningText": "Provide the GOTY disc archives NOLF.REZ, NOLF2.REZ, NOLFGOTY.REZ, nolfu003.rez, and NOLFCRES003.REZ.",
+  "icon": "/icon.svg",
+  "background": "/icon.svg",
+  "adapter": "/game-adapter.js",
+  "displayMode": "4:3",
+  "menuCursor": "browser",
+  "nativeManaged": false,
+  "syncBackbuffer": false,
+  "pointerWidth": 640,
+  "pointerHeight": 480,
+  "pointerFit": "contain",
+  "pointerLock": true,
+  "fullscreen": true,
+  "identity": false,
+  "graphics": true,
+  "profiles": [
+    {"value":"full","label":"Full (640 × 480)"},
+    {"value":"fast","label":"Fast (320 × 240)"}
+  ],
+  "defaultProfile": "full",
+  "fpsTargets": [30,60,120],
+  "defaultFps": 60,
+  "dynamicQuality": false,
+  "controller": {
+    "mode": "custom",
+    "label": "Use a standard gamepad for movement and menu navigation."
+  },
+  "persistence": {
+    "root": "/save/{variant}",
+    "debounceMs": 750,
+    "intervalMs": 5000,
+    "requestDurability": true
+  },
+  "pwa": {
+    "name": "No One Lives Forever",
+    "shortName": "NOLF",
+    "description": "Development preview of The Operative: No One Lives Forever.",
+    "themeColor": "#c4a35a",
+    "backgroundColor": "#100c08",
+    "icons": [
+      {
+        "src": "/icon.svg",
+        "sizes": "any",
+        "type": "image/svg+xml"
+      }
+    ]
+  }
+}

@@ -1,0 +1,80 @@
+diff --git a/src/Mac/Main/mac_main.c b/src/Mac/Main/mac_main.c
+index 77e145e..72476ef 100644
+--- a/src/Mac/Main/mac_main.c
++++ b/src/Mac/Main/mac_main.c
+@@ -262,6 +262,20 @@ void Sys_LoadingKeepAlive(void)
+ static HINSTANCE g_hInstance;
+ 
+ #ifdef __EMSCRIPTEN__
++/* Let the native profile and confirmation dialogs finish before a managed
++   join. The engine may already have a temporary default profile at startup. */
++static int Sys_WebMenuReady(void)
++{
++    extern uiInfo_t *uiInfo;
++    extern menuDef_t *Menu_GetFocused(displayContextDef_t *dc);
++    extern Bool Com_HasPlayerProfile(void);
++    extern int I_stricmp(const char *, const char *);
++    if (!uiInfo || !Com_HasPlayerProfile())
++        return 0;
++    const menuDef_t *menu = Menu_GetFocused(&uiInfo->uiDC);
++    return menu && menu->window.name && !I_stricmp(menu->window.name, "main");
++}
++
+ static void Sys_WebFrame(void)
+ {
+     extern clientConnection_t clientConnections[1];
+@@ -270,8 +284,15 @@ static void Sys_WebFrame(void)
+     extern void Cod2_FrameCompleted(int state);
+     Cod2_FrameBegin();
+     Com_Frame();
+-    Cod2_FrameCompleted(clientConnections[0].state == CA_CINEMATIC ? 2 :
+-                        clientConnections[0].state == CA_ACTIVE && !CL_GetKeyCatchers());
++    const connstate_t state = clientConnections[0].state;
++    int frameState = 0;
++    if (state == CA_CINEMATIC)
++        frameState = 2;
++    else if (state == CA_ACTIVE && !CL_GetKeyCatchers())
++        frameState = 1;
++    else if (state == CA_DISCONNECTED && Sys_WebMenuReady())
++        frameState = 3;
++    Cod2_FrameCompleted(frameState);
+ }
+ #endif
+ 
+diff --git a/src/PC/win32/cinematics.c b/src/PC/win32/cinematics.c
+index 2703ae9..4a9a95c 100644
+--- a/src/PC/win32/cinematics.c
++++ b/src/PC/win32/cinematics.c
+@@ -734,7 +734,7 @@ void ROQ_DrawCinematicFromHandle(int handle)
+     float barSize;
+     int barSizeCeil;
+     float xf, wf;
+-    int material;
++    MaterialHandle material;
+ 
+     if ((unsigned int)handle > 0xf || cinTable[handle].status == FMV_EOF) {
+         goto done;
+@@ -794,10 +794,10 @@ void ROQ_DrawCinematicFromHandle(int handle)
+         material = cls->whiteMaterial;
+ 
+         re = (refexport_t *)(void *)imp_re;
+-        ((void (*)(float, float, float, float, float, float, float, float, const vec_t *, int))re->DrawStretchPic)(
++        ((void (*)(float, float, float, float, float, float, float, float, const vec_t *, MaterialHandle))re->DrawStretchPic)(
+             xf, (float)y, wf, (float)(int)floorf(barSize),
+             0.0f, 0.0f, 0.0f, 0.0f, clearColor, material);
+-        ((void (*)(float, float, float, float, float, float, float, float, const vec_t *, int))re->DrawStretchPic)(
++        ((void (*)(float, float, float, float, float, float, float, float, const vec_t *, MaterialHandle))re->DrawStretchPic)(
+             xf, (float)(y + h - barSizeCeil), wf, (float)barSizeCeil,
+             0.0f, 0.0f, 0.0f, 0.0f, clearColor, material);
+     }
+@@ -952,6 +952,10 @@ e_status ROQ_RunCinematicFromHandle(int handle)
+     handle = currentHandle;
+     /* The worker has no synchronous audio cursor. Tick video on the engine
+        clock, including silent passages, and yield between bounded batches. */
++    /* The first Com_Frame includes loading time. Long suspensions should
++       also resume at the current frame instead of fast-forwarding audio. */
++    if (!cinTable[h].material && thisTime - cinTable[h].lastTime > 250)
++        cinTable[h].startTime += thisTime - cinTable[h].lastTime;
+     numFrames = 1 + (unsigned int)(((unsigned long long)(thisTime - cinTable[h].startTime)
+                                   * cinTable[h].roqFPS) / 1000);
+     if (numFrames > (unsigned int)(cinTable[h].numQuads + 2))

@@ -1,0 +1,69 @@
+--- a/src/menu/menu.cpp
++++ b/src/menu/menu.cpp
+@@ -225,6 +225,33 @@
+ //
+ //=============================================================================
+ 
++#ifdef __EMSCRIPTEN__
++#include <emscripten/emscripten.h>
++static const int BROWSER_TEST_BACK_TARGET = -1;
++
++extern "C" EMSCRIPTEN_KEEPALIVE int I_BrowserMenuActive()
++{
++	return menuactive != MENU_Off && DMenu::CurrentMenu != NULL;
++}
++
++// In a live match, only the root menu's visible Back button resumes play.
++// Nested menus, modal dialogs, console overlays and incomplete joins do not.
++extern "C" EMSCRIPTEN_KEEPALIVE int I_BrowserMenuCaptureTarget(int x, int y)
++{
++	DMenu *menu = DMenu::CurrentMenu;
++	if (!menu || menuactive != MENU_On || menu->mParentMenu != NULL ||
++		!m_use_mouse || !screen || BackbuttonAlpha <= 0 || CHAT_GetChatMode() ||
++		ConsoleState == c_down || ConsoleState == c_falling || paused ||
++		gamestate != GS_LEVEL || NETWORK_GetState() != NETSTATE_CLIENT ||
++		CLIENT_GetConnectionState() != CTS_ACTIVE || !players[consoleplayer].mo)
++		return 0;
++	if (!menu->IsKindOf(RUNTIME_CLASS(DListMenu)) &&
++		!menu->IsKindOf(RUNTIME_CLASS(DOptionMenu)))
++		return 0;
++	return menu->MouseEventBack(BROWSER_TEST_BACK_TARGET, x, y);
++}
++#endif
++
+ bool DMenu::MouseEventBack(int type, int x, int y)
+ {
+ 	if (m_show_backbutton >= 0)
+@@ -234,8 +261,12 @@
+ 		{
+ 			if (m_show_backbutton&1) x -= screen->GetWidth() - tex->GetScaledWidth() * CleanXfac;
+ 			if (m_show_backbutton&2) y -= screen->GetHeight() - tex->GetScaledHeight() * CleanYfac;
+-			mBackbuttonSelected = ( x >= 0 && x < tex->GetScaledWidth() * CleanXfac && 
+-									y >= 0 && y < tex->GetScaledHeight() * CleanYfac);
++			const bool hit = x >= 0 && x < tex->GetScaledWidth() * CleanXfac &&
++				y >= 0 && y < tex->GetScaledHeight() * CleanYfac;
++#ifdef __EMSCRIPTEN__
++			if (type == BROWSER_TEST_BACK_TARGET) return hit;
++#endif
++			mBackbuttonSelected = hit;
+ 			if (mBackbuttonSelected && type == MOUSE_Release)
+ 			{
+ 				if (m_use_mouse == 2) mBackbuttonSelected = false;
+--- a/src/m_misc.cpp
++++ b/src/m_misc.cpp
+@@ -410,6 +410,15 @@
+ 	return success;
+ }
+ 
++#ifdef __EMSCRIPTEN__
++#include <emscripten/emscripten.h>
++extern "C" EMSCRIPTEN_KEEPALIVE int I_BrowserSaveDefaults()
++{
++	// Do not run shutdown or delete GameConfig while the client is live.
++	return GameConfig != NULL && M_SaveDefaults(NULL);
++}
++#endif
++
+ void M_SaveDefaultsFinal ()
+ {
+ 	while (!M_SaveDefaults (NULL) && I_WriteIniFailed ())

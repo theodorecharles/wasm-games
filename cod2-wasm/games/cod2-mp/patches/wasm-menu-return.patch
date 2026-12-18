@@ -1,0 +1,36 @@
+diff --git a/src/PC/ui_mp/ui_shared_mp.c b/src/PC/ui_mp/ui_shared_mp.c
+--- a/src/PC/ui_mp/ui_shared_mp.c
++++ b/src/PC/ui_mp/ui_shared_mp.c
+@@ -2298,6 +2298,14 @@
+ 
+ qboolean Menus_OpenByName(displayContextDef_t *dc, const char *p)
+ {
++#ifdef COD2_DOWNSTREAM_WASM
++    /* A confirmation for a separate desktop executable would be a dead end. */
++    if (p && !I_stricmp(p, "single_popmenu")) {
++        extern void Dvar_SetStringByName(const char *, const char *);
++        Dvar_SetStringByName("com_errorMessage", "The web edition is multiplayer only. The single-player campaign requires the desktop game.");
++        p = "error_popmenu";
++    }
++#endif
+     menuDef_t *menu = Menus_FindByName_core(dc, p);
+     if (menu) {
+         Menus_Open(dc, menu);
+diff --git a/src/PC/qcommon/common.c b/src/PC/qcommon/common.c
+--- a/src/PC/qcommon/common.c
++++ b/src/PC/qcommon/common.c
+@@ -371,7 +371,13 @@
+ 
+     errorcode = code;
+ #ifdef __EMSCRIPTEN__
+-    fprintf(stderr, "[cod2-wasm] engine error %d: %s\n", code, com_errorMessage);
++    /* Keep ERR_DISCONNECT cleanup, but don't present Leave Game as a failure. */
++    if (code == 3 && !strcmp(com_errorMessage, "EXE_DISCONNECTED_FROM_SERVER")) {
++        fprintf(stderr, "[cod2-stage] Left managed match\n");
++        com_errorMessage[0] = 0;
++    } else {
++        fprintf(stderr, "[cod2-wasm] engine error %d: %s\n", code, com_errorMessage);
++    }
+ #endif
+     longjmp(*(jmp_buf *)Sys_GetValue(2), -1);
+ }

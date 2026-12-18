@@ -14,7 +14,9 @@
       "commit": "410d96855b5df5410ff591a90efeafa889119224",
       "upstream": "https://github.com/chocolate-doom/chocolate-doom.git",
       "status": "pinned-upstream",
-      "patches": []
+      "patches": [
+        "patches/chocolate-admission.patch"
+      ]
     },
     {
       "name": "crispy-doom",
@@ -27,7 +29,9 @@
         "patches/crispy-lobby-telemetry.patch",
         "patches/crispy-websocket.patch",
         "patches/crispy-browser-sleep.patch",
-        "patches/crispy-opl-browser-wait.patch"
+        "patches/crispy-opl-browser-wait.patch",
+        "patches/crispy-browser-presentation.patch",
+        "patches/crispy-browser-mouse.patch"
       ]
     },
     {
@@ -37,7 +41,9 @@
       "upstream": "https://github.com/kraflab/dsda-doom.git",
       "status": "pinned-upstream",
       "patches": [
-        "patches/dsda-wasm.patch"
+        "patches/dsda-wasm.patch",
+        "patches/dsda-browser-menu.patch",
+        "patches/dsda-browser-pacing.patch"
       ]
     },
     {
@@ -55,7 +61,10 @@
       "upstream": "https://github.com/torrsamaho/zandronum.git",
       "status": "pinned-upstream",
       "patches": [
-        "patches/zandronum-wasm.patch"
+        "patches/zandronum-wasm.patch",
+        "patches/zandronum-admission.patch",
+        "patches/zandronum-browser-menu.patch",
+        "patches/zandronum-browser-pacing.patch"
       ]
     },
     {

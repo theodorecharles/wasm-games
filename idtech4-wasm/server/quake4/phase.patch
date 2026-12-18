@@ -1,0 +1,43 @@
+--- a/src/mpgame/MultiplayerGame.cpp
++++ b/src/mpgame/MultiplayerGame.cpp
+@@ -8122,0 +8123 @@
++static int browserTransitionError = 0;
+@@ -8123,0 +8125 @@
++	browserTransitionError = 0;
+@@ -8456 +8458 @@
+-		if ( matchSession.BindParticipant( clientNum, !player->IsFakeClient(), playerRole,
++		if ( matchSession.BindParticipant( clientNum, !player->IsFakeClient() && !botManager.IsBot( clientNum ), playerRole,
+@@ -8732,0 +8735 @@
++			browserTransitionError = countdown.reason;
+@@ -8740,0 +8744 @@
++			browserTransitionError = transition.reason;
+@@ -8745,0 +8750 @@
++	browserTransitionError = 0;
+@@ -14366,0 +14372,27 @@
++
++	// Numeric, read-only diagnostics for the dedicated polling endpoint.
++	// Do not replicate these values into the game serverInfo or any archive.
++	if ( ( gameLocal.framenum & 15 ) == 0 ) {
++		const mpMatchReadinessView ready = matchSession.EvaluateReadiness();
++		int joinedHumans = 0, joinedBots = 0;
++		for ( int i = 0; i < gameLocal.numClients; ++i ) {
++			idEntity *ent = gameLocal.entities[i];
++			if ( !ent || !ent->IsType( idPlayer::GetClassType() ) || !playerState[i].ingame ) continue;
++			idPlayer *player = static_cast<idPlayer *>( ent );
++			if ( player->wantSpectate || player->spectating ) continue;
++			if ( botManager.IsBot( i ) ) ++joinedBots;
++			else if ( !player->IsFakeClient() ) ++joinedHumans;
++		}
++		char summary[192];
++		idStr::snPrintf( summary, sizeof(summary), "1 %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
++			static_cast<int>( gameState->GetMPGameState() ), static_cast<int>( matchSession.GetPhase() ),
++			static_cast<int>( matchSessionOperational ), static_cast<int>( competitiveRulesValidForSession ),
++			static_cast<int>( competitiveRulesFailure ), static_cast<int>( ready.blockers ),
++			ready.activeHumans, ready.activeParticipants, ready.readyParticipants, ready.requiredReadyParticipants,
++			joinedHumans, joinedBots, browserTransitionError, static_cast<int>( IsGameplayFrozen() ),
++			static_cast<int>( gameLocal.serverInfo.GetBool( "si_warmup" ) ),
++			static_cast<int>( gameLocal.serverInfo.GetBool( "si_useReady" ) ),
++			gameLocal.serverInfo.GetInt( "si_minPlayers" ),
++			idMath::Ftoi( gameLocal.serverInfo.GetFloat( "si_warmupReadyPercentage" ) * 10000.0f + 0.5f ) );
++		cvarSystem->SetCVarString( "browserMatch", summary, CVAR_GAME | CVAR_ROM | CVAR_NOCHEAT );
++	}

@@ -1,0 +1,144 @@
+diff --git a/src/Mac/DirectX_9/CDirect3D.c b/src/Mac/DirectX_9/CDirect3D.c
+index af9a76a..91143b1 100644
+--- a/src/Mac/DirectX_9/CDirect3D.c
++++ b/src/Mac/DirectX_9/CDirect3D.c
+@@ -224,6 +224,12 @@ HRESULT CDirect3D_CreateDevice(const void *_this, UINT Adapter, int DeviceType,
+         sdl_gl_height = height;
+     }
+     ctx = MacDisplay_CreateScreenContext(24, 1, 0, 0, 0, NULL);
++#ifdef COD2_DOWNSTREAM_WASM
++    if (!ctx) {
++        *ppReturnedDeviceInterface = NULL;
++        return (HRESULT)0x8876086c; /* D3DERR_INVALIDCALL */
++    }
++#endif
+     /* DeviceImpl field offsets differ on x64 (8-byte ptrs): context@16 renderTarget@32
+      * backBuffer@48 (x86: 0x08/0x14/0x1C). GetBackBuffer reads the typed backBuffer
+      * field, so these must land at the right offset or it returns NULL. */
+diff --git a/src/Mac/DirectX_9/CDirect3DDevice.c b/src/Mac/DirectX_9/CDirect3DDevice.c
+index 2a03859..ed00b32 100644
+--- a/src/Mac/DirectX_9/CDirect3DDevice.c
++++ b/src/Mac/DirectX_9/CDirect3DDevice.c
+@@ -1547,9 +1547,14 @@ HRESULT CDirect3DDevice_Present(const CDirect3DDevice *_this, const RECT *pSourc
+     (void)hDestWindowOverride;
+     (void)pDirtyRegion;
+     R_CapturePendingScreenshotBeforePresent();
++#ifdef COD2_DOWNSTREAM_WASM
++    extern void Cod2_Present(void);
++    Cod2_Present();
++#else
+     if (sdl_gl_window) {
+         SDL_GL_SwapWindowDirect();
+     }
++#endif
+     return 0;
+ }
+ 
+diff --git a/src/Mac/Main/mac_main.c b/src/Mac/Main/mac_main.c
+index af89047..5c6f404 100644
+--- a/src/Mac/Main/mac_main.c
++++ b/src/Mac/Main/mac_main.c
+@@ -150,6 +150,11 @@ void Sys_Error(const char *error, ...)
+     vsnprintf(text, sizeof(text), error, argptr);
+     va_end(argptr);
+ 
++#ifdef COD2_DOWNSTREAM_WASM
++    EM_ASM({
++        if (Module['onEngineError']) Module['onEngineError'](UTF8ToString($0));
++    }, text);
++#endif
+     Sys_DestroySplashWindow();
+     timeEndPeriod(1);
+     IN_Shutdown();
+@@ -259,7 +264,13 @@ static HINSTANCE g_hInstance;
+ #ifdef __EMSCRIPTEN__
+ static void Sys_WebFrame(void)
+ {
++    extern clientConnection_t clientConnections[1];
++    extern int CL_GetKeyCatchers(void);
++    extern void Cod2_FrameBegin(void);
++    extern void Cod2_FrameCompleted(int state);
++    Cod2_FrameBegin();
+     Com_Frame();
++    Cod2_FrameCompleted(clientConnections[0].state == CA_ACTIVE && !CL_GetKeyCatchers());
+ }
+ #endif
+ 
+diff --git a/src/stubs/macos_compat.c b/src/stubs/macos_compat.c
+index 140e230..0db0b2f 100644
+--- a/src/stubs/macos_compat.c
++++ b/src/stubs/macos_compat.c
+@@ -590,6 +590,12 @@ ContextRef MacDisplay_CreateScreenContext(int inDepthSize, int inUseStencil,
+     if (outHasAuxBuffer)
+         *outHasAuxBuffer = 0;
+ 
++#ifdef COD2_DOWNSTREAM_WASM
++    extern void *Cod2_CreateContext(int width, int height);
++    sdl_gl_context = Cod2_CreateContext(sdl_gl_width, sdl_gl_height);
++    if (!sdl_gl_context)
++        return NULL;
++#else
+ #    ifdef __EMSCRIPTEN__
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+@@ -681,13 +687,7 @@ ContextRef MacDisplay_CreateScreenContext(int inDepthSize, int inUseStencil,
+     sdl_gl_context = SDL_GL_CreateContext(sdl_gl_window);
+     if (!sdl_gl_context)
+         return (ContextRef)0;
+-#ifdef COD2_DOWNSTREAM_WASM
+-    /* GL4ES probes the GLES implementation, so it needs the current context. */
+-    {
+-        extern void initialize_gl4es(void);
+-        initialize_gl4es();
+-    }
+-#endif
++
+ 
+     {
+         int got_depth = -1, got_stencil = -1, got_db = -1;
+@@ -730,7 +730,9 @@ ContextRef MacDisplay_CreateScreenContext(int inDepthSize, int inUseStencil,
+     }
+ #    endif
+ 
++#endif
+     ctx = (unsigned char *)calloc(1, 16);
++    if (!ctx) return NULL;
+ 
+     *(void **)&ctx[0] = sdl_gl_context;
+ 
+diff --git a/src/unix/linux_input.c b/src/unix/linux_input.c
+index 3bbc643..4968664 100644
+--- a/src/unix/linux_input.c
++++ b/src/unix/linux_input.c
+@@ -172,6 +172,7 @@ int SDL_PumpInputEvents(void)
+     SDL_Event ev;
+     int eventCount;
+     int inputEventCount = 0;
++#ifndef COD2_DOWNSTREAM_WASM
+     static int textInputStarted;
+ 
+     if (!textInputStarted && !SDL_IsTextInputActive()) {
+@@ -179,6 +180,7 @@ int SDL_PumpInputEvents(void)
+         textInputStarted = 1;
+     }
+ 
++#endif
+     for (eventCount = 0; eventCount < 256 && SDL_PollEvent(&ev); ++eventCount) {
+         switch (ev.type) {
+         case SDL_MOUSEMOTION: {
+@@ -262,6 +264,7 @@ void IN_Frame(void)
+     static int suppressNativeInputFrames;
+ #endif
+ 
++#ifndef COD2_DOWNSTREAM_WASM
+     {
+         extern void *imp_cl;
+         extern SDL_Window *sdl_gl_window;
+@@ -277,6 +280,7 @@ void IN_Frame(void)
+         }
+     }
+ 
++#endif
+ #ifdef __EMSCRIPTEN__
+     SDL_PumpInputEvents();
+ #else

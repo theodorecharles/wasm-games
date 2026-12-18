@@ -1,0 +1,77 @@
+--- a/WinQuake/sys_emscripten.c
++++ b/WinQuake/sys_emscripten.c
+@@ -51,6 +51,17 @@
+ qboolean Sys_BrowserModernized(void)
+ {
+     return browser_modernized;
++}
++
++EMSCRIPTEN_KEEPALIVE void Q1_BrowserSetProfile(int modernized)
++{
++    browser_modernized = modernized ? true : false;
++}
++
++EMSCRIPTEN_KEEPALIVE void Q1_BrowserSetFrameRate(int fps)
++{
++    /* Retain the cooperative timeout scheduler for network acknowledgements. */
++    emscripten_set_main_loop_timing(EM_TIMING_SETTIMEOUT, fps == 30 ? 33 : 16);
+ }
+ 
+ EMSCRIPTEN_KEEPALIVE void Q1_BrowserWriteConfiguration(void)
+--- a/WinQuake/vid_emscripten.c
++++ b/WinQuake/vid_emscripten.c
+@@ -39,6 +39,13 @@
+ static byte palette_copy[768];
+ static byte *video_allocation;
+ static int mouse_buttons;
++static qboolean mouse_captured;
++static unsigned int presented_frames;
++
++EMSCRIPTEN_KEEPALIVE unsigned int Q1_BrowserPresentedFrames(void)
++{
++    return presented_frames;
++}
+ static float mouse_x;
+ static float mouse_y;
+ static float old_mouse_x;
+@@ -117,10 +124,10 @@
+     int width;
+     int height;
+ 
+-    if (!Sys_BrowserModernized() || !renderer)
++    if (!renderer)
+         return;
+-    width = requested_width;
+-    height = requested_height;
++    width = Sys_BrowserModernized() ? requested_width : BASEWIDTH;
++    height = Sys_BrowserModernized() ? requested_height : BASEHEIGHT;
+     if (width < 320)
+         width = 320;
+     if (height < 200)
+@@ -239,6 +246,8 @@
+             }
+             break;
+         case SDL_MOUSEMOTION:
++            if (!mouse_captured || key_dest != key_game)
++                break;
+             mouse_x += (float)event.motion.xrel;
+             mouse_y += (float)event.motion.yrel;
+             break;
+@@ -343,6 +352,7 @@
+     SDL_RenderClear(renderer);
+     SDL_RenderCopy(renderer, texture, NULL, NULL);
+     SDL_RenderPresent(renderer);
++    presented_frames++;
+ }
+ 
+ void D_BeginDirectRect(int x, int y, byte *pbitmap, int width, int height)
+@@ -374,7 +384,9 @@
+     /* SDL's Emscripten backend requests pointer lock when relative mode is
+      * enabled.  That must happen only after the browser has accepted a real
+      * canvas gesture, never during engine initialization or launcher Play. */
++    mouse_captured = captured ? true : false;
+     SDL_SetRelativeMouseMode(captured ? SDL_TRUE : SDL_FALSE);
++    SDL_FlushEvent(SDL_MOUSEMOTION);
+     if (!captured) {
+         mouse_x = mouse_y = 0.0f;
+         old_mouse_x = old_mouse_y = 0.0f;

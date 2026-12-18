@@ -1,0 +1,438 @@
+{
+  "CryEngine/RenderDll/Common/VideoPlayerInstance.cpp": [
+    [
+      "IVideoPlayer* CRenderer::CreateVideoPlayerInstance() const",
+      "#include \"browser-video.inl\"\n\nIVideoPlayer* CRenderer::CreateVideoPlayerInstance() const"
+    ],
+    [
+      "return new CVideoPlayer;\n#else\n\treturn 0;",
+      "return new CVideoPlayer;\n#else\n\treturn ce_video_supported()?new BrowserVideo:nullptr;"
+    ]
+  ],
+  "CryEngine/CrySystem/Scaleform/FlashPlayerInstance.cpp": [
+    [
+      "// factory for IFlashPlayer interface",
+      "#include \"browser-flash.inl\"\n\n// factory for IFlashPlayer interface"
+    ],
+    [
+      "return new CFlashPlayer;\n#else\n\treturn 0;",
+      "return new CFlashPlayer;\n#else\n\treturn new BrowserFlashPlayer;"
+    ]
+  ],
+  "CryEngine/CryInput/LinuxInput.cpp": [
+    [
+      "MOUSE_SYM(SDL_BUTTON_MIDDLE), eKI_Mouse2, \"mouse2\"",
+      "MOUSE_SYM(SDL_BUTTON_MIDDLE), eKI_Mouse3, \"mouse3\""
+    ],
+    [
+      "MOUSE_SYM(SDL_BUTTON_RIGHT), eKI_Mouse3, \"mouse3\"",
+      "MOUSE_SYM(SDL_BUTTON_RIGHT), eKI_Mouse2, \"mouse2\""
+    ]
+  ],
+  "CryEngine/CryCommon/ISplines.h": [
+    [
+      "SetRange( this->m_keys",
+      "this->SetRange( this->m_keys"
+    ],
+    [
+      "return insert_key( t, value );",
+      "return this->insert_key( t, value );"
+    ],
+    [
+      "interpolate( time,v );",
+      "this->interpolate( time,v );"
+    ]
+  ],
+  "CryEngine/CryCommon/PoolAllocator.h": [
+    [
+      "\tDeallocate(ptr);",
+      "\tthis->Deallocate(ptr);"
+    ]
+  ],
+  "CryEngine/CryCommon/CryStructPack.h": [
+    [
+      "std::max(limit, typeInfo.Size)",
+      "std::max<uint32>(limit, typeInfo.Size)"
+    ]
+  ],
+  "CryEngine/CryCommon/LinuxSpecific.h": [
+    [
+      "#define _finite __finite",
+      "#define _finite __builtin_isfinite"
+    ],
+    [
+      "#if defined(LINUX64)",
+      "#if defined(LINUX64) || defined(__wasm32__)"
+    ],
+    [
+      "CHandle(typeof(__null))",
+      "CHandle(decltype(NULL))"
+    ]
+  ],
+  "CryEngine/CryCommon/VectorMap.h": [
+    [
+      "std::pair <const K, V>",
+      "std::pair <K, V>"
+    ]
+  ],
+  "CryEngine/CryCommon/IGameFramework.h": [
+    [
+      "I##name * Create()",
+      "IGameObjectExtension * Create()"
+    ]
+  ],
+  "CryEngine/CryCommon/smartptr.h": [
+    [
+      "  _smart_ptr() : p(NULL) {}",
+      "  _smart_ptr() : p(NULL) {}\n  _smart_ptr(decltype(NULL)) : p(nullptr) {}\n  bool operator==(decltype(NULL) v) const { return v == 0 && !p; }\n  bool operator!=(decltype(NULL) v) const { return v != 0 || p; }"
+    ]
+  ],
+  "CryEngine/CryCommon/CryCommon.cpp": [
+    [
+      "#include \"WinBase.cpp\"",
+      "#include <wasm_platform.inl>"
+    ]
+  ],
+  "CryEngine/Cry3DEngine/LMSerializationManager.h": [
+    [
+      "UVSetHeader::UVSetHeader();",
+      "/* base constructed automatically */"
+    ],
+    [
+      "UVSetHeader3::UVSetHeader3();",
+      "/* base constructed automatically */"
+    ],
+    [
+      "UVSetHeader5::UVSetHeader5();",
+      "/* base constructed automatically */"
+    ]
+  ],
+  "CryEngine/Cry3DEngine/partpolygon.cpp": [
+    [
+      "Border * fZoom, 0.1)",
+      "Border * fZoom, 0.1f)"
+    ]
+  ],
+  "CryEngine/CryAISystem/SmartObjects.h": [
+    [
+      "std::pair<float, CSmartObject*>",
+      "std::pair<const float, CSmartObject*>"
+    ]
+  ],
+  "CryEngine/CryEntitySystem/EntitySystem.h": [
+    [
+      "std::pair<CTimeValue,SEntityTimerEvent>",
+      "std::pair<const CTimeValue,SEntityTimerEvent>"
+    ]
+  ],
+  "CryEngine/CryEntitySystem/Entity.h": [
+    [
+      "GetEntitySystem() const { return g_pIEntitySystem; };",
+      "GetEntitySystem() const;"
+    ]
+  ],
+  "CryEngine/CryEntitySystem/Area.h": [
+    [
+      "GetEntitySystem() { return m_pAreaManager->GetEntitySystem(); }",
+      "GetEntitySystem();"
+    ]
+  ],
+  "CryEngine/CrySystem/StdAfx.h": [
+    [
+      "#\tinclude <sys/io.h>",
+      "#include <unistd.h>"
+    ],
+    [
+      "#include <ext/hash_map>",
+      "#include <unordered_map>"
+    ]
+  ],
+  "CryEngine/CryCommon/CryMemoryManager_impl.h": [
+    [
+      "_msize(p)",
+      "malloc_usable_size(p)"
+    ]
+  ],
+  "CryEngine/CryCommon/Endian.h": [
+    [
+      "#ifdef WIN64",
+      "#if defined(WIN64) || defined(__wasm32__)"
+    ]
+  ],
+  "CryEngine/CryCommon/ParticleParamsTypeInfo.cpp": [
+    [
+      "nKey = insert_key(elem.fTime",
+      "nKey = this->insert_key(elem.fTime"
+    ]
+  ],
+  "CryEngine/Cry3DEngine/CGF/CGFLoader.cpp": [
+    [
+      "if (!pChunkDesc)\n\t\treturn false;\n\n\tif (pChunkDesc->hdr.ChunkType == ChunkType_MtlName)",
+      "if (!pChunkDesc)\n\t\treturn nullptr;\n\n\tif (pChunkDesc->hdr.ChunkType == ChunkType_MtlName)"
+    ]
+  ],
+  "CryEngine/Cry3DEngine/CloudsManager.cpp": [
+    [
+      "if (sMtlName != '\\0')",
+      "if (sMtlName && *sMtlName)"
+    ]
+  ],
+  "CryEngine/Cry3DEngine/MeshCompiler/MeshCompiler.cpp": [
+    [
+      " push_back( t );",
+      " this->push_back( t );"
+    ]
+  ],
+  "CryEngine/CrySystem/CryMemoryManager.cpp": [
+    [
+      "_msize(",
+      "malloc_usable_size("
+    ]
+  ],
+  "CryEngine/CrySystem/RefStreamEngine.h": [
+    [
+      "m_hIOWorker != NULL",
+      "m_hIOWorker != THREAD_HANDLE()"
+    ]
+  ],
+  "CryEngine/CrySystem/UnixConsole.cpp": [
+    [
+      "#define NCURSES 1",
+      "/* using pdcurses */"
+    ]
+  ],
+  "CryEngine/CrySystem/SystemRender.cpp": [
+    [
+      "if (GetIRenderer()->EF_Query(EFQ_RecurseLevel) < 0)",
+      "if (static_cast<intptr_t>(reinterpret_cast<intptr_t>(GetIRenderer()->EF_Query(EFQ_RecurseLevel))) < 0)"
+    ]
+  ],
+  "CryEngine/CrySystem/System.cpp": [
+    [
+      "vsnprintf_s(szBuffer,sizeof(szBuffer),sizeof(szBuffer),format, args);",
+      "vsprintf_s(szBuffer,sizeof(szBuffer),format,args);"
+    ],
+    [
+      "if (m_pEngineSettingsManager==NULL)\n\t\tm_pEngineSettingsManager = (IEngineSettingsManager*)new CEngineSettingsManager();",
+      "#if defined(WIN32) || defined(WIN64)\n\tif (!m_pEngineSettingsManager) m_pEngineSettingsManager = new CEngineSettingsManager();\n#endif"
+    ]
+  ],
+  "CryEngine/CrySystem/XML/WriteXMLSource.cpp": [
+    [
+      "return NULL;",
+      "return XmlNodeRef();"
+    ]
+  ],
+  "CryEngine/CryAnimation/ControllerPQ.h": [
+    [
+      "\tGetValueFromKey(",
+      "\tthis->GetValueFromKey("
+    ]
+  ],
+  "CryEngine/CryAnimation/SkeletonPose_Process.cpp": [
+    [
+      "pFacialInstance->ApplyProceduralFaceBehaviour( vLocalLookAtTarget*rPhysLocationNext.q );",
+      "{ Vec3 local = vLocalLookAtTarget*rPhysLocationNext.q; pFacialInstance->ApplyProceduralFaceBehaviour(local); }"
+    ]
+  ],
+  "CryEngine/CryAnimation/ModelAnimationSet.cpp": [
+    [
+      "std::make_pair<uint32, int32>(crc,nGlobalAnimID)",
+      "std::make_pair(crc,nGlobalAnimID)"
+    ]
+  ],
+  "CryEngine/CryAnimation/LoaderDBA.cpp": [
+    [
+      "std::make_pair<uint32, uint32>(g_pCrc32Gen",
+      "std::make_pair(g_pCrc32Gen"
+    ]
+  ],
+  "CryEngine/CryAction/AnimationGraph/AnimationGraph.h": [
+    [
+      "std::pair<uint32, StateID>",
+      "std::pair<const uint32, StateID>"
+    ]
+  ],
+  "Crysis/GameDll/ScreenEffects.h": [
+    [
+      "CLinearBlend() { CLinearBlend::CLinearBlend(1.0f); };",
+      "CLinearBlend() : CLinearBlend(1.0f) {}"
+    ]
+  ],
+  "Crysis/GameDll/GameStartup.cpp": [
+    [
+      "STARTUPINFO si;",
+      "#ifdef __EMSCRIPTEN__\n\tCryLogAlways(\"Loading a separate mod executable is unavailable in the browser\");\n#else\n\tSTARTUPINFO si;"
+    ],
+    [
+      "gEnv->pSystem->Quit();\n\n}\n\nvoid CGameStartup::ForceCursorUpdate",
+      "gEnv->pSystem->Quit();\n#endif\n}\n\nvoid CGameStartup::ForceCursorUpdate"
+    ]
+  ],
+  "CryEngine/CryCommon/Cry_Math.h": [
+    [
+      "#undef _MINMAXFUNC",
+      "_MINMAXFUNC(unsigned long)\nILINE int min(int a, unsigned long b) { return min(a, static_cast<unsigned>(b)); }\nILINE int min(unsigned long a, int b) { return min(static_cast<unsigned>(a), b); }\nILINE unsigned max(int a, unsigned long b) { return max(a, static_cast<unsigned>(b)); }\nILINE unsigned max(unsigned long a, int b) { return max(static_cast<unsigned>(a), b); }\n#undef _MINMAXFUNC"
+    ]
+  ],
+  "CryEngine/CryAction/FlowSystem/FlowGraph.h": [
+    [
+      "\tPerformActivation( addr, value );",
+      "\tthis->PerformActivation( addr, value );"
+    ]
+  ],
+  "CryEngine/CryAction/AnimationGraph/AnimationGraphState.h": [
+    [
+      "std::pair<uint32, IAnimationStateNode*>",
+      "std::pair<const uint32, IAnimationStateNode*>"
+    ]
+  ],
+  "CryEngine/CryNetwork/NetTimer.h": [
+    [
+      "std::pair<CTimeValue,int>",
+      "std::pair<const CTimeValue,int>"
+    ]
+  ],
+  "CryEngine/CryNetwork/Context/ContextView.h": [
+    [
+      "std::pair<SNetObjectID, SSendableHandle>",
+      "std::pair<const SNetObjectID, SSendableHandle>"
+    ],
+    [
+      "std::pair<SNetObjectID, uint8>",
+      "std::pair<const SNetObjectID, uint8>"
+    ],
+    [
+      "std::pair<SAttachmentIndex, IRMIMessageBodyPtr>",
+      "std::pair<const SAttachmentIndex, IRMIMessageBodyPtr>"
+    ]
+  ],
+  "CryEngine/CryNetwork/Context/ServerContextView.h": [
+    [
+      "std::pair<SNetObjectID, CNetObjectBindLock>",
+      "std::pair<const SNetObjectID, CNetObjectBindLock>"
+    ],
+    [
+      "std::pair<BreakSegmentID, SSendableHandle>",
+      "std::pair<const BreakSegmentID, SSendableHandle>"
+    ]
+  ],
+  "CryEngine/CrySoundSystem/MusicSystem/MusicSystem.h": [
+    [
+      "#ifdef WIN32",
+      "#if defined(WIN32) || defined(__EMSCRIPTEN__)"
+    ]
+  ],
+  "CryEngine/RenderDll/StdAfx.h": [
+    [
+      "#include <asm/msr.h>",
+      ""
+    ],
+    [
+      "#include <ext/hash_map>",
+      "#include <unordered_map>"
+    ],
+    [
+      "// Direct3D10 includes\n#if !defined(XENON)",
+      "// Direct3D10 includes\n#if !defined(XENON) && !defined(DIRECT3D9)"
+    ]
+  ],
+  "CryEngine/CryAnimation/LoaderCHR.cpp": [
+    [
+      "\treturn false;",
+      "\treturn nullptr;"
+    ]
+  ],
+  "CryEngine/RenderDll/Common/Textures/Texture.h": [
+    [
+      "std::pair<unsigned int, CTexture*>",
+      "std::pair<const unsigned int, CTexture*>"
+    ],
+    [
+      "std::pair<unsigned int, TextureSubset*>",
+      "std::pair<const unsigned int, TextureSubset*>"
+    ]
+  ],
+  "CryEngine/CryInput/LinuxInput.h": [
+    [
+      "IsOfDeviceType( EInputDeviceType type ) {",
+      "IsOfDeviceType( EInputDeviceType type ) const {"
+    ]
+  ],
+  "CryEngine/CryCommon/platform.h": [
+    [
+      "#define CrySwprintf _snwprintf",
+      "#define CrySwprintf swprintf"
+    ]
+  ],
+  "CryEngine/CryCommon/CryString.h": [
+    [
+      "vsnprintf( temp,4096,format,argList );",
+      "cryWasmFormat(temp,4096,format,argList);"
+    ]
+  ],
+  "Crysis/GameDll/Player.cpp": [
+    [
+      "char* side = gEnv->bServer",
+      "const char* side = gEnv->bServer"
+    ]
+  ],
+  "Crysis/GameDll/Menus/FlashMenuObject.cpp": [
+    [
+      "gEnv->pRenderer->EF_Query(EFQ_RecurseLevel) <= 0",
+      "reinterpret_cast<intptr_t>(gEnv->pRenderer->EF_Query(EFQ_RecurseLevel)) <= 0"
+    ]
+  ],
+  "CryEngine/CryAISystem/Graph.cpp": [
+    [
+      "std::pair<float, const GraphNode*>",
+      "std::pair<const float, const GraphNode*>"
+    ]
+  ],
+  "CryEngine/CrySystem/SystemInit.cpp": [
+    [
+      "#elif defined(LINUX) && !defined(DEDICATED_SERVER)",
+      "#elif defined(LINUX) && !defined(DEDICATED_SERVER) && !defined(_LIB)"
+    ]
+  ],
+  "CryEngine/CryNetwork/VOIP/IVoiceDecoder.h": [
+    [
+      "std::pair<uint32, TVoicePacketPtr>",
+      "std::pair<const uint32, TVoicePacketPtr>"
+    ]
+  ],
+  "CryEngine/CryNetwork/AntiCheat/DefenceContext.h": [
+    [
+      "std::pair<uint32, string>",
+      "std::pair<const uint32, CDefenceData::SProtectedFile>"
+    ],
+    [
+      "std::pair<uint32, SPending>",
+      "std::pair<const uint32, SPending>"
+    ]
+  ],
+  "CryEngine/CryNetwork/Context/History/RegularlySyncedItem.cpp": [
+    [
+      "std::pair<uint32, uint32>",
+      "std::pair<const uint32, uint32>"
+    ]
+  ],
+  "CryEngine/CryNetwork/Protocol/MessageQueue.cpp": [
+    [
+      "std::pair<uint32,uint32>",
+      "std::pair<const uint32,uint32>"
+    ]
+  ],
+  "SDKs/GameSpy/pr/PasswordReminder.cpp": [
+    [
+      "#include \"stdafx.h\"",
+      "#include \"StdAfx.h\""
+    ]
+  ],
+  "SDKs/DXSDK/Include/d3d9.h": [
+    [
+      "#if defined( _WIN32 ) && !defined( _NO_COM)",
+      "#if (defined(_WIN32) || defined(__EMSCRIPTEN__)) && !defined(_NO_COM)"
+    ]
+  ]
+}

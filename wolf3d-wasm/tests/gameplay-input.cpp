@@ -42,7 +42,7 @@ ScanCode LastScan;
 char LastASCII;
 bool Paused, NeedRestore, fullscreen, mouseenabled=true;
 int WolfWasmRuntimeState=2, modState=0, mouseState=0;
-int WebMouseDeltaX=0, WebMouseDeltaY=0, WebControllerButtons=0;
+std::atomic<int> WebMouseDeltaX(0), WebMouseDeltaY(0), WebControllerButtons(0);
 std::atomic<bool> GrabInput(true);
 unsigned char ASCIINames[128]={}, ShiftNames[128]={};
 int dirscan[4]={SDLK_UP,SDLK_RIGHT,SDLK_DOWN,SDLK_LEFT};
@@ -87,6 +87,10 @@ int main() {
 #else
     const bool edges=false;
 #endif
+    for (int toggle : {SDLK_F12, SDLK_SCROLLOCK}) {
+        reset();key(SDL_KEYDOWN,toggle);IN_ProcessEvents();
+        check("pointer-lock-owned-by-browser-only-on-web",bool(GrabInput)==edges);
+    }
     for(int code : std::initializer_list<int>{sc_W,sc_S,sc_A,sc_D,SDLK_UP,SDLK_DOWN,SDLK_LEFT,SDLK_RIGHT,SDLK_LCTRL,SDLK_LSHIFT}) {
         reset();key(SDL_KEYDOWN,code);key(SDL_KEYUP,code);IN_ProcessEvents();
         check("quick-key-held-state-released",!Keyboard[code] && events.empty());
@@ -128,6 +132,13 @@ int main() {
     processEvent(&focus);check("focus-loss-clears-keys-and-edges",!IN_GameplayKeyDown(sc_W) && IN_MouseButtons()==0);
     reset();mouse(SDL_MOUSEBUTTONDOWN,1);mouse(SDL_MOUSEBUTTONUP,1);IN_ProcessEvents();
     WolfWasm_BrowserSetInputCaptured(0);check("capture-loss-discards-mouse-edge",IN_MouseButtons()==0 && !GrabInput);
+    int dx, dy;
+    WolfWasm_BrowserSetInputCaptured(1);
+    WolfWasm_BrowserControllerMouse(5,-4);WolfWasm_BrowserControllerMouse(-7,9);
+    IN_GetMouseDelta(&dx,&dy);check("relative-motion-accumulates",dx==-2 && dy==5);
+    IN_GetMouseDelta(&dx,&dy);check("relative-motion-consumed-once",dx==0 && dy==0);
+    WolfWasm_BrowserControllerMouse(11,15);WolfWasm_BrowserSetInputCaptured(0);
+    IN_GetMouseDelta(&dx,&dy);check("relative-motion-clears-on-release",dx==0 && dy==0);
     for(int state : {1,4,5}) {
         reset();WolfWasmRuntimeState=state;mouse(SDL_MOUSEBUTTONDOWN,1);mouse(SDL_MOUSEBUTTONUP,1);
         key(SDL_KEYDOWN,sc_W);key(SDL_KEYUP,sc_W);while(!events.empty())IN_ProcessEvents();

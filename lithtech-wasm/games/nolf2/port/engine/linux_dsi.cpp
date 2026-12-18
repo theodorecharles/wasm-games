@@ -258,7 +258,7 @@ LTRESULT GetOrCopyClientFile(char const* pszFilename, char* pszOutName,
 	return LT_ERRORCOPYINGFILE;
 }
 
-typedef ClassDef** (*ObjectDLLSetupFn)(int *nDefs, void *pServer, int *version);
+typedef ClassDef** (*ObjectDLLSetupFn)(int *nDefs, ILTServer *pServer, int *version);
 
 LTRESULT dsi_LoadServerObjects(CClassMgr *pInfo)
 {
@@ -267,7 +267,7 @@ LTRESULT dsi_LoadServerObjects(CClassMgr *pInfo)
 
 	int version = 0;
 	void *self = LTLibraryLoader::GetMainHandle();
-	ObjectDLLSetupFn fn = (ObjectDLLSetupFn)LTLibraryLoader::GetProcAddress(self, "ObjectDLLSetup");
+ObjectDLLSetupFn fn = (ObjectDLLSetupFn)LTLibraryLoader::GetProcAddress(self, "ObjectDLLSetup");
 	if (fn) {
 		pInfo->m_ClassModule.m_hModule = bm_CreateHandleBinding("", self);
 		pInfo->m_ClassModule.m_pClassDefs = fn(&pInfo->m_ClassModule.m_nClassDefs, ilt_server, &version);

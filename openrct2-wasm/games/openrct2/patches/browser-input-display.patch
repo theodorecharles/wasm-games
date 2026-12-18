@@ -1,0 +1,164 @@
+diff --git a/src/openrct2-ui/UiContext.cpp b/src/openrct2-ui/UiContext.cpp
+index 7b0aac0..10972c4 100644
+--- a/src/openrct2-ui/UiContext.cpp
++++ b/src/openrct2-ui/UiContext.cpp
+@@ -92,7 +92,11 @@ private:
+     TextComposition _textComposition;
+     CursorState _cursorState = {};
+     uint32_t _lastKeyPressed = 0;
++#ifdef __EMSCRIPTEN__
++    uint8_t _browserKeys[SDL_NUM_SCANCODES] = {};
++#else
+     const uint8_t* _keysState = nullptr;
++#endif
+     uint8_t _keysPressed[256] = {};
+     uint32_t _lastGestureTimestamp = 0;
+     float _gestureRadius = 0;
+@@ -257,7 +261,11 @@ public:
+ 
+     const uint8_t* GetKeysState() override
+     {
++#ifdef __EMSCRIPTEN__
++        return _browserKeys;
++#else
+         return _keysState;
++#endif
+     }
+ 
+     const uint8_t* GetKeysPressed() override
+@@ -355,6 +363,33 @@ public:
+         _textComposition.Stop();
+     }
+ 
++#ifdef __EMSCRIPTEN__
++    // SDL_PushEvent queues worker key events without updating SDL's device
++    // state. Keep our own held keys and derive modifiers from each side.
++    static void TrackBrowserKeys(SDL_Event& event, uint8_t* keys)
++    {
++        if (event.type != SDL_KEYDOWN && event.type != SDL_KEYUP)
++            return;
++        const auto code = event.key.keysym.scancode;
++        if (code <= SDL_SCANCODE_UNKNOWN || code >= SDL_NUM_SCANCODES)
++            return;
++        const bool down = event.type == SDL_KEYDOWN;
++        event.key.repeat = down && keys[code];
++        keys[code] = down;
++
++        int mods = KMOD_NONE;
++        if (keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT])
++            mods |= KMOD_SHIFT;
++        if (keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL])
++            mods |= KMOD_CTRL;
++        if (keys[SDL_SCANCODE_LALT] || keys[SDL_SCANCODE_RALT])
++            mods |= KMOD_ALT;
++        if (keys[SDL_SCANCODE_LGUI] || keys[SDL_SCANCODE_RGUI])
++            mods |= KMOD_GUI;
++        SDL_SetModState(static_cast<SDL_Keymod>(mods));
++    }
++#endif
++
+     void ProcessMessages() override
+     {
+         _lastKeyPressed = 0;
+@@ -366,6 +401,9 @@ public:
+         SDL_Event e;
+         while (SDL_PollEvent(&e))
+         {
++#ifdef __EMSCRIPTEN__
++            TrackBrowserKeys(e, _browserKeys);
++#endif
+             switch (e.type)
+             {
+                 case SDL_QUIT:
+@@ -604,9 +642,11 @@ public:
+ 
+         _cursorState.any = _cursorState.left | _cursorState.middle | _cursorState.right;
+ 
++#ifndef __EMSCRIPTEN__
+         // Updates the state of the keys
+         int32_t numKeys = 256;
+         _keysState = SDL_GetKeyboardState(&numKeys);
++#endif
+     }
+ 
+     /**
+@@ -630,8 +670,14 @@ public:
+         snprintf(scaleQualityBuffer, sizeof(scaleQualityBuffer), "%d", static_cast<int32_t>(scaleQuality));
+         SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, scaleQualityBuffer);
+ 
++#ifdef __EMSCRIPTEN__
++        // Browser resize events can precede SDL's own window bookkeeping.
++        const int32_t width = EM_ASM_INT({ return Module['canvas'].width; });
++        const int32_t height = EM_ASM_INT({ return Module['canvas'].height; });
++#else
+         int32_t width, height;
+         SDL_GetWindowSize(_window, &width, &height);
++#endif
+         OnResize(width, height);
+     }
+ 
+diff --git a/src/openrct2-ui/drawing/engines/HardwareDisplayDrawingEngine.cpp b/src/openrct2-ui/drawing/engines/HardwareDisplayDrawingEngine.cpp
+index 84a14b7..72806d4 100644
+--- a/src/openrct2-ui/drawing/engines/HardwareDisplayDrawingEngine.cpp
++++ b/src/openrct2-ui/drawing/engines/HardwareDisplayDrawingEngine.cpp
+@@ -319,32 +319,8 @@ private:
+ 
+         EM_ASM(
+             {
+-                const canvas = Module['canvas'];
+-                if (!canvas)
+-                    return;
+-                const width = $1;
+-                const height = $2;
+-                let presentation = Module['openrct2BrowserPresentation'];
+-                if (!presentation || presentation.canvas !== canvas)
+-                {
+-                    presentation = Module['openrct2BrowserPresentation'] = {};
+-                    presentation.canvas = canvas;
+-                    presentation.context = canvas.getContext('2d');
+-                    presentation.image = null;
+-                    presentation.width = 0;
+-                    presentation.height = 0;
+-                }
+-                if (!presentation.context)
+-                    return;
+-                if (!presentation.image || presentation.width !== width || presentation.height !== height)
+-                {
+-                    presentation.image = presentation.context.createImageData(width, height);
+-                    presentation.width = width;
+-                    presentation.height = height;
+-                }
+-                const bytes = width * height * 4;
+-                presentation.image.data.set(HEAPU8.subarray($0, $0 + bytes));
+-                presentation.context.putImageData(presentation.image, 0, 0);
++                // Canvas ownership, scaling and loss recovery live in the worker.
++                Module['openrct2Present'](HEAPU8.subarray($0, $0 + $1 * $2 * 4), $1, $2);
+             },
+             _browserPixels.data(), _width, _height);
+     }
+diff --git a/src/openrct2-ui/input/InputManager.cpp b/src/openrct2-ui/input/InputManager.cpp
+index 8ebb8c7..8c64b60 100644
+--- a/src/openrct2-ui/input/InputManager.cpp
++++ b/src/openrct2-ui/input/InputManager.cpp
+@@ -20,6 +20,7 @@
+ #include <openrct2-ui/interface/InGameConsole.h>
+ #include <openrct2-ui/interface/Window.h>
+ #include <openrct2-ui/windows/Windows.h>
++#include <openrct2/Context.h>
+ #include <openrct2/Input.h>
+ #include <openrct2/OpenRCT2.h>
+ #include <openrct2/config/Config.h>
+@@ -453,8 +454,13 @@ void InputManager::processHoldEvents()
+     _mouseState = SDL_GetMouseState(nullptr, nullptr);
+ 
+     // Get keyboard state
++#ifdef __EMSCRIPTEN__
++    constexpr int numkeys = SDL_NUM_SCANCODES;
++    const auto* keys = OpenRCT2::ContextGetKeysState();
++#else
+     int numkeys;
+     auto keys = SDL_GetKeyboardState(&numkeys);
++#endif
+     _keyboardState.resize(numkeys);
+     std::memcpy(_keyboardState.data(), keys, numkeys);
+ 

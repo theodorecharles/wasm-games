@@ -1,0 +1,29 @@
+ARG NODE_IMAGE
+FROM ${NODE_IMAGE}
+
+ARG SOURCE_COMMIT
+ARG FRAMEWORK_COMMIT
+ARG RUNTIME_IDENTITY
+LABEL org.opencontainers.image.title="OpenUT browser runtime" \
+      io.wasm-game.source.commit="${SOURCE_COMMIT}" \
+      io.wasm-game.framework.commit="${FRAMEWORK_COMMIT}" \
+      io.wasm-game.runtime.identity="${RUNTIME_IDENTITY}"
+
+ENV NODE_ENV=production \
+    WASM_GAME_FRAMEWORK_VERSION=0.9.6 \
+    WASM_GAME_FRAMEWORK_ROOT=/opt/wasm-game-framework \
+    WASM_GAME_SITE_ROOT=/opt/game-site \
+    WASM_GAME_SHELL_ROOT=/opt/wasm-game-framework/dist \
+    WASM_GAME_DATA_ROOT=/data \
+    WASM_GAME_HTTP_PORT=8088 \
+    WASM_GAME_VARIANT=openut-wasm \
+    WASM_GAME_BASE_PATH=/openut/
+
+COPY --chown=1000:1000 framework/ /opt/wasm-game-framework/
+COPY --chown=1000:1000 site/ /opt/game-site/
+COPY --chown=1000:1000 image-receipt.json /opt/game-site/build-receipt.json
+USER 1000:1000
+EXPOSE 8088
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD node -e "fetch('http://127.0.0.1:8088/wasm-game.json').then(async r=>{if(!r.ok||(await r.json()).id!=='openut-wasm')throw Error('OpenUT unavailable')}).catch(()=>process.exit(1))"
+ENTRYPOINT ["sh", "/opt/wasm-game-framework/entrypoint.sh"]

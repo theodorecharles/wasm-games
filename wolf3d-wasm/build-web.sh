@@ -8,7 +8,7 @@ node "$engine_dir/scripts/test-source-preparation.mjs"
 dist_dir="${WOLF4SDL_DIST_DIR:-$engine_dir/.work/dist}"
 framework_dir="${WASM_FRAMEWORK_DIR:-/home/ted/Development/wasm-game-framework}"
 required_framework_version="0.9.6"
-required_framework_commit="ebb1ebe35ad8224a9080279a6529414db42d3284"
+required_framework_commit="5284c74a039f7854bc791a63dabfe19678a96c7a"
 framework_version="$(node -p "require('$framework_dir/package.json').version")"
 framework_commit="$(git -C "$framework_dir" rev-parse HEAD)"
 
@@ -66,6 +66,7 @@ build_variant() {
 build_variant wolf3d wolf3d
 build_variant spear spear
 node "$engine_dir/scripts/test-menu-pointer.mjs"
+node "$engine_dir/scripts/test-browser-controls.mjs"
 node "$engine_dir/scripts/test-keyboard-movement.mjs"
 node "$engine_dir/scripts/test-menu-key-pump.mjs"
 node "$engine_dir/scripts/test-palette-present.mjs"

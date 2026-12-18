@@ -84,7 +84,7 @@ test('free cursor movement and the capture click do not act in game, while VGUI 
     assert.equal(blocked('mousemove'), false);
     state(3);
     for (const type of ['mousemove', 'mouseenter', 'mouseleave', 'mousedown']) {
-      assert.equal(blocked(type), game !== 'portal');
+      assert.equal(blocked(type), true);
       assert.equal(blocked(type, {}), false);
     }
     for (const type of ['pointermove', 'pointerdown', 'mouseup', 'click'])
@@ -92,7 +92,7 @@ test('free cursor movement and the capture click do not act in game, while VGUI 
     document.pointerLockElement = canvas;
     blocked('pointerlockchange', document, 56);
     assert.equal(blocked('mousemove', canvas, 61), false);
-    assert.equal(blocked('mousemove', canvas, 55), game !== 'portal');
+    assert.equal(blocked('mousemove', canvas, 55), true);
     assert.equal(blocked('mousemove', canvas, 62), false);
     assert.equal(blocked('mousemove'), false);
     assert.equal(blocked('mousedown'), false);
@@ -183,7 +183,7 @@ test('HL2 keeps an existing gameplay lock across loading and releases it for VGU
   assert.equal(adapter.readCaptureIntent(), false);
 });
 
-test('loading cannot acquire a missing lock or retain capture outside focused HL2 gameplay', async () => {
+test('loading cannot acquire a missing lock or retain capture outside focused Source gameplay', async () => {
   const { adapter, canvas, context, document, state } = await setup();
   const check = () => { state(3); state(1); assert.equal(adapter.readCaptureIntent(), false); };
   check();
@@ -202,6 +202,8 @@ test('loading cannot acquire a missing lock or retain capture outside focused HL
   state(2); state(1);
   assert.equal(adapter.readCaptureIntent(), false);
   context.variant = 'portal';
+  state(3); state(1); assert.equal(adapter.readCaptureIntent(), true);
+  context.variant = 'unsupported';
   check();
 });
 

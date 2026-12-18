@@ -7,6 +7,7 @@ const http = require('node:http');
 const net = require('node:net');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { once } = require('node:events');
 const { ensureSessionSecret, passwordProtectedPath, rejectWebSocket } = require('./access');
 const { IdleServiceSupervisor, environmentOptions } = require('/opt/q3-framework/lifecycle.js');
 const { createPasswordGate } = require('/opt/wasm-game-framework/server/password-auth.js');
@@ -79,6 +80,7 @@ async function prepareRuntime() {
 }
 
 function parseOutput(handle, chunk) {
+  if (handle.stopping || childExited(handle)) return;
   handle.lineBuffer += String(chunk);
   const lines = handle.lineBuffer.split(/\r?\n/);
   handle.lineBuffer = lines.pop() || '';
@@ -96,9 +98,14 @@ function parseOutput(handle, chunk) {
   }
 }
 
-async function startDedicated({ map }) {
+function childExited({ child }) {
+  return child.exitCode != null || child.signalCode != null;
+}
+
+async function startDedicated({ map }, signal) {
   await requireOwnerData();
   await prepareRuntime();
+  signal?.throwIfAborted();
   clients.clear();
   botClients.clear();
   const args = [
@@ -114,7 +121,7 @@ async function startDedicated({ map }) {
     env: { ...process.env, NODE_PATH: '/opt/q3-server/node_modules' },
     stdio: ['ignore', 'pipe', 'pipe']
   });
-  const handle = { child, lineBuffer: '' };
+  const handle = { child, lineBuffer: '', stopping: false };
   child.stdout.on('data', chunk => parseOutput(handle, chunk));
   child.stderr.on('data', chunk => parseOutput(handle, chunk));
   child.once('exit', (code, signal) => {
@@ -122,13 +129,20 @@ async function startDedicated({ map }) {
     clients.clear();
     botClients.clear();
     lifecycle.observeHumans(0);
+    if (!handle.stopping && lifecycle.status().state === 'running') {
+      lifecycle.sleep('dedicated process exited').catch(error => {
+        process.stderr.write(`Quake III lifecycle recovery failed: ${error.message || error}\n`);
+      });
+    }
   });
+  // A failed spawn emits error, and may never emit an exit event.
+  await once(child, 'spawn');
   return handle;
 }
 
 function portReady(handle) {
   return new Promise((resolve, reject) => {
-    if (handle.child.exitCode !== null) return reject(new Error(`ioq3ded exited with ${handle.child.exitCode}.`));
+    if (childExited(handle)) return reject(new Error(`ioq3ded exited with ${handle.child.signalCode ?? handle.child.exitCode}.`));
     const socket = net.connect({ host: '127.0.0.1', port: GAME_PORT });
     socket.setTimeout(300);
     socket.once('connect', () => { socket.destroy(); resolve(true); });
@@ -137,17 +151,23 @@ function portReady(handle) {
   });
 }
 
-async function waitUntilReady(handle) {
+async function waitUntilReady(handle, signal) {
   const deadline = Date.now() + 45000;
   while (Date.now() < deadline) {
-    if (await portReady(handle)) return;
+    signal?.throwIfAborted();
+    if (await portReady(handle)) {
+      signal?.throwIfAborted();
+      if (childExited(handle)) throw new Error('ioq3ded exited during startup.');
+      return;
+    }
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   throw new Error('ioq3ded did not open its WebSocket port in time.');
 }
 
 async function stopDedicated(handle) {
-  if (handle.child.exitCode !== null) return;
+  handle.stopping = true;
+  if (childExited(handle)) return;
   await new Promise(resolve => {
     const timer = setTimeout(() => handle.child.kill('SIGKILL'), 5000);
     handle.child.once('exit', () => { clearTimeout(timer); resolve(); });

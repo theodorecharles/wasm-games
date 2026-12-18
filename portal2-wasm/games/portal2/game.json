@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "portal2",
+  "title": "Portal 2",
+  "engine": "portal2-wasm",
+  "runtimeStatus": "preflight",
+  "steamAppId": 620,
+  "data": {
+    "hostRoot": "/home/ted/wasm-game-data",
+    "relativePath": "portal2",
+    "containerPath": "/data/owner"
+  },
+  "modes": [
+    {
+      "id": "single",
+      "players": 1,
+      "priority": 1
+    },
+    {
+      "id": "coop",
+      "players": 2,
+      "priority": 2
+    }
+  ],
+  "launchable": false
+}

@@ -1,0 +1,124 @@
+diff --git i/Source/gs/GSH_OpenGL/GSH_OpenGL.cpp w/Source/gs/GSH_OpenGL/GSH_OpenGL.cpp
+index 7eb9460..8ab8d54 100644
+--- i/Source/gs/GSH_OpenGL/GSH_OpenGL.cpp
++++ w/Source/gs/GSH_OpenGL/GSH_OpenGL.cpp
+@@ -207,7 +207,6 @@ void CGSH_OpenGL::FlipImpl(const DISPLAY_INFO& dispInfo)
+ 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+ 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+ 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_RED);
+ 
+ 		glUseProgram(*m_presentProgram);
+ 
+@@ -1259,7 +1258,7 @@ void CGSH_OpenGL::SetupTexture(uint64 primReg, uint64 tex0Reg, uint64 tex1Reg, u
+ 
+ 	auto texInfo = PrepareTexture(tex0);
+ 	m_renderState.texture0Handle = texInfo.textureHandle;
+-	m_renderState.texture0AlphaAsIndex = texInfo.alphaAsIndex;
++	m_fragmentParams.indexFromAlpha = texInfo.alphaAsIndex ? 1 : 0;
+ 
+ 	//Setup sampling modes
+ 	switch(tex1.nMagFilter)
+@@ -1788,20 +1787,26 @@ void CGSH_OpenGL::DoRenderPass()
+ 
+ 	if((m_validGlState & GLSTATE_TEXTURE) == 0)
+ 	{
++		// Keep unused units unbound. WebGL has no mutable texture object 0.
+ 		glActiveTexture(GL_TEXTURE0);
+ 		glBindTexture(GL_TEXTURE_2D, m_renderState.texture0Handle);
+-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, m_renderState.texture0MinFilter);
+-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, m_renderState.texture0MagFilter);
+-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, m_renderState.texture0WrapS);
+-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, m_renderState.texture0WrapT);
+-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, m_renderState.texture0AlphaAsIndex ? GL_ALPHA : GL_RED);
++		if(m_renderState.texture0Handle != 0)
++		{
++			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, m_renderState.texture0MinFilter);
++			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, m_renderState.texture0MagFilter);
++			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, m_renderState.texture0WrapS);
++			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, m_renderState.texture0WrapT);
++		}
+ 
+ 		glActiveTexture(GL_TEXTURE1);
+ 		glBindTexture(GL_TEXTURE_2D, m_renderState.texture1Handle);
+-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++		if(m_renderState.texture1Handle != 0)
++		{
++			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++		}
+ 
+ 		m_validGlState |= GLSTATE_TEXTURE;
+ 	}
+diff --git i/Source/gs/GSH_OpenGL/GSH_OpenGL.h w/Source/gs/GSH_OpenGL/GSH_OpenGL.h
+index 290deb7..8f8ffaf 100644
+--- i/Source/gs/GSH_OpenGL/GSH_OpenGL.h
++++ w/Source/gs/GSH_OpenGL/GSH_OpenGL.h
+@@ -136,7 +136,6 @@ private:
+ 		GLint texture0MagFilter;
+ 		GLint texture0WrapS;
+ 		GLint texture0WrapT;
+-		bool texture0AlphaAsIndex;
+ 		GLuint texture1Handle;
+ 		GLsizei viewportWidth;
+ 		GLsizei viewportHeight;
+@@ -172,7 +171,7 @@ private:
+ 		uint32 alphaRef;
+ 		float alphaFix;
+ 		float fogColor[3];
+-		float padding2;
++		uint32 indexFromAlpha;
+ 	};
+ 	static_assert(sizeof(FRAGMENTPARAMS) == 0x40, "Size of FRAGMENTPARAMS must be 64 bytes.");
+ 
+diff --git i/Source/gs/GSH_OpenGL/GSH_OpenGL_Shader.cpp w/Source/gs/GSH_OpenGL/GSH_OpenGL_Shader.cpp
+index 3f37572..99b782c 100644
+--- i/Source/gs/GSH_OpenGL/GSH_OpenGL_Shader.cpp
++++ w/Source/gs/GSH_OpenGL/GSH_OpenGL_Shader.cpp
+@@ -188,8 +188,17 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
+ 	shaderBuilder << "	uint g_alphaRef;" << std::endl;
+ 	shaderBuilder << "	float g_alphaFix;" << std::endl;
+ 	shaderBuilder << "	vec3 g_fogColor;" << std::endl;
++	shaderBuilder << "	uint g_indexFromAlpha;" << std::endl;
+ 	shaderBuilder << "};" << std::endl;
+ 
++	if(caps.isIndexedTextureSource())
++	{
++		shaderBuilder << "float readIndex(vec2 coord) {" << std::endl;
++		shaderBuilder << "	vec4 sampleColor = texture(g_texture, coord);" << std::endl;
++		shaderBuilder << "	return (g_indexFromAlpha != 0u ? sampleColor.a : sampleColor.r) * 255.0;" << std::endl;
++		shaderBuilder << "}" << std::endl;
++	}
++
+ 	if(caps.texClampS == TEXTURE_CLAMP_MODE_REGION_REPEAT || caps.texClampT == TEXTURE_CLAMP_MODE_REGION_REPEAT)
+ 	{
+ 		shaderBuilder << s_andFunction << std::endl;
+@@ -254,7 +263,7 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
+ 	{
+ 		if(!caps.texBilinearFilter)
+ 		{
+-			shaderBuilder << "	float colorIndex = texture(g_texture, texCoord.st).r * 255.0;" << std::endl;
++			shaderBuilder << "	float colorIndex = readIndex(texCoord.st);" << std::endl;
+ 			if(caps.texSourceMode == TEXTURE_SOURCE_MODE_IDX4)
+ 			{
+ 				shaderBuilder << "	float paletteTexelBias = 0.5 / 16.0;" << std::endl;
+@@ -268,10 +277,10 @@ Framework::OpenGl::CShader CGSH_OpenGL::GenerateFragmentShader(const SHADERCAPS&
+ 		}
+ 		else
+ 		{
+-			shaderBuilder << "	float tlIdx = texture(g_texture, texCoord.st                                     ).r * 255.0;" << std::endl;
+-			shaderBuilder << "	float trIdx = texture(g_texture, texCoord.st + vec2(g_texelSize.x, 0)            ).r * 255.0;" << std::endl;
+-			shaderBuilder << "	float blIdx = texture(g_texture, texCoord.st + vec2(0, g_texelSize.y)            ).r * 255.0;" << std::endl;
+-			shaderBuilder << "	float brIdx = texture(g_texture, texCoord.st + vec2(g_texelSize.x, g_texelSize.y)).r * 255.0;" << std::endl;
++			shaderBuilder << "	float tlIdx = readIndex(texCoord.st);" << std::endl;
++			shaderBuilder << "	float trIdx = readIndex(texCoord.st + vec2(g_texelSize.x, 0));" << std::endl;
++			shaderBuilder << "	float blIdx = readIndex(texCoord.st + vec2(0, g_texelSize.y));" << std::endl;
++			shaderBuilder << "	float brIdx = readIndex(texCoord.st + g_texelSize);" << std::endl;
+ 
+ 			if(caps.texSourceMode == TEXTURE_SOURCE_MODE_IDX4)
+ 			{

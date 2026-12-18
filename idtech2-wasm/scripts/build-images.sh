@@ -7,7 +7,7 @@ framework_dir="${WASM_FRAMEWORK_DIR:-$workspace_dir/wasm-game-framework}"
 namespace="${DOCKER_NAMESPACE:-}"
 tag="${DOCKER_TAG:-dev}"
 required_framework_version="0.9.6"
-required_framework_commit="ebb1ebe35ad8224a9080279a6529414db42d3284"
+required_framework_commit="5284c74a039f7854bc791a63dabfe19678a96c7a"
 framework_version="$(node -p "require('${framework_dir}/package.json').version")"
 framework_commit="$(git -C "$framework_dir" rev-parse HEAD)"
 
@@ -28,8 +28,9 @@ if [[ -z "${WASM_GAME_FRAMEWORK_IMAGE:-}" ]]; then
 fi
 if [[ -n "$namespace" ]]; then namespace="${namespace%/}/"; fi
 
-frikbot_dir="$repo_dir/.work/mods/frikbot"
-threezb2_dir="$repo_dir/.work/mods/3zb2"
+mods_dir="${IDTECH2_SERVER_SOURCE_DIR:-$repo_dir/.work/mods}"
+frikbot_dir="$mods_dir/frikbot"
+threezb2_dir="$mods_dir/3zb2"
 context="$(mktemp -d -t idtech2-image.XXXXXX)"
 cleanup() {
     find "$context" -mindepth 1 -depth -delete 2>/dev/null || true
@@ -45,6 +46,7 @@ cp "$repo_dir/server/package.json" "$repo_dir/server/package-lock.json" \
     "$context/server/"
 cp "$frikbot_dir/src/build/tmp/bin/nqserver" "$context/frikbot/bin/nqserver"
 cp "$frikbot_dir/progs.dat" "$context/frikbot/progs.dat"
+cp "$mods_dir/bin/q2ded" "$context/q2ded"
 cp "$threezb2_dir/release/game.so" "$context/3zb2/game.so"
 cp -a "$threezb2_dir/misc/." "$context/3zb2/assets/"
 cp "$repo_dir/docker/Dockerfile" "$context/Dockerfile"

@@ -30,6 +30,20 @@
     contextHeight: 0,
     windowScale: 1,
     browserKeys: new Set(),
+    padKeys: new Set(),
+    mouseButtons: new Set(),
+    padButtons: new Set(),
+    pointerId: null,
+    pointer: { normalizedX: 0.5, normalizedY: 0.5 },
+    display: null,
+    profile: 0,
+    quality: 0,
+    dynamicQuality: false,
+    targetFps: 40,
+    qualityController: null,
+    pageHidden: false,
+    contextLost: false,
+    transferred: false,
     started: false,
     nativeStarted: false,
     pendingResize: null,
@@ -41,6 +55,7 @@
     hotCacheBytes: 0,
     pointerEvents: 0,
     keyEvents: 0,
+    installationFiles: null,
     audioBridge: null,
     audioSink: null,
     audio: {
@@ -50,36 +65,22 @@
     }
   };
 
-  function decodeCaseBasename(name) {
-    const normalized = String(name || '').replaceAll('\\', '/');
-    const match = normalized.match(/^(?:(?:RCT1\/)?(?:Data|ObjData|Scenarios|Tracks))\/__case__\/([0-9a-f]+)$/);
-    if (!match) return normalized.split('/').pop();
-    if (match[1].length % 2 !== 0) throw new Error(`Invalid case-preservation path: ${name}`);
-    const bytes = Uint8Array.from(match[1].match(/../g) || [], pair => Number.parseInt(pair, 16));
-    const basename = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    if (!basename || basename === '.' || basename === '..' || basename.includes('/') || basename.includes('\\')) {
-      throw new Error(`Invalid case-preservation filename: ${name}`);
-    }
-    return basename;
-  }
-
   function groupedMediaFiles(entries) {
     const groups = new Map([['Data', []], ['ObjData', []], ['Scenarios', []], ['Tracks', []]]);
-    for (const entry of entries) {
-      const name = String(entry.mountName || entry.file?.name || '').replaceAll('\\', '/');
+    const files = runtime.installationFiles(entries, entry => entry.mountName || entry.file?.name);
+    for (const [name, entry] of files) {
       const parts = name.split('/');
       const directory = parts[0] === 'RCT1' ? `RCT1/${parts[1]}` : parts[0];
-      if (!['Data', 'ObjData', 'Scenarios', 'Tracks', 'RCT1/Data', 'RCT1/Scenarios', 'RCT1/Tracks'].includes(directory)) {
-        throw new Error(`Unexpected installation path: ${name}`);
-      }
       if (!groups.has(directory)) groups.set(directory, []);
-      const basename = decodeCaseBasename(name);
+      const relative = name.slice(directory.length + 1);
       const source = entry.file;
       if (!(source instanceof Blob)) throw new Error(`${name} is not backed by a browser Blob.`);
-      groups.get(directory).push(new File([source], basename, {
+      const file = new File([source], relative, {
         type: source.type,
         lastModified: source.lastModified || 0
-      }));
+      });
+      if (file.name !== relative) throw new Error(`Unable to preserve installation path: ${name}`);
+      groups.get(directory).push(file);
     }
     for (const [directory, values] of groups) {
       if (!values.length) throw new Error(`The ${directory} directory is empty.`);
@@ -106,10 +107,75 @@
       (event.metaKey ? 0x0c00 : 0);
   }
 
-  function publishTelemetry(detail) {
+  const profiles = ['native', 'balanced', 'classic'];
+  const scales = [1, 0.75, 0.5];
+
+  function resizeRenderer() {
+    const display = runtime.display;
+    if (!display) return;
+    // OpenRCT2 uses a minimum 720x480 window. Keep the aspect unchanged
+    // when a small viewport cannot support the requested downscale.
+    // A small browser window still needs a large enough native surface.
+    // Bound artificial enlargement during extreme or transient aspect changes.
+    const minimum = Math.max(720 / display.width, 480 / display.height);
+    const scale = Math.max(scales[runtime.quality], Math.min(minimum, 8192 / Math.max(display.width, display.height)));
+    const width = Math.round(display.width * scale);
+    const height = Math.round(display.height * scale);
+    if (runtime.pendingResize?.width === width && runtime.pendingResize.height === height) return;
+    runtime.pendingResize = { width, height };
+    if (runtime.nativeStarted) post('resize', runtime.pendingResize);
+  }
+
+  function measuringGameplay() {
+    return runtime.nativeStarted && runtime.state === 'gameplay' && !document.hidden &&
+      !runtime.pageHidden && !runtime.contextLost;
+  }
+
+  function syncQuality() {
+    if (measuringGameplay()) runtime.qualityController?.start();
+    else {
+      runtime.qualityController?.stop();
+      delete document.documentElement.dataset.openrct2MeasuredFps;
+    }
+  }
+
+  function applyPreferences(values = {}) {
+    const profile = Math.max(0, profiles.indexOf(values.qualityProfile));
+    const dynamicQuality = values.dynamicQuality === true;
+    const targetFps = [20, 30, 40].includes(Number(values.targetFps)) ? Number(values.targetFps) : 40;
+    if (runtime.qualityController && runtime.profile === profile && runtime.targetFps === targetFps &&
+        runtime.dynamicQuality === dynamicQuality) return;
+    runtime.qualityController?.stop();
+    delete document.documentElement.dataset.openrct2MeasuredFps;
+    runtime.profile = runtime.quality = profile;
+    runtime.dynamicQuality = dynamicQuality;
+    runtime.targetFps = targetFps;
+    // The worker reports cumulative native draws every 250 ms. Sample on
+    // the main thread so a stalled worker still registers zero completed
+    // frames. Four seconds keeps one report of jitter below the thresholds.
+    runtime.qualityController = runtime.context.framework.createQualityController({
+      profiles: profiles.slice(profile), targetFps, enabled: dynamicQuality,
+      sampleCount: targetFps * 4, cooldown: 4000,
+      getFrameCount: () => measuringGameplay() ? runtime.drawCount : null,
+      onSample({ fps }) { document.documentElement.dataset.openrct2MeasuredFps = fps.toFixed(1); },
+      apply(name) {
+        runtime.quality = profiles.indexOf(name);
+        resizeRenderer();
+        publishTelemetry();
+      }
+    });
+    syncQuality();
+    resizeRenderer();
+    if (runtime.nativeStarted) post('frame-rate', { targetFps });
+    publishTelemetry();
+  }
+
+  function publishTelemetry(detail, stateOptions) {
     if (detail) {
-      runtime.state = String(detail.state || runtime.state);
-      runtime.drawCount = Math.max(0, Number(detail.drawCount) || 0);
+      if (!runtime.contextLost) runtime.state = String(detail.state || runtime.state);
+      const draws = Math.max(0, Number(detail.drawCount) || 0);
+      if (draws < runtime.drawCount) delete document.documentElement.dataset.openrct2MeasuredFps;
+      runtime.drawCount = draws;
       runtime.framebufferVariation = Math.max(0, Number(detail.framebufferVariation) || 0);
       runtime.cursorX = Number(detail.cursorX) || 0;
       runtime.cursorY = Number(detail.cursorY) || 0;
@@ -124,9 +190,14 @@
       runtime.hotCacheBytes = Math.max(0, Number(detail.hotCacheBytes) || 0);
       runtime.pointerEvents = Math.max(0, Number(detail.pointerEvents) || 0);
       runtime.keyEvents = Math.max(0, Number(detail.keyEvents) || 0);
+      syncQuality();
     }
-    runtime.context?.setEngineState(runtime.state);
+    if (runtime.context?.shell.engineState?.() !== runtime.state) runtime.context?.setEngineState(runtime.state, stateOptions);
     const html = document.documentElement;
+    html.dataset.openrct2Profile = profiles[runtime.profile];
+    html.dataset.openrct2RenderProfile = profiles[runtime.quality];
+    html.dataset.openrct2TargetFps = String(runtime.targetFps);
+    html.dataset.openrct2DynamicQuality = String(runtime.dynamicQuality);
     html.dataset.openrct2State = runtime.state;
     html.dataset.openrct2DrawCount = String(runtime.drawCount);
     html.dataset.openrct2FramebufferVariation = String(runtime.framebufferVariation);
@@ -159,19 +230,109 @@
     runtime.worker?.postMessage({ type, ...(detail || {}) });
   }
 
-  function releaseKeyboard() {
-    if (runtime.nativeStarted) {
-      for (const scancode of runtime.browserKeys) post('key', { scancode, pressed: 0, modifiers: 0 });
+  function acceptsInput() {
+    return runtime.nativeStarted && !runtime.contextLost && !document.hidden && !runtime.pageHidden;
+  }
+
+  // Two devices can hold the same native button. Only the first press and
+  // last release belong in the engine queue, including on unplug or blur.
+  function inputEdge(owner, other, code, pressed) {
+    if (owner.has(code) === pressed) return false;
+    if (pressed) owner.add(code);
+    else owner.delete(code);
+    return !other.has(code);
+  }
+
+  function pointerEdge(owner, other, button, pressed) {
+    if (inputEdge(owner, other, button, pressed)) {
+      post('pointer-button', { button, pressed: Number(pressed), ...runtime.pointer });
     }
+  }
+
+  function releaseController() {
+    for (const button of runtime.padButtons) pointerEdge(runtime.padButtons, runtime.mouseButtons, button, false);
+    for (const scancode of runtime.padKeys) {
+      if (!runtime.browserKeys.has(scancode)) post('key', { scancode, pressed: 0, modifiers: 0 });
+    }
+    runtime.padKeys.clear();
+    runtime.context?.shell.setControllerCursor?.(null);
+  }
+
+  function releasePointer(event) {
+    if (event && event.pointerId !== runtime.pointerId) return;
+    runtime.pointerId = null;
+    for (const button of runtime.mouseButtons) pointerEdge(runtime.mouseButtons, runtime.padButtons, button, false);
+  }
+
+  function releaseInputs() {
+    releaseController();
+    releasePointer();
+    for (const scancode of runtime.browserKeys) post('key', { scancode, pressed: 0, modifiers: 0 });
     runtime.browserKeys.clear();
   }
 
+  function rememberPointer(detail) {
+    const canvas = runtime.context.elements.canvas;
+    runtime.pointer = {
+      normalizedX: Math.max(0, Math.min(1, detail.normalizedX ?? detail.x / canvas.width)),
+      normalizedY: Math.max(0, Math.min(1, detail.normalizedY ?? detail.y / canvas.height))
+    };
+  }
+
+  const padShortcuts = [
+    [2, scancodes.Escape], [3, scancodes.Enter], [4, scancodes.PageUp],
+    [5, scancodes.PageDown], [8, scancodes.Backspace], [9, scancodes.Pause]
+  ];
+
+  function controllerFrame(detail) {
+    if (!acceptsInput() ||
+        !['menu', 'paused', 'gameplay'].includes(runtime.state) || !detail?.gamepad) {
+      if (runtime.padKeys.size || runtime.padButtons.size) releaseController();
+      return;
+    }
+    const { axes, buttons } = detail.gamepad;
+    const down = i => Boolean(buttons[i]?.pressed || buttons[i]?.value >= 0.5);
+    const axis = i => {
+      const value = Number(axes[i]) || 0;
+      return Math.sign(value) * Math.max(0, (Math.abs(value) - 0.18) / 0.82) ** 2;
+    };
+    const dx = axis(0) + 0.22 * (axis(2) + Number(down(15)) - Number(down(14)));
+    const dy = axis(1) + 0.22 * (axis(3) + Number(down(13)) - Number(down(12)));
+    const left = down(0) || down(7);
+    const right = down(1) || down(6);
+    if (dx || dy || left || right) {
+      const width = runtime.display?.width || runtime.context.elements.canvas.width;
+      const height = runtime.display?.height || runtime.context.elements.canvas.height;
+      const distance = Math.min(50, Math.max(0, Number(detail.deltaMs) || 0)) * height / 1000;
+      const point = runtime.pointer;
+      point.normalizedX = Math.max(0, Math.min(1, point.normalizedX + dx * distance / width));
+      point.normalizedY = Math.max(0, Math.min(1, point.normalizedY + dy * distance / height));
+      runtime.context.shell.setControllerCursor(point);
+      if (dx || dy) post('pointer-move', point);
+    }
+    pointerEdge(runtime.padButtons, runtime.mouseButtons, 0, left);
+    pointerEdge(runtime.padButtons, runtime.mouseButtons, 2, right);
+    for (const [button, scancode] of padShortcuts) {
+      const pressed = down(button);
+      if (inputEdge(runtime.padKeys, runtime.browserKeys, scancode, pressed)) {
+        post('key', { scancode, pressed: Number(pressed), modifiers: 0 });
+      }
+    }
+  }
+
   function keyboardInput(event, pressed) {
-    if (!runtime.nativeStarted || event.isComposing) return;
+    if (!acceptsInput()) return;
+    // A key can be released after composition starts or focus moves to a
+    // shell control. Forward the release without consuming the control's key.
+    const editing = event.isComposing || event.target?.isContentEditable ||
+      event.target?.closest?.('input, textarea, select, button, a[href], [role="textbox"]');
+    if (pressed && editing) return;
     const scancode = keyScan(event.code);
-    if (!scancode) return;
-    if (pressed) runtime.browserKeys.add(scancode); else runtime.browserKeys.delete(scancode);
-    post('key', { scancode, pressed: pressed ? 1 : 0, modifiers: keyModifiers(event), repeat: Boolean(event.repeat) });
+    if (!scancode || (pressed && event.repeat && !runtime.browserKeys.has(scancode))) return;
+    if (inputEdge(runtime.browserKeys, runtime.padKeys, scancode, pressed) || (pressed && event.repeat)) {
+      post('key', { scancode, pressed: pressed ? 1 : 0, modifiers: keyModifiers(event), repeat: Boolean(event.repeat) });
+    }
+    if (editing) return;
     if (pressed && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1) {
       post('text-input', { text: event.key });
     }
@@ -180,14 +341,17 @@
     }
   }
 
-  function controlledShutdown() {
+  function controlledShutdown(event) {
+    runtime.pageHidden = true;
+    syncQuality();
     if (!runtime.worker) return;
-    releaseKeyboard();
+    releaseInputs();
     post('persist');
-    void runtime.audioSink?.close();
+    if (event.persisted) void runtime.audioSink?.suspend();
+    else void runtime.audioSink?.close();
   }
 
-  function waitForFirstDraw(context, groups, canvas, native) {
+  function waitForFirstDraw(context, groups, native) {
     return new Promise((resolve, reject) => {
       const worker = runtime.worker = new Worker(context.framework.publicUrl('/openrct2-worker.js'), { name: 'openrct2-runtime' });
       let settled = false;
@@ -203,15 +367,17 @@
         if (dead) return;
         dead = true;
         clearTimeout(timeout);
-        releaseKeyboard();
+        releaseInputs();
         worker.terminate();
         if (runtime.worker === worker) runtime.worker = null;
         runtime.nativeStarted = false;
+        runtime.contextLost = false;
+        syncQuality();
         runtime.state = 'crashed';
         const sink = runtime.audioSink;
         runtime.audioSink = null;
         void sink?.close().catch(() => {});
-        publishTelemetry();
+        publishTelemetry(null, { message: String(error?.message || error).split('\n')[0] });
         finish(reject, error);
       };
       timeout = setTimeout(() => fail(new Error('OpenRCT2 did not draw its first frame within ten minutes. Reload to try again.')), 600000);
@@ -238,6 +404,20 @@
           context.log(`Audio bridge warning: ${message.text || 'unknown worker audio error'}`);
           return;
         }
+        if (message.type === 'surface-lost') {
+          if (runtime.nativeStarted) {
+            context.showLoading();
+            globalThis.WasmGameAdapter.contextLost();
+          }
+          context.setLoading('OpenRCT2 display interrupted', 'Waiting for the display to recover.');
+          return;
+        }
+        if (message.type === 'surface-restored') {
+          globalThis.WasmGameAdapter.contextRestored();
+          if (runtime.nativeStarted) context.showRuntime(nativeState());
+          context.setLoading(runtime.nativeStarted ? 'Running' : 'Starting OpenRCT2…', '');
+          return;
+        }
         if (message.type === 'state') {
           publishTelemetry(message);
           if (message.drawCount > 0) finish(resolve);
@@ -250,82 +430,122 @@
       worker.addEventListener('error', event => {
         fail(new Error(event.message || 'OpenRCT2 worker crashed.'));
       });
-      try { worker.postMessage({
-        type: 'start',
-        canvas,
-        width: Math.max(2, canvas.width),
-        height: Math.max(2, canvas.height),
-        groups,
-        native: { ...native, ...Object.fromEntries(['script', 'wasm', 'data'].map(key => [key,
-          new URL(context.framework.publicUrl(native[key]), location.href).href])) },
-        basePath: context.framework.publicUrl('/'),
-        framework: context.config.framework,
-        persistence: {
-          namespace: context.persistence.namespace,
-          root: context.persistence.root,
-          debounceMs: context.config.persistence?.debounceMs,
-          intervalMs: context.config.persistence?.intervalMs,
-          requestDurability: context.config.persistence?.requestDurability
-        },
-        audioSampleRate: runtime.audioSink?.context?.sampleRate || 48000
-      }, [canvas]); } catch (error) { fail(error); }
+      try {
+        const canvas = context.elements.canvas.transferControlToOffscreen();
+        runtime.transferred = true;
+        worker.postMessage({
+          type: 'start',
+          canvas,
+          width: runtime.pendingResize?.width ?? Math.max(2, canvas.width),
+          height: runtime.pendingResize?.height ?? Math.max(2, canvas.height),
+          targetFps: runtime.targetFps,
+          groups,
+          native: { ...native, ...Object.fromEntries(['script', 'wasm', 'data'].map(key => [key,
+            new URL(context.framework.publicUrl(native[key]), location.href).href])) },
+          basePath: context.framework.publicUrl('/'),
+          framework: context.config.framework,
+          persistence: {
+            namespace: context.persistence.namespace,
+            root: context.persistence.root,
+            debounceMs: context.config.persistence?.debounceMs,
+            intervalMs: context.config.persistence?.intervalMs,
+            requestDurability: context.config.persistence?.requestDurability
+          },
+          audioSampleRate: runtime.audioSink?.context?.sampleRate || 48000
+        }, [canvas]);
+      } catch (error) { fail(error); }
     });
   }
 
   globalThis.WasmGameAdapter = Object.freeze({
     async init(context) {
       runtime.context = context;
+      runtime.installationFiles = (await import(context.framework.publicUrl('/data-validator.mjs'))).installationFiles;
       runtime.audioBridge = await import(context.framework.publicUrl('/openrct2-audio-bridge.mjs'));
       context.elements.canvas.addEventListener('contextmenu', event => event.preventDefault());
       context.elements.canvas.addEventListener('wheel', event => {
-        if (!runtime.nativeStarted) return;
+        if (!acceptsInput()) return;
         event.preventDefault();
+        context.shell.setControllerCursor(null);
         post('pointer-wheel', { deltaX: Math.sign(event.deltaX), deltaY: Math.sign(event.deltaY) });
       }, { passive: false });
+      context.elements.canvas.addEventListener('pointercancel', releasePointer);
+      context.elements.canvas.addEventListener('lostpointercapture', releasePointer);
+      // Fall back to the window when the pointer was released before the
+      // browser could capture it, or capture isn't supported.
+      globalThis.addEventListener('pointerup', releasePointer);
+      globalThis.addEventListener('pointercancel', releasePointer);
       document.addEventListener('keydown', event => keyboardInput(event, true), true);
       document.addEventListener('keyup', event => keyboardInput(event, false), true);
-      globalThis.addEventListener('blur', releaseKeyboard);
+      globalThis.addEventListener('blur', releaseInputs);
       globalThis.addEventListener('pagehide', controlledShutdown);
+      globalThis.addEventListener('pageshow', event => {
+        runtime.pageHidden = false;
+        syncQuality();
+        if (event.persisted && runtime.nativeStarted && !document.hidden && !runtime.contextLost) void runtime.audioSink?.resume();
+      });
       document.addEventListener('visibilitychange', () => {
-        if (!runtime.audioSink) return;
-        if (document.hidden) void runtime.audioSink.suspend();
-        else if (runtime.started) void runtime.audioSink.resume();
+        syncQuality();
+        if (document.hidden) {
+          releaseInputs();
+          // The IDBFS mount lives in the worker, which has no document
+          // visibility events. Flush even if Web Audio is unavailable.
+          if (runtime.nativeStarted) post('persist');
+          void runtime.audioSink?.suspend();
+        } else if (runtime.started && !runtime.contextLost && !runtime.pageHidden) void runtime.audioSink?.resume();
       });
     },
 
     async start(context) {
+      if (runtime.transferred && !runtime.worker) {
+        throw new Error('Reload this page to restart the OpenRCT2 display.');
+      }
       if (runtime.started) {
+        if (!runtime.nativeStarted) return;
         context.showRuntime(nativeState());
         context.shell.resize?.();
         return;
       }
+      if (typeof context.shell.setControllerCursor !== 'function') {
+        throw new Error('OpenRCT2 needs a framework with controller cursor support.');
+      }
       runtime.started = true;
       runtime.state = 'loading';
-      const AudioContextCtor = globalThis.AudioContext || globalThis.webkitAudioContext;
-      runtime.audioSink = runtime.audioBridge.createMainAudioSink({
-        AudioContextCtor,
-        onState(state) {
-          runtime.audio = state;
-          publishTelemetry();
-        }
-      });
-      void runtime.audioSink?.resume();
-      publishTelemetry();
-      context.setLoading('Preparing OpenRCT2…', 'Restoring the selected installation.', 5);
       try {
+        applyPreferences(context.preferences?.values());
+        const AudioContextCtor = globalThis.AudioContext || globalThis.webkitAudioContext;
+        runtime.audioSink = runtime.audioBridge.createMainAudioSink({
+          AudioContextCtor,
+          onState(state) {
+            runtime.audio = state;
+            publishTelemetry();
+          }
+        });
+        void runtime.audioSink?.resume();
+        context.setLoading('Preparing OpenRCT2…', 'Restoring the selected installation.', 5);
         await context.shell.resumeAudio();
+        let progress = 8;
+        context.setLoading('Restoring installation…', '', progress);
+        // Restore the 2,975+ IndexedDB-backed installation Blobs serially so
+        // Chromium's Mojo BlobRegistry::Register does not kill the renderer
+        // tab (bad message reason 123) under 12-way concurrent File wrapping.
         const media = await context.dataClient.media.load(undefined, {
+          concurrency: 1,
           onProgress(detail) {
-            const total = Math.max(1, Number(detail.total) || 1);
-            const index = Math.max(0, Number(detail.index) || 0);
-            context.setLoading('Restoring installation…', detail.name || '', 8 + Math.round((index / total) * 42));
+            // Download chunks report byte totals. Only completed files have
+            // an index. Updating once per percent also bounds DOM writes.
+            if (!Number.isInteger(detail.index) || !(detail.total > 0)) return;
+            const next = 8 + Math.round(Math.min(1, (detail.index + 1) / detail.total) * 42);
+            if (next <= progress) return;
+            progress = next;
+            context.setLoading('Restoring installation…', detail.name || '', progress);
           }
         });
         const groups = groupedMediaFiles(media.entries);
-        const canvas = context.elements.canvas.transferControlToOffscreen();
         context.setLoading('Starting OpenRCT2…', 'Mounting the installation in the native worker.', 55);
-        await waitForFirstDraw(context, groups, canvas, context.config.runtime);
+        await waitForFirstDraw(context, groups, context.config.runtime);
         runtime.nativeStarted = true;
+        syncQuality();
         if (runtime.pendingResize) post('resize', runtime.pendingResize);
         context.log(`[openrct2-wasm] ${media.entries.length} files mounted through worker-backed WORKERFS`);
         context.showRuntime(nativeState());
@@ -334,7 +554,9 @@
       } catch (error) {
         runtime.worker?.terminate();
         runtime.worker = null;
+        runtime.started = false;
         runtime.nativeStarted = false;
+        syncQuality();
         const sink = runtime.audioSink;
         runtime.audioSink = null;
         void sink?.close().catch(() => {});
@@ -347,39 +569,63 @@
     resize(detail) {
       const width = Math.max(2, Math.floor(detail.requestedWidth));
       const height = Math.max(2, Math.floor(detail.requestedHeight));
-      runtime.pendingResize = { width, height };
-      if (runtime.nativeStarted) post('resize', runtime.pendingResize);
+      runtime.display = { width, height };
+      resizeRenderer();
       publishTelemetry();
     },
 
     readEngineState() { return nativeState(); },
     readCaptureIntent() { return false; },
-    pointerMove(detail) {
-      if (runtime.nativeStarted && detail?.captured === false) post('pointer-move', { x: detail.x, y: detail.y });
+    pointerMove(detail, event) {
+      if (!acceptsInput() || detail?.captured !== false || event?.isPrimary === false) return;
+      if (runtime.pointerId !== null && event?.pointerId !== runtime.pointerId) return;
+      rememberPointer(detail);
+      post('pointer-move', runtime.pointer);
+      // A mouse emits pointerdown only on the first button and pointerup
+      // only on the last. Chord transitions arrive on pointermove.
+      if (runtime.pointerId !== null && Number.isInteger(event?.buttons)) {
+        pointerEdge(runtime.mouseButtons, runtime.padButtons, 0, Boolean(event.buttons & 1));
+        pointerEdge(runtime.mouseButtons, runtime.padButtons, 2, Boolean(event.buttons & 2));
+        if (!event.buttons) releasePointer(event);
+      }
     },
-    pointerButton(detail) {
-      if (runtime.nativeStarted) post('pointer-button', {
-        button: detail.button,
-        pressed: detail.pressed ? 1 : 0,
-        x: detail.x,
-        y: detail.y
-      });
+    pointerButton(detail, event) {
+      if (!acceptsInput() || event?.isPrimary === false) return;
+      if (runtime.pointerId !== null && event?.pointerId !== runtime.pointerId) return;
+      rememberPointer(detail);
+      if (event?.pointerId != null) {
+        if (!detail.pressed) return releasePointer(event);
+        runtime.pointerId = event.pointerId;
+        try { runtime.context.elements.canvas.setPointerCapture?.(event.pointerId); }
+        catch { /* The global pointerup handler still releases this drag. */ }
+      }
+      pointerEdge(runtime.mouseButtons, runtime.padButtons, detail.button, Boolean(detail.pressed));
     },
-    captureLost() { releaseKeyboard(); },
+    controllerFrame,
+    controllerChanged(detail) {
+      if (detail.activeIndex == null || detail.selection === 'disabled') releaseController();
+    },
+    captureLost() { releaseInputs(); },
     inputCaptureChanged() {},
-    preferencesChanged() {},
-    persistenceChanged() {},
+    preferencesChanged(values) { applyPreferences(values); },
     contextLost() {
+      if (!runtime.nativeStarted || runtime.contextLost) return;
+      runtime.contextLost = true;
+      syncQuality();
       runtime.stateBeforeContextLoss = runtime.state;
-      releaseKeyboard();
+      releaseInputs();
+      if (runtime.nativeStarted) post('persist');
       runtime.state = 'paused';
       void runtime.audioSink?.suspend();
       publishTelemetry();
     },
     contextRestored() {
+      if (!runtime.contextLost) return;
+      runtime.contextLost = false;
       runtime.state = runtime.stateBeforeContextLoss;
+      syncQuality();
       publishTelemetry();
-      void runtime.audioSink?.resume();
+      if (!document.hidden && !runtime.pageHidden) void runtime.audioSink?.resume();
       runtime.context?.shell.resize?.();
     }
   });

@@ -1,0 +1,184 @@
+/* A compact instrument strip shares one progress line with the driving view.
+   Query the available panel width, including in a narrow split-screen host. */
+#challengeHud {
+  position: relative;
+  margin-block: 6px 10px;
+  color: #f4fbff;
+  background: #102435;
+  font: 600 12px/1.1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  --signal: #91ffe1;
+  --route: #ffd27a;
+  --fine: #b5cede;
+  --rule: #335062;
+}
+#challengeHud[hidden], #challengeHud [hidden], #challengeHud:empty { display: none; }
+#challengeHud .run-instruments {
+  display: block;
+  container-type: inline-size;
+}
+#challengeHud .run-cue {
+  position: fixed;
+  z-index: 2;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  user-select: none;
+  display: grid;
+  place-items: center;
+  min-width: 1.35em;
+  height: 1.35em;
+  padding-inline: .23em;
+  border: .045em solid currentColor;
+  border-radius: .25em;
+  background: #081623;
+  color: var(--route);
+  box-shadow: 0 0 0 3px #081623, 0 .09em .24em #0008;
+  font: 900 clamp(34px, 10vmin, 96px)/1 system-ui, sans-serif;
+}
+#challengeHud .run-cue[data-phase="go"] {
+  background: var(--signal);
+  color: #081623;
+  font-style: italic;
+}
+#challengeHud .run-cue[hidden] { display: none; }
+#challengeHud .run-recovery:not([hidden]) {
+  display: block;
+  text-align: center;
+  padding: 5px 10px;
+  background: var(--route);
+  color: #081623;
+  font: 700 clamp(13px, 1.1vw, 18px)/1.35 system-ui, sans-serif;
+  pointer-events: none;
+}
+#challengeHud .run-strip {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  grid-template-areas:
+    "time time time time lap lap lap speed speed speed"
+    "nav nav nav nav nav gap gap gap gap gap";
+  background: var(--rule);
+  gap: 1px;
+  border: 1px solid var(--rule);
+  border-bottom: none;
+}
+#challengeHud .run-strip > span {
+  display: grid;
+  align-content: center;
+  row-gap: 2px;
+  padding: 6px clamp(4px, 1.2cqi, 16px);
+  background: #102435;
+  min-width: 0;
+  white-space: nowrap;
+}
+#challengeHud .run-label {
+  color: var(--fine);
+  font-size: clamp(10px, 2.3cqi, 12px);
+  text-transform: uppercase;
+  letter-spacing: .035em;
+}
+#challengeHud .run-value {
+  font: 750 clamp(13px, 3.95cqi, 21px)/1.06 ui-monospace, "DejaVu Sans Mono", monospace;
+  letter-spacing: -.045em;
+}
+#challengeHud .run-note {
+  font-size: clamp(11px, 2.45cqi, 13px);
+  color: var(--fine);
+}
+#challengeHud .run-strip > .run-clock {
+  grid-area: time;
+  background: linear-gradient(112deg, #1b3945 0 85%, #193442 85%);
+  box-shadow: inset 3px 0 var(--signal);
+  padding-left: clamp(8px, 1.7cqi, 20px);
+}
+#challengeHud .run-clock .run-label,
+#challengeHud .run-clock .run-value { color: var(--signal); }
+#challengeHud .run-clock .run-value { font-size: clamp(16px, 5cqi, 28px); }
+#challengeHud [data-mode="paused"],
+#challengeHud [data-mode="ready"] { --signal: var(--route); }
+#challengeHud [data-mode="warning"] > .run-clock {
+  --signal: #ffdb82;
+  background: #5d2519;
+}
+#challengeHud [data-mode="finished"] > .run-clock {
+  background: var(--signal);
+  color: #102435;
+}
+#challengeHud [data-mode="finished"] .run-clock span { color: inherit; }
+#challengeHud .run-lap { grid-area: lap; }
+#challengeHud .run-strip > .run-nav {
+  grid-area: nav;
+  grid-template-columns: auto 1fr;
+  column-gap: clamp(6px, 1.4cqi, 16px);
+}
+#challengeHud .run-nav .run-label,
+#challengeHud .run-nav .run-note { color: var(--route); }
+#challengeHud .run-nav .run-value { font-size: clamp(16px, 4.8cqi, 26px); }
+#challengeHud .run-dial {
+  grid-area: 1 / 1 / 4 / 2;
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: clamp(32px, 9cqi, 50px);
+  aspect-ratio: 1;
+  border: 1px solid #b69255;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffc45844 0 8%, #261f14 9% 60%, #4b3f27 61%);
+}
+#challengeHud .run-needle {
+  background: var(--route);
+  width: 60%;
+  height: 77%;
+  clip-path: polygon(50% 0, 100% 100%, 50% 75%, 0 100%);
+}
+#challengeHud [data-mode="finished"] .run-dial {
+  border-color: var(--signal);
+  background: repeating-conic-gradient(#102435 0 25%, var(--signal) 0 50%) center / 40% 40%;
+}
+#challengeHud .run-gap { grid-area: gap; }
+#challengeHud [data-gap="ahead"] .run-value { color: #91ffe1; }
+#challengeHud [data-gap="behind"] .run-value { color: #ffab95; }
+#challengeHud .run-speed {
+  grid-area: speed;
+  text-align: right;
+}
+#challengeHud .run-speed .run-value {
+  font: italic 850 clamp(20px, 6cqi, 32px)/.95 system-ui, sans-serif;
+}
+#challengeHud [data-gear="R"] .run-label { color: var(--route); }
+#challengeHud .run-track {
+  display: block;
+  height: 4px;
+  background: #334e61;
+}
+#challengeHud .run-progress {
+  display: block;
+  height: 100%;
+  background: var(--signal);
+}
+#challengeHud .run-status {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@container (min-width: 720px) {
+  #challengeHud .run-strip {
+    grid-template-columns: 1.25fr 1.05fr 1.46fr 1.15fr .82fr;
+    grid-template-areas: "time lap nav gap speed";
+  }
+  #challengeHud .run-strip > span { padding-block: 9px; row-gap: 4px; }
+  #challengeHud .run-clock .run-value { font-size: clamp(21px, 2.8cqi, 28px); }
+  #challengeHud .run-nav .run-value { font-size: clamp(18px, 2.5cqi, 26px); }
+  #challengeHud .run-lap .run-value,
+  #challengeHud .run-gap .run-value { font-size: clamp(16px, 2.1cqi, 21px); }
+}
+@media (forced-colors: active) {
+  #challengeHud .run-track { outline: 1px solid CanvasText; }
+  #challengeHud .run-progress, #challengeHud .run-needle { background: CanvasText; }
+}
+#challengeHud .run-strip[data-mode="expired"] .run-clock .run-value { color: #ffb994; }

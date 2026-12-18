@@ -1,14 +1,32 @@
-#include <GLES3/gl3.h>
+#include "web_gl_compat.h"
 
-void webgl2_glDisable(unsigned int capability) { glDisable(capability); }
-void webgl2_glEnable(unsigned int capability) { glEnable(capability); }
-void webgl2_glDrawArrays(unsigned int mode, int first, int count) {
-  glDrawArrays(mode, first, count);
+#include <assert.h>
+
+/* rb_backend uses exactly one global query and spins on it before yielding.
+ * In a browser the event loop cannot advance a WebGL fence in that loop.
+ * Finish the submitted commands synchronously and track the completed name. */
+static unsigned nextFence;
+static unsigned completedFence;
+
+void glGenFencesAPPLE(int count, unsigned *names) {
+  for (int i = 0; i < count; ++i) {
+    if (!++nextFence) ++nextFence;
+    names[i] = nextFence;
+  }
 }
-void webgl2_glDrawElements(unsigned int mode, int count, unsigned int type, const void *indices) {
-  glDrawElements(mode, count, type, indices);
+
+void glSetFenceAPPLE(unsigned name) {
+  assert(name != 0);
+  glFinish();
+  completedFence = name;
 }
-void webgl2_glDrawRangeElements(unsigned int mode, unsigned int start, unsigned int end,
-                                int count, unsigned int type, const void *indices) {
-  glDrawRangeElements(mode, start, end, count, type, indices);
+
+int glTestFenceAPPLE(unsigned name) {
+  return name != 0 && completedFence == name;
+}
+
+void glDeleteFencesAPPLE(int count, const unsigned *names) {
+  for (int i = 0; i < count; ++i) {
+    if (completedFence == names[i]) completedFence = 0;
+  }
 }

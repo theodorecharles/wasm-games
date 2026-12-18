@@ -4,6 +4,9 @@ set -euo pipefail
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 q1_source_dir="$("$repo_dir/scripts/fetch-source" quake)"
 q2_source_dir="$("$repo_dir/scripts/fetch-source" quake2)"
+xatrix_dir="$("$repo_dir/scripts/fetch-source" quake2-xatrix)"
+pack_root="$(dirname "$xatrix_dir")"
+"$repo_dir/scripts/fetch-source" quake2-rogue >/dev/null
 q1_build_dir="${IDTECH2_Q1_BUILD_DIR:-$repo_dir/.work/build/quake}"
 q2_build_dir="${IDTECH2_Q2_BUILD_DIR:-$repo_dir/.work/build/quake2}"
 dist_dir="$repo_dir/web/dist"
@@ -12,7 +15,7 @@ framework_dir="${WASM_FRAMEWORK_DIR:-$workspace_dir/wasm-game-framework}"
 build_type="${IDTECH2_BUILD_TYPE:-Release}"
 jobs="${IDTECH2_BUILD_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf '2')}"
 required_framework_version="0.9.6"
-required_framework_commit="ebb1ebe35ad8224a9080279a6529414db42d3284"
+required_framework_commit="5284c74a039f7854bc791a63dabfe19678a96c7a"
 
 if ! command -v emcmake >/dev/null 2>&1; then
     emsdk_dir="${EMSDK_DIR:-${EMSDK:-}}"
@@ -60,9 +63,14 @@ cmake --build "$q1_build_dir" --target quake1 --parallel "$jobs"
 cmake -E copy_if_different "$q1_source_dir/web/dist/quake1.js" "$dist_dir/quake1.js"
 cmake -E copy_if_different "$q1_source_dir/web/dist/quake1.wasm" "$dist_dir/quake1.wasm"
 
-emcmake cmake -S "$q2_source_dir" -B "$q2_build_dir" \
+emcmake cmake -S "$q2_source_dir" -B "$q2_build_dir" -DIDTECH2_PACK_ROOT="$pack_root" \
     -DCMAKE_BUILD_TYPE="$build_type"
-cmake --build "$q2_build_dir" --target quake2 --parallel "$jobs"
+cmake --build "$q2_build_dir" --target quake2 quake2-xatrix quake2-rogue --parallel "$jobs"
+for pack in xatrix rogue; do
+    for ext in js wasm; do
+        cmake -E copy_if_different "$q2_build_dir/release/quake2-$pack.$ext" "$dist_dir/quake2-$pack.$ext"
+    done
+done
 
 cmake -E copy_if_different "$q2_build_dir/release/quake2.js" "$dist_dir/quake2.js"
 cmake -E copy_if_different "$q2_build_dir/release/quake2.wasm" "$dist_dir/quake2.wasm"

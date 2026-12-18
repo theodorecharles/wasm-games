@@ -1,0 +1,1008 @@
+{
+ "CryEngine/RenderDll/XRenderD3D9/D3DSystem.cpp": {
+  "757": [
+   "#if !defined(XENON) && !defined(PS3)",
+   "#ifdef __EMSCRIPTEN__\n  if (!m_bEditor && emscripten_set_canvas_element_size(\"#canvas\",m_width,m_height) != EMSCRIPTEN_RESULT_SUCCESS)\n    return E_FAIL;\n#elif !defined(XENON) && !defined(PS3)"
+  ],
+  "1230": [
+   "if (m_hWnd && IsWindow(m_hWnd))",
+   "#ifndef __EMSCRIPTEN__\n\tif (m_hWnd && IsWindow(m_hWnd))"
+  ],
+  "1285": [
+   "}",
+   "}\n#endif"
+  ]
+ },
+ "CryEngine/CryInput/LinuxInput.cpp": {
+  "26": [
+   "#include <SDL/SDL.h>",
+   "#include <SDL/SDL.h>\n#include \"browser-input.inl\"\n#include \"XInputDevice.h\""
+  ],
+  "60": [
+   "return true;",
+   "return AddInputDevice(new CXInputDevice(*this,0));"
+  ],
+  "87": [
+   "m_bGrabInput(false)",
+   "m_bGrabInput(true)"
+  ],
+  "115": [
+   "SDL_ShowCursor(SDL_DISABLE);",
+   "ce_index_bindings([this](int key){return DevSpecIdToSymbol(key);}, MOUSE_SYM_BASE);\n    SDL_ShowCursor(SDL_DISABLE);"
+  ],
+  "131": [
+   "static const unsigned eventMask =",
+   "// SDL2 accepts an event type range."
+  ],
+  "132": [
+   "SDL_EVENTMASK(SDL_KEYDOWN) | SDL_EVENTMASK(SDL_KEYUP)",
+   ""
+  ],
+  "133": [
+   "| SDL_EVENTMASK(SDL_MOUSEBUTTONDOWN) | SDL_EVENTMASK(SDL_MOUSEBUTTONUP)",
+   ""
+  ],
+  "134": [
+   "| SDL_EVENTMASK(SDL_MOUSEMOTION);",
+   ""
+  ],
+  "136": [
+   "PostHoldEvents();",
+   "// CBaseInput::Update already posts held inputs."
+  ],
+  "141": [
+   "SDL_PumpEvents();",
+   "// Browser events are queued by the game worker."
+  ],
+  "142": [
+   "SDL_PeepEvents(eventList, maxPeep, SDL_GETEVENT, eventMask)",
+   "ce_peep(eventList,maxPeep)"
+  ],
+  "671": [
+   "event.deviceId = eDI_Mouse;",
+   "pSymbol->deviceId = pSymbol->keyId < KI_MOUSE_BASE ? eDI_Keyboard : eDI_Mouse;\n    pSymbol->AssignTo(event);"
+  ],
+  "689": [
+   "SDL_WM_GrabInput(SDL_GRAB_ON);",
+   "m_bGrabInput=true; return; // The page requests pointer lock."
+  ],
+  "741": [
+   "SDL_WM_GrabInput(SDL_GRAB_OFF);",
+   "// The page handles pointer lock."
+  ],
+  "742": [
+   "SDL_ShowCursor(SDL_ENABLE);",
+   "// Browser cursor visibility follows pointer lock."
+  ]
+ },
+ "CryEngine/CryAnimation/FacialAnimation/FaceAnimSequence.cpp": {
+  "647": [
+   "nodeSentence != NULL",
+   "nodeSentence"
+  ],
+  "688": [
+   "rootSentenceNode != NULL",
+   "rootSentenceNode"
+  ]
+ },
+ "CryEngine/CryMovie/Movie.cpp": {
+  "67": [
+   "XmlNodeRef Node=NULL;",
+   "XmlNodeRef Node;"
+  ]
+ },
+ "CryEngine/CryEntitySystem/EntityClassRegistry.cpp": {
+  "99": [
+   "return false;",
+   "return nullptr;"
+  ]
+ },
+ "CryEngine/CryEntitySystem/Entity.cpp": {
+  "1596": [
+   "return false;",
+   "return nullptr;"
+  ]
+ },
+ "CryEngine/CryPhysics/physicalentity.cpp": {
+  "1223": [
+   "new (CPhysicalEntity*[m_nCollidersAlloc+=8])",
+   "new CPhysicalEntity*[m_nCollidersAlloc+=8]"
+  ]
+ },
+ "CryEngine/CryPhysics/ropeentity.cpp": {
+  "2103": [
+   "ser.Value(\"strained\", false);",
+   "bool strained=false; ser.Value(\"strained\",strained);"
+  ]
+ },
+ "CryEngine/CryAction/AnimationGraph/AnimationGraphManager.cpp": {
+  "368": [
+   "animGraph == NULL",
+   "!animGraph"
+  ]
+ },
+ "CryEngine/CryAction/AnimationGraph/DebugHistory.cpp": {
+  "475": [
+   "std::make_pair<MapKey, MapValue>",
+   "std::make_pair"
+  ]
+ },
+ "CryEngine/CryAction/FlowSystem/FlowGraph.cpp": {
+  "425": [
+   "m_pUpdateRoot = 0;",
+   "m_pUpdateRoot = 0;\n\t// A level-start checkpoint can contain graphs still awaiting their\n\t// first initialization. Their initialization flushes pending inputs.\n\t// Ready every listener in this batch before a Start node in a sibling\n\t// graph can emit a real event. Leave suspended graphs untouched.\n\tfor (CFlowGraphBase *g = pCur; g; g = g->m_pUpdateNext)\n\t\tif (g->m_bNeedsInitialize && g->m_bEnabled && g->m_bActive && !g->m_bSuspended)\n\t\t\tg->InitializeValues();"
+  ],
+  "1470": [
+   "size_t nodeCount",
+   "uint32 nodeCount"
+  ],
+  "1488": [
+   "size_t nodeCount",
+   "uint32 nodeCount"
+  ]
+ },
+ "CryEngine/CryAction/FlowSystem/Nodes/FlowNodeAIAction.cpp": {
+  "3103": [
+   "if(pSeat->TestExitPosition(pActor, worldTM.GetTranslation(), NULL))",
+   "Vec3 exitPos=worldTM.GetTranslation();\n\t\tif(pSeat->TestExitPosition(pActor,exitPos,NULL))"
+  ]
+ },
+ "CryEngine/CryAction/ItemSystem.cpp": {
+  "425": [
+   "std::make_pair<string, CItemParamsNode *>",
+   "std::make_pair"
+  ]
+ },
+ "CryEngine/CryAction/LevelSystem.cpp": {
+  "736": [
+   "min(probeSize, nFileSize)",
+   "std::min<uint64>(probeSize,nFileSize)"
+  ]
+ },
+ "CryEngine/CryAction/Network/ScriptRMI.cpp": {
+  "757": [
+   "return false;",
+   "return nullptr;"
+  ]
+ },
+ "CryEngine/CryAction/Network/ScriptSerialize.cpp": {
+  "177": [
+   "pSS->PushFuncParam( NULL );",
+   "pSS->PushFuncParamAny(ScriptAnyValue());"
+  ]
+ },
+ "CryEngine/CryAction/PlayerProfiles/PlayerProfileManager.cpp": {
+  "1018": [
+   "return false;",
+   "return nullptr;"
+  ],
+  "1022": [
+   "return false;",
+   "return nullptr;"
+  ]
+ },
+ "CryEngine/CryAction/UISystem.cpp": {
+  "1020": [
+   "m_pRenderer->EF_Query(EFQ_RecurseLevel) <= 0",
+   "reinterpret_cast<intptr_t>(m_pRenderer->EF_Query(EFQ_RecurseLevel)) <= 0"
+  ]
+ },
+ "CryEngine/CryAction/VehicleSystem/VehicleSeatActionLights.cpp": {
+  "110": [
+   "ser.Value(\"enabled\", false);",
+   "bool enabled=false; ser.Value(\"enabled\",enabled);"
+  ]
+ },
+ "Crysis/GameDll/HUD/HUD.cpp": {
+  "71": [
+   "#include \"LCD/LCDWrapper.h\"",
+   "#include \"LCD/LCDWrapper.h\"\n#include \"browser-hud.inl\""
+  ],
+  "222": [
+   "statusMessages != NULL",
+   "statusMessages"
+  ],
+  "1849": [
+   "g_pGame->GetMenu()->ShowInGameMenu(true);",
+   "browser_controller_pause();"
+  ],
+  "2032": [
+   "g_pGame->GetMenu()->ShowInGameMenu(true);",
+   "browser_controller_pause();"
+  ],
+  "2115": [
+   "if (m_pModalHUD)",
+   "if (m_pModalHUD && gEnv->pHardwareMouse)"
+  ],
+  "3916": [
+   "m_animBigOverlayMessages.CheckedInvoke(\"fadeOutMiddleLine\");",
+   "m_animBigOverlayMessages.CheckedInvoke(\"fadeOutMiddleLine\");\n\t\t\tBrowserHudOverlay(nullptr,nullptr,0,0,0,0,0);"
+  ],
+  "4488": [
+   "if(m_pModalHUD == &m_animBuyMenu)",
+   "if(m_pModalHUD == &m_animWarningMessages && !gEnv->bMultiplayer)\n        {\n            HandleWarningAnswer();\n            return true;\n        }\n        if(m_pModalHUD == &m_animBuyMenu)"
+  ]
+ },
+ "Crysis/GameDll/Menus/MPLobbyUI.cpp": {
+  "1481": [
+   "server.m_gameVersion}",
+   "server.m_gameVersion.c_str()}"
+  ],
+  "1688": [
+   "sd.m_modname,",
+   "sd.m_modname.c_str(),"
+  ],
+  "1689": [
+   "sd.m_modversion}",
+   "sd.m_modversion.c_str()}"
+  ]
+ },
+ "Crysis/GameDll/Radio.cpp": {
+  "146": [
+   " || pClient<=0",
+   ""
+  ]
+ },
+ "Crysis/GameDll/WeaponSystem.cpp": {
+  "548": [
+   "std::make_pair<string, const SAmmoParams*>",
+   "std::make_pair"
+  ]
+ },
+ "CryEngine/CryAction/FlowSystem/Nodes/FlowScriptedNode.cpp": {
+  "312": [
+   "ScriptHandle pVoidNode = NULL;",
+   "ScriptHandle pVoidNode;"
+  ]
+ },
+ "CryEngine/CryAISystem/TrackPattern.cpp": {
+  "765": [
+   "size_t",
+   "uint32"
+  ]
+ },
+ "CryEngine/CryCommon/BitFiddling.h": {
+  "103": [
+   "IntegerLog2(x-1)",
+   "IntegerLog2(static_cast<typename std::conditional<sizeof(TInteger)==8,uint64,uint32>::type>(x-1))"
+  ]
+ },
+ "CryEngine/CryNetwork/Services/GameSpy/GSChat.cpp": {
+  "194": [
+   "pr.m_uniquenick;",
+   "pr.m_uniquenick.c_str();"
+  ],
+  "209": [
+   "= user;",
+   "= user.c_str();"
+  ]
+ },
+ "CryEngine/CrySoundSystem/MusicSystem/MusicSystem.h": {
+  "270": [
+   "public:",
+   "public:\n\tfloat BrowserMix(short *pcm,int frames);"
+  ],
+  "289": [
+   "PRINTF_PARAMS(1, 2)",
+   "PRINTF_PARAMS(3, 4)"
+  ]
+ },
+ "CryEngine/CrySoundSystem/MusicSystem/MusicSystem.cpp": {
+  "201": [
+   "if (!m_pStream)",
+   "m_pStream=this;\n  if (!m_pStream)"
+  ],
+  "412": [
+   "if (m_pChannel == NULL)",
+   "m_pChannel=this;\n\tif (m_pChannel == NULL)"
+  ],
+  "3386": [
+   "(int)nBlendType",
+   "nBlendType"
+  ],
+  "3388": [
+   "(int)nPlayingType",
+   "nPlayingType"
+  ],
+  "3618": [
+   "#endif",
+   "#include \"browser-music.inl\"\n#endif"
+  ]
+ },
+ "CryEngine/CrySoundSystem/SoundSystem.cpp": {
+  "33": [
+   "#include <IReverbManager.h>",
+   "#include <IReverbManager.h>\n#include \"ReverbManager.h\""
+  ],
+  "55": [
+   "#if defined(_WIN32)",
+   "#if defined(__EMSCRIPTEN__) || defined(_WIN32)"
+  ],
+  "287": [
+   "m_nReverbType = -1; // Forces to set the reverb type in Update() after ReverbManager is initilized by the Audiodevice",
+   "m_pReverbManager = new CReverbManager();\n    m_pReverbManager->Init(m_pAudioDevice, g_nReverbInstances);\n    m_nReverbType = g_nReverbType;\n    m_pReverbManager->SelectReverb(m_nReverbType);"
+  ],
+  "614": [
+   "return false;",
+   "return nullptr;"
+  ],
+  "633": [
+   "return false;",
+   "return nullptr;"
+  ],
+  "784": [
+   "delete m_pReverbManager;",
+   "delete static_cast<CReverbManager*>(m_pReverbManager);"
+  ],
+  "863": [
+   "assert(pListener);",
+   "if (!pListener) return false;"
+  ],
+  "880": [
+   "if (m_nReverbType)",
+   "if (m_nReverbType && m_pReverbManager)"
+  ],
+  "898": [
+   "if (m_nReverbType)",
+   "if (m_nReverbType && m_pReverbManager)"
+  ],
+  "1025": [
+   "// Check for ReverbType change in console",
+   "// Check for ReverbType change in console\n        if (m_pReverbManager && m_nReverbType != g_nReverbType)\n        {\n            m_nReverbType = g_nReverbType;\n            m_pReverbManager->SelectReverb(m_nReverbType);\n        }"
+  ],
+  "1295": [
+   "#if defined(_WIN32)",
+   "#if defined(__EMSCRIPTEN__) || defined(_WIN32)"
+  ],
+  "1716": [
+   "if (bIs3D)",
+   "// A screen-space voice has no world position. A spatial preset\n\t\t// alone must not place it at the origin or trigger distant radio.\n\t\tif ((nFlags & FLAG_SOUND_VOICE) && ((nFlags & FLAG_SOUND_2D) || !bIs3D))\n\t\t{\n\t\t\tbIs3D = false;\n\t\t\tnFlags &= ~FLAG_SOUND_RADIUS;\n\t\t}\n\t\tif (bIs3D)"
+  ]
+ },
+ "CryEngine/RenderDll/XRenderD3D9/D3DShadows.cpp": {
+  "1686": [
+   ", false);",
+   ", nullptr);"
+  ]
+ },
+ "CryEngine/RenderDll/Common/Textures/Image/DDSImage.cpp": {
+  "75": [
+   "else if ((ddsh->ddspf.dwFlags == DDS_A || ddsh->ddspf.dwFlags == DDS_A_ONLY) && ddsh->ddspf.dwRGBBitCount == 8)",
+   "// The retail archives also use the DX9 ALPHAPIXELS / ALPHA flags\n\t// for alpha-only palettes and volume maps. Keep the SDK variants.\n\telse if (ddsh->ddspf.dwRGBBitCount == 8 && (ddsh->ddspf.dwFlags == DDS_A ||\n\t\tddsh->ddspf.dwFlags == DDS_A_ONLY ||\n\t\t((ddsh->ddspf.dwFlags == 1 || ddsh->ddspf.dwFlags == 2) &&\n\t\t ddsh->ddspf.dwABitMask == 0xff && ddsh->ddspf.dwFourCC == 0 &&\n\t\t !(ddsh->ddspf.dwRBitMask | ddsh->ddspf.dwGBitMask | ddsh->ddspf.dwBBitMask))))"
+  ],
+  "390": [
+   "#if defined(LINUX)",
+   "#if defined(LINUX) && !defined(__EMSCRIPTEN__)"
+  ],
+  "427": [
+   "#if !defined(LINUX)",
+   "#if !defined(LINUX) || defined(__EMSCRIPTEN__)"
+  ],
+  "565": [
+   "return false;",
+   "return nullptr;"
+  ],
+  "655": [
+   "return false;",
+   "return nullptr;"
+  ]
+ },
+ "CryEngine/RenderDll/XRenderD3D9/DXUT/DXUT.cpp": {
+  "655": [
+   "!defined(PS3)",
+   "!defined(PS3) && !defined(__EMSCRIPTEN__)"
+  ],
+  "677": [
+   "!defined(PS3)",
+   "!defined(PS3) && !defined(__EMSCRIPTEN__)"
+  ],
+  "847": [
+   "!defined(PS3)",
+   "!defined(PS3) && !defined(__EMSCRIPTEN__)"
+  ],
+  "942": [
+   "!defined(PS3)",
+   "!defined(PS3) && !defined(__EMSCRIPTEN__)"
+  ],
+  "1288": [
+   "#if defined (DIRECT3D9)",
+   "#if defined (DIRECT3D9) && !defined(__EMSCRIPTEN__)"
+  ],
+  "1484": [
+   "!defined(PS3)",
+   "!defined(PS3) && !defined(__EMSCRIPTEN__)"
+  ],
+  "1497": [
+   "!defined(PS3)",
+   "!defined(PS3) && !defined(__EMSCRIPTEN__)"
+  ],
+  "1714": [
+   "!defined(PS3)",
+   "!defined(PS3) && !defined(__EMSCRIPTEN__)"
+  ],
+  "2897": [
+   "GetSystemMetrics(0x1000) != 0",
+   "false /* no Windows remote session */"
+  ],
+  "3362": [
+   "#if !defined PS3",
+   "#ifdef __EMSCRIPTEN__\n    int cw=0,ch=0;\n    if (emscripten_get_canvas_element_size(\"#canvas\",&cw,&ch)==EMSCRIPTEN_RESULT_SUCCESS) {\n        gcpRendD3D->m_deskwidth=cw;\n        gcpRendD3D->m_deskheight=ch;\n    }\n#elif !defined PS3"
+  ]
+ },
+ "CryEngine/RenderDll/XRenderD3D9/DXUT/DXUTmisc.cpp": {
+  "246": [
+   "lstrlenW",
+   "wcslen"
+  ],
+  "465": [
+   "#if defined (DIRECT3D9)",
+   "#if defined (DIRECT3D9) && !defined(LINUX)"
+  ],
+  "926": [
+   "EnumDisplaySettingsW( strDeviceName, ENUM_REGISTRY_SETTINGS, &devMode );",
+   "int cw=0,ch=0;\n    if (emscripten_get_canvas_element_size(\"#canvas\",&cw,&ch)!=EMSCRIPTEN_RESULT_SUCCESS)\n        cw=ch=0;\n    devMode.dmPelsWidth=cw;\n    devMode.dmPelsHeight=ch;"
+  ]
+ },
+ "CryEngine/CryNetwork/Network.cpp": {
+  "485": [
+   "sErrorDescription!='\\0'",
+   "sErrorDescription!=nullptr"
+  ]
+ },
+ "CryEngine/CryNetwork/Context/ServerContextView.h": {
+  "177": [
+   "std::pair<EntityId, EntityId>",
+   "std::pair<const EntityId, EntityId>"
+  ]
+ },
+ "CryEngine/CryAnimation/AnimationBase.cpp": {
+  "149": [
+   "#include \"CryHeaders_info.h\"",
+   "// Shared type metadata lives in Cry3DEngine."
+  ],
+  "150": [
+   "#include \"CGFContent_info.h\"",
+   ""
+  ]
+ },
+ "CryEngine/CryAISystem/CryAISystem.cpp": {
+  "107": [
+   "#include \"Cry_Geo_info.h\"",
+   "// Shared type metadata lives in Cry3DEngine."
+  ]
+ },
+ "SDKs/GameSpy/md5.h": {
+  "72": [
+   "void MD5Init",
+   "#define MD5Init GsiMD5Init\n#define MD5Update GsiMD5Update\n#define MD5Final GsiMD5Final\n#define MD5Print GsiMD5Print\n#define MD5Digest GsiMD5Digest\nvoid MD5Init"
+  ]
+ },
+ "CryEngine/CrySystem/System.h": {
+  "60": [
+   "#if defined(LINUX) ||",
+   "#if !defined(__EMSCRIPTEN__) && defined(LINUX) ||"
+  ]
+ },
+ "CryEngine/RenderDll/Common/Textures/Image/JpgImage.cpp": {
+  "220": [
+   "defined(PS3)",
+   "defined(PS3) || defined(__EMSCRIPTEN__)"
+  ]
+ },
+ "CryEngine/CryFont/FreeType2/src/truetype/ttdriver.c": {
+  "252": [
+   "Set_Pixel_Sizes( TT_Size  size )",
+   "Set_Pixel_Sizes( TT_Size size, FT_UInt width, FT_UInt height )"
+  ]
+ },
+ "CryEngine/CrySystem/CryPak.cpp": {
+  "1605": [
+   "desc.strFileName = szFullPath;",
+   "desc.strFileName = szFullPath; fprintf(stderr,\"Mounting %s on %s\\n\",szFullPath,szBindRoot);"
+  ]
+ },
+ "CryEngine/CrySystem/System.cpp": {
+  "1573": [
+   "string bindRoot = string(\"./\") + PathUtil::GetGameFolder();",
+   "string bindRoot = string(PathUtil::GetGameFolder()) + \"/\";"
+  ]
+ },
+ "CryEngine/RenderDll/Common/Shaders/Shader.h": {
+  "19": [
+   "#define FX_CACHE_VER   4.6",
+   "#define FX_CACHE_VER   4.4 // Owner's GOG 84418 archive, checked by test/cache-index.py"
+  ]
+ },
+ "CryEngine/CrySystem/Log.cpp": {
+  "522": [
+   "return;",
+   "return;\n\tfprintf(stderr, \"CE2 %.360s\\n\", szString);"
+  ]
+ },
+ "CryEngine/CryAnimation/LoaderDBA.cpp": {
+  "741": [
+   "uint32 crc =  g_pCrc32Gen->GetCRC32(filename);",
+   "string key(filename); key.replace('\\\\','/'); key.MakeLower();\n    uint32 crc = g_pCrc32Gen->GetCRC32(key.c_str());"
+  ],
+  "753": [
+   "uint32 crc =  g_pCrc32Gen->GetCRC32(filename);",
+   "string key(filename); key.replace('\\\\','/'); key.MakeLower();\n    uint32 crc = g_pCrc32Gen->GetCRC32(key.c_str());"
+  ]
+ },
+ "CryEngine/CrySystem/SystemWin32.cpp": {
+  "520": [
+   "return \"\";",
+   "return \"Player\";"
+  ],
+  "1454": [
+   "\"User\"",
+   "\"/crysis/user\""
+  ],
+  "1455": [
+   "\"User\"",
+   "\"/crysis/user\""
+  ]
+ },
+ "CryEngine/CryAnimation/cvars.cpp": {
+  "53": [
+   "&ca_SphericalSkinning,\t1,",
+   "&ca_SphericalSkinning,\t0,"
+  ]
+ },
+ "Crysis/GameDll/Weapon.cpp": {
+  "563": [
+   "++i, ++it)",
+   "++i, (ser.IsWriting() ? void(++it) : void()))"
+  ],
+  "588": [
+   "++i, ++it)",
+   "++i, (ser.IsWriting() ? void(++it) : void()))"
+  ],
+  "613": [
+   "++i, ++it)",
+   "++i, (ser.IsWriting() ? void(++it) : void()))"
+  ],
+  "739": [
+   "++i, ++it)",
+   "++i, (ser.IsWriting() ? void(++it) : void()))"
+  ]
+ },
+ "CryEngine/CryAction/Inventory.cpp": {
+  "75": [
+   "++i, ++it)",
+   "++i, (ser.IsWriting() ? void(++it) : void()))"
+  ],
+  "100": [
+   "++i, ++it)",
+   "++i, (ser.IsWriting() ? void(++it) : void()))"
+  ],
+  "289": [
+   "++i, ++it)",
+   "++i, (ser.IsWriting() ? void(++it) : void()))"
+  ],
+  "314": [
+   "++i, ++it)",
+   "++i, (ser.IsWriting() ? void(++it) : void()))"
+  ]
+ },
+ "Crysis/GameDll/Item.cpp": {
+  "761": [
+   "++i, ++it)",
+   "++i, (ser.IsWriting() ? void(++it) : void()))"
+  ]
+ },
+ "CryEngine/CrySoundSystem/CrySoundSystem.cpp": {
+  "10": [
+   "#include \"IAudioDevice.h\"",
+   "#include \"IAudioDevice.h\"\n#include \"browser-audio.inl\""
+  ],
+  "50": [
+   "= NULL;",
+   "= new BrowserDevice();"
+  ]
+ },
+ "CryEngine/CrySystem/SystemInit.cpp": {
+  "912": [
+   "#if !defined(LINUX)",
+   "#if !defined(LINUX) || defined(__EMSCRIPTEN__)"
+  ]
+ },
+ "CryEngine/CrySoundSystem/ISoundBuffer.h": {
+  "89": [
+   "return iCmp==-1;",
+   "return iCmp<0;"
+  ]
+ },
+ "CryEngine/CrySoundSystem/MusicSystem/Decoder/OGGDecoder.cpp": {
+  "3": [
+   "#ifdef WIN32",
+   "#if defined(WIN32) || defined(__EMSCRIPTEN__)"
+  ],
+  "13": [
+   "#include \"vorbis/window.h\"",
+   "// Current libvorbis initializes its own window tables."
+  ],
+  "21": [
+   "_vorbis_window_init();",
+   ""
+  ],
+  "130": [
+   "int COGGDecoderInstance::TellFile",
+   "long COGGDecoderInstance::TellFile"
+  ]
+ },
+ "CryEngine/CrySoundSystem/MusicSystem/Decoder/OGGDecoder.h": {
+  "3": [
+   "#ifdef WIN32",
+   "#if defined(WIN32) || defined(__EMSCRIPTEN__)"
+  ],
+  "64": [
+   "static int TellFile",
+   "static long TellFile"
+  ]
+ },
+ "CryEngine/CrySoundSystem/MusicSystem/Pattern/MusicPattern.cpp": {
+  "52": [
+   "#ifdef WIN32",
+   "#if defined(WIN32) || defined(__EMSCRIPTEN__)"
+  ],
+  "73": [
+   "bool bWaveFallback",
+   "#ifndef __EMSCRIPTEN__\n\tbool bWaveFallback"
+  ],
+  "126": [
+   "else",
+   "else\n#endif"
+  ]
+ },
+ "CryEngine/CryMovie/EntityNode.cpp": {
+  "81": [
+   "m_lastEntityKey = -1;",
+   ""
+  ],
+  "299": [
+   "entityKey != m_lastEntityKey || key.time == ec.time",
+   "entityTrack->playback.step(entityKey,ec.time,entityKey>=0 ? key.time : 0.0f)"
+  ],
+  "301": [
+   "m_lastEntityKey = entityKey;",
+   ""
+  ],
+  "543": [
+   "m_lastEntityKey = -1;",
+   ""
+  ]
+ },
+ "CryEngine/CryMovie/EventTrack.h": {
+  "27": [
+   "#include \"AnimKey.h\"",
+   "#include \"AnimKey.h\"\n#include \"movie-cursor.hpp\""
+  ],
+  "33": [
+   "public:",
+   "public:\n\tBrowserMovieCursor playback;"
+  ]
+ },
+ "CryEngine/CryMovie/EntityNode.h": {
+  "126": [
+   "//! Last animated key in Entity track.",
+   ""
+  ],
+  "127": [
+   "int m_lastEntityKey;",
+   ""
+  ]
+ },
+ "CryEngine/CryMovie/AnimSequence.cpp": {
+  "18": [
+   "#include \"SceneNode.h\"",
+   "#include \"SceneNode.h\"\n#include \"movie-events.inl\""
+  ],
+  "194": [
+   "if (!bSeekToStart)",
+   "for (auto& entry : m_nodes) resetBrowserEvents(entry.anim);\n\tif (!bSeekToStart)"
+  ],
+  "300": [
+   "IAnimBlock *ablock = it->anim;",
+   "IAnimBlock *ablock = it->anim;\n\t\tresetBrowserEvents(ablock);"
+  ]
+ },
+ "CryEngine/CrySoundSystem/Sound.cpp": {
+  "1575": [
+   "m_pPlatformSound->PlaySound(false);",
+   "if (m_pPlatformSound->PlaySound(false) && (m_nFlags & FLAG_SOUND_VOICE))\n\t\t\t\tm_pSSys->OnEvent(SOUNDSYSTEM_EVENT_ON_PLAYBACK_STARTED, this);"
+  ]
+ },
+ "Crysis/GameDll/HUD/HUDTextEvents.cpp": {
+  "329": [
+   "m_bigOverlayText.empty() == false && m_animBigOverlayMessages.GetVisible()",
+   "!m_bigOverlayText.empty()"
+  ],
+  "400": [
+   "m_animBigOverlayMessages.Invoke(\"setMessageText\", args, 4);",
+   "m_animBigOverlayMessages.Invoke(\"setMessageText\", args, 4);\n\textern void BrowserHudOverlay(const char*,const wchar_t*,int,int,float,float,float);\n\tBrowserHudOverlay(label,localizedText,posX,posY,col.r,col.g,col.b);"
+  ],
+  "721": [
+   "const bool bFound = pLocMgr->GetSubtitle(subtitleLabel, localizedString);",
+   "const bool bFound = pLocMgr->GetSubtitle(subtitleLabel, localizedString);\n\t\t\tif (g_pGameCVars->hud_subtitlesDebug) fprintf(stderr,\"Subtitle lookup %s found=%d length=%d\\n\",subtitleLabel,int(bFound),int(localizedString.length()));"
+  ],
+  "1153": [
+   "if (g_pGameCVars->hud_subtitlesRenderMode == 0)",
+   "extern bool BrowserHasHudMovies();\n    bool useMovie = g_pGameCVars->hud_subtitlesRenderMode == 0 && BrowserHasHudMovies();\n    if (useMovie && g_pGameCVars->hud_subtitles && !m_animSubtitles.IsLoaded())\n    {\n        // Restore the current lines when a new subtitle timeline starts.\n        useMovie = m_animSubtitles.Reload() && m_animSubtitles.GetFlashPlayer()->IsAvailable(\"setText\");\n        if (useMovie)\n            m_bSubtitlesNeedUpdate = true;\n        else\n            g_pGameCVars->hud_subtitlesRenderMode = 1;\n    }\n    if (!useMovie && m_animSubtitles.IsLoaded())\n        m_animSubtitles.Unload();\n    if (useMovie)"
+  ],
+  "1157": [
+   "m_animSubtitles.Reload();",
+   ""
+  ]
+ },
+ "CryEngine/CryAction/ActionMapManager.cpp": {
+  "280": [
+   "; ++iter)",
+   ";)"
+  ],
+  "289": [
+   "}",
+   "} else ++iter;"
+  ]
+ },
+ "CryEngine/CryAction/CryAction.cpp": {
+  "1991": [
+   "OnActionEvent(SActionEvent(eAE_postSaveGame, (int) reason, bRet ? \"\" : 0) );",
+   "OnActionEvent(SActionEvent(eAE_postSaveGame, (int) reason, bRet ? \"\" : 0) );\n        extern void BrowserSlotFinished(const char*,int,bool);\n        BrowserSlotFinished(path,int(reason),bRet);"
+  ],
+  "2049": [
+   "switch (m_pGameSerialize->LoadGame( this, \"xml\", path, params, quick, true))",
+   "const auto loadResult = m_pGameSerialize->LoadGame( this, \"xml\", path, params, quick, true);\n    // Balance PauseTimers even when the save was rejected before teardown.\n    gEnv->pEntitySystem->PauseTimers(false, false);\n    switch (loadResult)"
+  ],
+  "2051": [
+   "case eLGR_Ok:",
+   "case eLGR_Ok:\n        extern void BrowserSlotFinished(const char*,int,bool);\n        BrowserSlotFinished(path,-1,true);"
+  ],
+  "2052": [
+   "gEnv->pEntitySystem->PauseTimers(false, false);",
+   ""
+  ],
+  "2065": [
+   "gEnv->pEntitySystem->PauseTimers(false, false);",
+   ""
+  ],
+  "2072": [
+   "case eLGR_Failed:",
+   "case eLGR_Failed:\n        extern void BrowserLoadFailed(bool);\n        BrowserLoadFailed(loadResult != eLGR_Failed);"
+  ],
+  "2809": [
+   "const bool bHaveNextLevel = (m_pLocalAllocs->m_nextLevelToLoad.empty() == false);",
+   "const bool bHaveNextLevel = (m_pLocalAllocs->m_nextLevelToLoad.empty() == false);\n    extern bool BrowserCanLoadLevel(const char*);\n    if (bHaveNextLevel && !BrowserCanLoadLevel(m_pLocalAllocs->m_nextLevelToLoad.c_str()))\n    {\n        m_pLocalAllocs->m_nextLevelToLoad.clear();\n        return;\n    }"
+  ]
+ },
+ "CryEngine/CryAction/Serialization/GameSerialize.cpp": {
+  "867": [
+   "gEnv->p3DEngine->ResetPostEffects(true);",
+   ""
+  ],
+  "882": [
+   "checkpoint.Check(\"Loading&Uncompress\");",
+   "checkpoint.Check(\"Loading&Uncompress\");\n    extern bool BrowserCanLoadLevel(const char*);\n    if (!BrowserCanLoadLevel(pLoadGame->GetMetadata(SAVEGAME_LEVEL_TAG)))\n        return failure;\n    gEnv->p3DEngine->ResetPostEffects(true);"
+  ],
+  "1647": [
+   "checkpoint.Check(\"EntityPostSerialize\");",
+   "checkpoint.Check(\"EntityPostSerialize\");\n    // Initial map objects can share IDs with the save. Verify the final\n    // objects after replacement, deserialization and post-load callbacks.\n    size_t missingIds=0,wrongClasses=0,changedNames=0;\n    for(const auto &saved:basicEntityData) {\n        auto current=gEnv->pEntitySystem->GetEntity(saved.id);\n        if(!current || current->GetId()!=saved.id) { ++missingIds;continue; }\n        if(strcmp(saved.className.c_str(),current->GetClass()->GetName()))++wrongClasses;\n        if(strcmp(saved.name.c_str(),current->GetName()))++changedNames;\n    }\n    fprintf(stderr,\"Restore check entities=%zu missing=%zu wrongClass=%zu renamed=%zu errors=%d\\n\",\n            basicEntityData.size(),missingIds,wrongClasses,changedNames,int(bLoadingErrors));"
+  ]
+ },
+ "CryEngine/CryAction/ViewSystem/ViewSystem.cpp": {
+  "138": [
+   "m_pSystem->SetViewCamera(cam);",
+   "m_pSystem->SetViewCamera(cam);\n\t\t\textern void BrowserWorldViewUpdated();\n\t\t\tif(!cam.GetPosition().IsZero() && cam.GetPosition().IsValid())\n\t\t\t\tBrowserWorldViewUpdated();"
+  ]
+ },
+ "CryEngine/CryInput/XInputDevice.h": {
+  "7": [
+   "#if defined(USE_DXINPUT) || defined(USE_XENONINPUT)",
+   "#if defined(CRYENGINE_WASM) || defined(USE_DXINPUT) || defined(USE_XENONINPUT)"
+  ],
+  "9": [
+   "#if defined(USE_DXINPUT)",
+   "#if defined(CRYENGINE_WASM)\n#include \"browser-xinput.hpp\"\n#elif defined(USE_DXINPUT)"
+  ],
+  "55": [
+   "static GUID\t\tProductGUID;",
+   "#ifndef CRYENGINE_WASM\nstatic GUID\t\tProductGUID;\n#endif"
+  ]
+ },
+ "CryEngine/CryInput/XInputDevice.cpp": {
+  "7": [
+   "#if defined(USE_DXINPUT) || defined(USE_XENONINPUT)",
+   "#if defined(CRYENGINE_WASM) || defined(USE_DXINPUT) || defined(USE_XENONINPUT)"
+  ],
+  "9": [
+   "GUID\tCXInputDevice::ProductGUID = { 0x028e045E, 0x0000, 0x0000, { 0x00,0x00,0x50,0x49,0x44,0x56,0x49,0x44} };",
+   "#ifdef CRYENGINE_WASM\n#include \"browser-xinput.inl\"\n#else\nGUID\tCXInputDevice::ProductGUID = { 0x028e045E, 0x0000, 0x0000, { 0x00,0x00,0x50,0x49,0x44,0x56,0x49,0x44} };\n#endif"
+  ],
+  "38": [
+   "CCryMutex g_xinputThreadMutex;",
+   "#ifndef CRYENGINE_WASM\nCCryMutex g_xinputThreadMutex;"
+  ],
+  "66": [
+   "CXInputDevice::CXInputDevice(IInput& input, int deviceNo) : CInputDevice(input, deviceNames[deviceNo]),",
+   "#endif\nCXInputDevice::CXInputDevice(IInput& input, int deviceNo) : CInputDevice(input, deviceNames[deviceNo]),"
+  ],
+  "78": [
+   "if (g_pConnectionThread)",
+   "#ifndef CRYENGINE_WASM\nif (g_pConnectionThread)"
+  ],
+  "82": [
+   "}",
+   "}\n#endif"
+  ],
+  "119": [
+   "if (!g_pConnectionThread)",
+   "#ifndef CRYENGINE_WASM\nif (!g_pConnectionThread)"
+  ],
+  "124": [
+   "m_leftMotorRumble = m_rightMotorRumble = 0.0f;",
+   "#endif\n\tm_fVibrationTimer = 0;\n\tm_leftMotorRumble = m_rightMotorRumble = 0.0f;"
+  ],
+  "133": [
+   "bool connected = false;",
+   "#ifdef CRYENGINE_WASM\n\t// Send a neutral packet before the disconnect event.\n\tbool connected=browserConnected || m_connected;\n#else\nbool connected = false;"
+  ],
+  "140": [
+   "UpdateConnectedState(connected);",
+   "#endif\n\tUpdateConnectedState(connected);"
+  ],
+  "147": [
+   "if ( ERROR_SUCCESS != XInputGetState(m_deviceNo, &state) )",
+   "if (XInputGetState(m_deviceNo,&state)!=0)"
+  ],
+  "303": [
+   "}",
+   "\tif (!browserConnected && m_connected) UpdateConnectedState(false);\n}"
+  ],
+  "350": [
+   "XINPUT_VIBRATION vibration;",
+   "// Browser feedback follows the selected gamepad."
+  ],
+  "363": [
+   "newRightMotor += m_leftMotorRumble * oldRumbleRatio;",
+   "newRightMotor += m_rightMotorRumble * oldRumbleRatio;"
+  ],
+  "368": [
+   "ZeroMemory( &vibration, sizeof(XINPUT_VIBRATION) );",
+   "if(leftMotor || rightMotor || m_leftMotorRumble || m_rightMotorRumble) browserVibration(leftMotor,rightMotor,timing);"
+  ],
+  "369": [
+   "vibration.wLeftMotorSpeed = m_leftMotorRumble = leftMotor;",
+   "m_leftMotorRumble = leftMotor;"
+  ],
+  "370": [
+   "vibration.wRightMotorSpeed = m_rightMotorRumble = rightMotor;",
+   "m_rightMotorRumble = rightMotor;"
+  ],
+  "371": [
+   "XInputSetState( m_deviceNo, &vibration );",
+   ""
+  ],
+  "384": [
+   "if (prev >= threshold && current < threshold)",
+   "if (threshold<0 ? (prev < threshold && current >= threshold) : (prev > threshold && current <= threshold))"
+  ],
+  "390": [
+   "else if (prev <= threshold && current > threshold)",
+   "else if (threshold<0 ? (prev >= threshold && current < threshold) : (prev <= threshold && current > threshold))"
+  ]
+ },
+ "Crysis/GameDll/PlayerInput.cpp": {
+  "1582": [
+   "m_xi_deltaMovement.x = value;",
+   "m_xi_deltaMovement.x = value;\n\t\t// A purely lateral stick motion has no vertical change event.\n\t\tif (fabsf(m_xi_deltaMovement.y)<=0.001f) OnActionXIMoveY(entityId,actionId,activationMode,m_xi_deltaMovement.y);"
+  ],
+  "1592": [
+   "if(fabsf(value)>0.001 && !m_bUseXIInput)",
+   "if(m_xi_deltaMovement.len2()>0.000001f && !m_bUseXIInput)"
+  ],
+  "1596": [
+   "else if(fabsf(value)<=0.001 && m_bUseXIInput)",
+   "else if(m_xi_deltaMovement.len2()<=0.000001f && m_bUseXIInput)"
+  ]
+ },
+ "CryEngine/RenderDll/XRenderD3D9/D3DTexture.cpp": {
+  "4976": [
+   "m_pDynTexture->SetRT(0, true, 0);",
+   "#ifdef CRYENGINE_WASM\n        // Let CryEngine allocate and age the dynamic texture as usual.\n        // The adapter writes only the UV rectangle assigned to this player.\n        extern bool BrowserVideoTexture(void*,void*,int,int,int,int,float,float);\n        auto tile=m_pDynTexture;\n        auto atlas=static_cast<CTexture*>(tile->GetTexture());\n        auto gain=gEnv->pConsole->GetCVar(\"s_SFXVolume\");\n        if(!atlas || !BrowserVideoTexture(m_pVideoPlayer,atlas->GetDeviceTexture(),\n            tile->m_nX,tile->m_nY,tile->m_nWidth,tile->m_nHeight,currentTime,\n            gain?gain->GetFVal():1.0f))return false;\n#else\n        m_pDynTexture->SetRT(0, true, 0);"
+  ],
+  "4985": [
+   "m_pDynTexture->RestoreRT(0, true);",
+   "m_pDynTexture->RestoreRT(0, true);\n#endif"
+  ]
+ },
+ "Crysis/GameDll/Menus/FlashMenuObjectSingleplayer.cpp": {
+  "306": [
+   "//overwrite the last savegame with the to be loaded one",
+   "// Keep the previous recovery slot if the requested save cannot load."
+  ],
+  "307": [
+   "m_sLastSaveGame = fileName;",
+   "if (gEnv->pGame->GetIGameFramework()->LoadGame(fileName, false, true))"
+  ],
+  "308": [
+   "gEnv->pGame->GetIGameFramework()->LoadGame(fileName, false, true);",
+   "    m_sLastSaveGame = fileName;"
+  ]
+ },
+ "Crysis/GameDll/Menus/FlashMenuObject.cpp": {
+  "1157": [
+   "if(m_apFlashMenuScreens[MENUSCREEN_FRONTENDLOADING]->IsLoaded())",
+   "m_bLoadingDone = false;\n    m_bInLoading = false;\n    if(m_apFlashMenuScreens[MENUSCREEN_FRONTENDLOADING]->IsLoaded())"
+  ],
+  "3727": [
+   "const char* levelName = g_pGame->GetIGameFramework()->GetLevelName();",
+   "const char* levelName = g_pGame->GetIGameFramework()->GetLevelName();\n        const bool showCredits = levelName && CryStringUtils::stristr(levelName, \"fleet\") != 0;"
+  ],
+  "3734": [
+   "if (levelName && CryStringUtils::stristr(levelName, \"fleet\") != 0)",
+   "if (showCredits && m_pCurrentFlashMenuScreen)"
+  ]
+ },
+ "CryEngine/CrySoundSystem/ReverbManager.cpp": {
+  "49": [
+   "m_EAXOffPreset\t\t= pPropsOut;",
+   "m_EAXOffPreset = pPropsOff;"
+  ],
+  "82": [
+   "m_ReverbEnable = false;",
+   "m_ReverbEnable = false;\n        m_nLastEax = REVERB_PRESET_OFF;\n        m_pLastEAXProps = &m_EAXOffPreset;\n        extern void BrowserSendReverb(const CRYSOUND_REVERB_PROPERTIES&,bool);\n        BrowserSendReverb(m_EAXOffPreset,false);"
+  ],
+  "94": [
+   "m_vecActiveReverbPresetAreas.clear();",
+   "m_vecActiveReverbPresetAreas.clear();\n    m_bForceUnderwater = false;\n    m_bNeedUpdate = true;"
+  ],
+  "295": [
+   "LoadPresetFromXML( nodeTheme, &NewPreset );",
+   "NewPreset.EAX = CRYSOUND_REVERB_PRESET_GENERIC;\n            LoadPresetFromXML( nodeTheme, &NewPreset );"
+  ],
+  "351": [
+   "if (!m_bNeedUpdate || !m_ReverbEnable)",
+   "if ((!m_bNeedUpdate && bInside==m_bInside) || !m_ReverbEnable)"
+  ],
+  "371": [
+   "if (m_bForceUnderwater)",
+   "m_bInside = bInside;\n    // Never let an interpolated environment overwrite a loaded XML preset.\n    m_sTempEaxPreset.pReverbPreset = &m_sTempPreset;\n    m_sTempPreset.EAX = bInside ? m_EAXIndoorPreset : m_EAXOutdoorPreset;\n    if (m_bForceUnderwater)"
+  ],
+  "381": [
+   "bool Checkresults = true;",
+   "// An intermediate EAX environment has id 26, outside the preset range.\n        bool Checkresults = false;"
+  ],
+  "383": [
+   "m_bInside = bInside;",
+   ""
+  ],
+  "390": [
+   "m_sTempEaxPreset = (*It);",
+   "m_sTempPreset.EAX = It->pReverbPreset->EAX;\n                m_sTempEaxPreset.fWeight = It->fWeight;"
+  ],
+  "400": [
+   "m_sTempEaxPreset = (*It);",
+   "m_sTempPreset.EAX = It->pReverbPreset->EAX;\n                m_sTempEaxPreset.fWeight = It->fWeight;"
+  ],
+  "414": [
+   "m_sTempEaxPreset.fWeight = BlendRatio;",
+   "m_sTempEaxPreset.fWeight = SumOfWeight;"
+  ],
+  "462": [
+   "if (m_pAudioDevice)",
+   "m_pLastEAXProps = &m_sTempPreset.EAX;\n    m_nLastEax = m_bForceUnderwater ? REVERB_PRESET_UNDERWATER : REVERB_PRESET_GENERIC;\n    if (m_pAudioDevice)"
+  ],
+  "463": [
+   "{",
+   "{\n        extern void BrowserSendReverb(const CRYSOUND_REVERB_PROPERTIES&,bool);\n        BrowserSendReverb(m_sTempPreset.EAX,m_bForceUnderwater);"
+  ],
+  "484": [
+   "m_bNeedUpdate = true;",
+   "if (nFlags || m_bForceUnderwater != (nPreset==REVERB_PRESET_UNDERWATER))\n        m_bNeedUpdate = true;"
+  ],
+  "1183": [
+   "int nTemp = m_vecActiveReverbPresetAreas.size();",
+   "// A quick load may still have areas from the previous listener state.\n        m_vecActiveReverbPresetAreas.clear();"
+  ]
+ }
+}

@@ -1,0 +1,35 @@
+--- a/src/mpgame/bots/Bot.cpp
++++ b/src/mpgame/bots/Bot.cpp
+@@ -5075,6 +5075,7 @@
+ 	}
+ 
+ 	int players = 0;
++	int joined = 0;
+ 	int humans	= 0;
+ 
+ 	for ( int i = 0; i < gameLocal.numClients; i++ ) {
+@@ -5084,6 +5085,12 @@
+ 		}
+ 
+ 		players++;
++		if ( gameLocal.gameType == GAME_DM ) {
++			idPlayer *player = static_cast<idPlayer *>( ent );
++			if ( !player->IsFakeClient() && !player->spectating && gameLocal.mpGame.CanPlay( player ) ) {
++				joined++;
++			}
++		}
+ 		if ( !bots[i].IsActive() ) {
+ 			humans++;
+ 		}
+@@ -5099,6 +5106,11 @@
+ 			nextMinPlayerCheck = gameLocal.time + BOT_MINPLAYERS_BACKOFF_MSEC;
+ 		}
+ 	} else if ( players > wanted && NumBots() > 0 && humans + NumBots() > wanted ) {
++		// A DM slot exists while the new player is still on the Join menu.
++		// Keep the opponent until the remaining players can continue the match.
++		if ( gameLocal.gameType == GAME_DM && joined <= wanted ) {
++			return;
++		}
+ 		RemoveBot( NULL );
+ 	}
+ }

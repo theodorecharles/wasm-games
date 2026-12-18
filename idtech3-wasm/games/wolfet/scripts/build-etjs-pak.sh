@@ -16,6 +16,22 @@ if [ ! -d "$SOURCE" ]; then
 fi
 
 mkdir -p "$ROOT/runtime/legacy"
-rm -f "$DEST"
-(cd "$SOURCE" && zip -q -9 -r "$DEST" .)
+# ET computes its checksum over non-empty file CRCs in archive order.
+# Keep the shipped reverse lexical order and discard machine-specific ZIP
+# metadata. Never touch the checkout or truncate a previous pak on failure.
+STAGE="$(mktemp -d "$ROOT/runtime/legacy/.etjs-pak.XXXXXX")"
+trap 'find "$STAGE" -depth -delete' EXIT
+export LC_ALL=C TZ=UTC
+unset ZIPOPT ZIP
+mkdir "$STAGE/assets"
+cp -R "$SOURCE/." "$STAGE/assets/"
+(
+  cd "$STAGE/assets"
+  find . -type f -exec chmod 0644 {} + -exec touch -t 198001010000 {} +
+  find . -type f -print > "$STAGE/files"
+  sort -r "$STAGE/files" > "$STAGE/order"
+  zip -q -9 -X -D "$STAGE/etjs.pk3" -@ < "$STAGE/order"
+)
+chmod 0644 "$STAGE/etjs.pk3"
+mv "$STAGE/etjs.pk3" "$DEST"
 echo "wrote $DEST"

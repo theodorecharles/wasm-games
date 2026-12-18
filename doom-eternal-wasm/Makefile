@@ -4,7 +4,7 @@ WASM_CC ?= $(or $(wildcard .work/clang),clang)
 PORT ?= 0
 CHROME ?= google-chrome-stable
 export PYTHONDONTWRITEBYTECODE := 1
-.PHONY: status prepare verify check serve chrome-test platform
+.PHONY: status prepare verify status-gog verify-gog check serve chrome-test platform
 
 status:
 	$(PYTHON) preflight.py
@@ -15,6 +15,9 @@ prepare:
 verify:
 	$(PYTHON) preflight.py --require-install
 
+status-gog verify-gog:
+	$(PYTHON) preflight.py --gog-dir="$${GOG_DIR:?set GOG_DIR to the local GOG installation}" $(if $(filter verify-gog,$@),--require-install)
+
 .work/stream.wasm: probe/stream.c Makefile
 	mkdir -p .work
 	"$(WASM_CC)" --target=wasm64-unknown-unknown -O2 -std=c11 -Wall -Wextra -Werror \
@@ -23,7 +26,7 @@ verify:
 	  -o $@ $<
 
 check: .work/stream.wasm
-	$(NODE) --test tests/ranges.mjs tests/worker.mjs
+	$(NODE) --test tests/ranges.mjs tests/worker.mjs tests/persistent.mjs
 	$(PYTHON) -m unittest discover -v -s tests
 	$(PYTHON) -m probe.server --test "$(NODE)"
 

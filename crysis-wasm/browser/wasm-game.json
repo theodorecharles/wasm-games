@@ -1,0 +1,26 @@
+{
+  "id": "crysis",
+  "title": "Crysis",
+  "engine": "CryEngine 2",
+  "description": "Play the Island campaign or explore Village in single player.",
+  "adapter": "framework.mjs",
+  "icon": "crysis.ico",
+  "menuCursor": "browser",
+  "pointerLock": true,
+  "persistence": { "root": "/crysis/user", "namespace": "crysis" },
+  "pwa": {
+    "name": "Crysis",
+    "shortName": "Crysis",
+    "icons": [{ "src": "crysis.ico", "type": "image/x-icon", "sizes": "32x32 48x48" }]
+  },
+  "runtimeStatus": "engine",
+  "runtimeReady": true,
+  "runtime": { "script": "crysis.mjs", "wasm": "crysis.wasm" },
+  "controller": { "mode": "wasdMouse" },
+  "fullscreen": true,
+  "graphics": false,
+  "identity": false,
+  "width": 1280,
+  "height": 720,
+  "displayMode": "16:9"
+}

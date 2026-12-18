@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <atomic>
 #include <cstring>
 #include <initializer_list>
 #include "wolf-sdk-keycodes.h"
@@ -42,14 +43,29 @@ int main() {
   for(int i=0;i<7;i++) {
     std::memset((void*)Keyboard,0,sizeof(Keyboard));LastScan=0;
     WolfWasm_BrowserControllerKey(legacy[i],1);
+    WolfWebPumpKeys();
     check("controller SDK key pressed",Keyboard[native[i]]&&LastScan==native[i]);
     check("controller legacy slot not pressed",!Keyboard[legacy[i]]);
     WolfWasm_BrowserControllerKey(legacy[i],0);
+    WolfWebPumpKeys();
     check("controller SDK key released",!Keyboard[native[i]]&&LastScan==0);
   }
-  WolfWasm_BrowserControllerKey('w',1);check("controller ASCII unchanged",Keyboard['w']&&LastScan=='w');
-  WolfWasm_BrowserControllerKey('w',0);check("controller ASCII released",!Keyboard['w']&&LastScan==0);
+  WolfWasm_BrowserControllerKey('w',1);
+  WolfWebPumpKeys();
+  check("controller ASCII unchanged",Keyboard['w']&&LastScan=='w');
+  WebPhysical['w']=true;
+  WolfWasm_BrowserControllerKey('w',-1);
+  WolfWebPumpKeys();
+  check("pad disconnect leaves simultaneous physical key held",Keyboard['w']);
+  WebPhysical['w']=false;
+  WolfWasm_BrowserControllerKey('w',1);
+  WolfWasm_BrowserControllerKey('w',0);
+  WolfWebPumpKeys();
+  check("quick tap survives until worker poll",Keyboard['w']&&LastScan=='w');
+  WolfWebPumpKeys();
+  check("controller ASCII released",!Keyboard['w']&&LastScan==0);
   for(int invalid : std::initializer_list<int>{-1,0,SDLK_LAST,100000})WolfWasm_BrowserControllerKey(invalid,1);
+  WolfWebPumpKeys();
   check("invalid controller key ignored",LastScan==0);
   std::fprintf(stderr,"%d cases, %d failures\n",cases,failed);return failed?1:0;
 }

@@ -1,0 +1,57 @@
+--- a/src/net_server.c
++++ b/src/net_server.c
+@@ -1975,6 +1975,45 @@
+     }
+ }
+ 
++// The supervisor reserves the first two slots for its native bots before
++// allowing browser joins. Drones are spectators and count as humans.
++static void NET_SV_ReportAdmission(void)
++{
++    static int enabled = -1, last_humans = -1, last_bots = -1;
++    int i, humans = 0, bots = 0;
++
++    if (enabled < 0)
++    {
++        const char *fd = getenv("IDTECH1_ADMISSION_FD");
++        enabled = fd != NULL && strcmp(fd, "3") == 0;
++    }
++    if (!enabled)
++    {
++        return;
++    }
++    for (i = 0; i < MAXNETNODES; ++i)
++    {
++        if (!ClientConnected(&clients[i]))
++        {
++            continue;
++        }
++        if (i < 2 && !clients[i].drone)
++        {
++            ++bots;
++        }
++        else
++        {
++            ++humans;
++        }
++    }
++    if ((humans != last_humans || bots != last_bots)
++     && dprintf(3, "%d %d\n", humans, bots) > 0)
++    {
++        last_humans = humans;
++        last_bots = bots;
++    }
++}
++
+ // Run server code to check for new packets/send packets as the server
+ // requires
+ 
+@@ -2033,6 +2072,8 @@
+             }
+             break;
+     }
++
++    NET_SV_ReportAdmission();
+ }
+ 
+ void NET_SV_Shutdown(void)

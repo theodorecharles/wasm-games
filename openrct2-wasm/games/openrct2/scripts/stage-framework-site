@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-readonly framework_commit="ebb1ebe35ad8224a9080279a6529414db42d3284"
+readonly framework_commit="5284c74a039f7854bc791a63dabfe19678a96c7a"
 readonly framework_version="0.9.6"
 game_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 engine_root="$(cd "${game_root}/../.." && pwd)"
@@ -19,12 +19,23 @@ if [[ "$(node -p "require('$framework_root/package.json').version")" != "$framew
     printf 'wasm-game-framework package must be version %s.\n' "$framework_version" >&2
     exit 1
 fi
+if ! grep -q 'setControllerCursor' "$framework_root/dist/wasm-game-framework.js" ||
+    ! grep -q 'config.getFrameCount' "$framework_root/dist/wasm-game-framework.js" ||
+    ! grep -q 'data-shell-controller-cursor' "$framework_root/dist/wasm-game-framework.css"; then
+    printf 'OpenRCT2 needs the shared controller cursor, stylesheet and native FPS sampling.\n' >&2
+    exit 1
+fi
 for artifact in openrct2.js openrct2.wasm openrct2.data; do
     if [[ ! -s "$build_root/$artifact" ]]; then
         printf 'Missing framework runtime artifact: build-framework/%s\n' "$artifact" >&2
         exit 1
     fi
 done
+
+if ! grep -q 'openrct2Present' "$build_root/openrct2.js"; then
+    printf 'Rebuild with scripts/build-framework-runtime for the worker presentation and input changes.\n' >&2
+    exit 1
+fi
 
 rm -rf -- "$site_root"
 mkdir -p "$site_root/runtime"

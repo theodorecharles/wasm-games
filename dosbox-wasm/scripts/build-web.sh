@@ -9,7 +9,7 @@ emsdk_dir="${EMSDK_DIR:-/home/ted/emsdk}"
 framework_dir="${WASM_FRAMEWORK_DIR:-/home/ted/Development/wasm-game-framework}"
 jobs="${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf '8')}"
 required_framework_version="0.9.6"
-required_framework_commit="ebb1ebe35ad8224a9080279a6529414db42d3284"
+required_framework_commit="5284c74a039f7854bc791a63dabfe19678a96c7a"
 
 if [[ ! -f "$emsdk_dir/emsdk_env.sh" ]]; then
   printf 'Emscripten SDK environment not found at %s\n' "$emsdk_dir" >&2
@@ -68,7 +68,7 @@ fi
 
 rm -rf "$dist_dir"
 mkdir -p "$dist_dir/assets"
-cp "$build_dir/src/dosbox" "$dist_dir/dosbox.js"
+node "$repo_dir/scripts/bind-sdl.js" "$build_dir/src/dosbox" "$dist_dir/dosbox.js"
 cp "$build_dir/src/dosbox.wasm" "$dist_dir/dosbox.wasm"
 cp "$repo_dir/web/game-adapter.js" "$dist_dir/game-adapter.js"
 cp "$repo_dir/web/wasm-game.json" "$dist_dir/wasm-game.json"

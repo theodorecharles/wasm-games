@@ -13,6 +13,8 @@ patch_files=(
   "${repo_dir}/patches/crispy-websocket.patch"
   "${repo_dir}/patches/crispy-browser-sleep.patch"
   "${repo_dir}/patches/crispy-opl-browser-wait.patch"
+  "${repo_dir}/patches/crispy-browser-presentation.patch"
+  "${repo_dir}/patches/crispy-browser-mouse.patch"
 )
 
 if [[ ! -d "${source_dir}/.git" ]]; then
@@ -43,6 +45,14 @@ grep -Fq 'net_websockets_module.InitClient' "${source_dir}/src/d_loop.c"
 grep -Fq 'emscripten_sleep(timeout > 0 ? timeout : 10)' "${source_dir}/textscreen/txt_sdl.c"
 if ! git -C "${source_dir}" apply --reverse --check "${repo_dir}/patches/crispy-opl-browser-wait.patch"; then
   echo "Crispy source is missing the OPL startup wait repair; prepare a fresh source directory." >&2
+  exit 1
+fi
+if ! git -C "${source_dir}" apply --reverse --check "${repo_dir}/patches/crispy-browser-presentation.patch"; then
+  echo "Crispy source lacks immediate browser presentation. Apply patches/crispy-browser-presentation.patch to the prepared checkout." >&2
+  exit 1
+fi
+if ! git -C "${source_dir}" apply --reverse --check "${repo_dir}/patches/crispy-browser-mouse.patch"; then
+  echo "Crispy source lacks pointer motion reset on resize. Apply patches/crispy-browser-mouse.patch." >&2
   exit 1
 fi
 

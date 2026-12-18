@@ -21,9 +21,30 @@ const cssEnd = source.indexOf('",DoXHR:function', cssStart);
 if (sysStart < 0 || cssStart < 0 || cssEnd < 0) throw new Error('QuakeJS embedded launcher style seam changed.');
 source = `${source.slice(0, cssStart)}css:""${source.slice(cssEnd + 1)}`;
 
+// The framework flushes on pagehide. SDL's obsolete unload listener triggers
+// a Permissions Policy violation and can force a final native loop iteration.
+const legacyUnload = '      window.addEventListener("unload", SDL.receiveEvent);';
+if (source.split(legacyUnload).length !== 2) throw new Error('QuakeJS unload listener seam changed.');
+source = source.replace(legacyUnload, '      // Page exit is managed by the framework adapter.');
+
 const legacyMouse = `      ['mousedown', 'mouseup', 'mousemove', 'DOMMouseScroll', 'mousewheel', 'mouseout'].forEach(function(event) {\n        Module['canvas'].addEventListener(event, SDL.receiveEvent, true);\n      });\n  `;
 if (!source.includes(legacyMouse)) throw new Error('QuakeJS mouse listener seam changed.');
 source = source.replace(legacyMouse, '      // Mouse input is injected by the canonical framework adapter.\n  ');
+
+// SDL_ShowCursor is called repeatedly during the blocking map load. The old
+// Emscripten shim releases the browser lock whenever SDL asks to show a cursor,
+// undoing the user's JOIN click before the first snapshot. Only the framework
+// should change browser capture. Report the actual state to SDL callers.
+const cursorStart = '  function _SDL_ShowCursor(toggle) {';
+const cursorEnd = '\n  function _SDL_WM_GrabInput()';
+const begin = source.indexOf(cursorStart);
+const end = source.indexOf(cursorEnd, begin);
+if (begin < 0 || end <= begin || source.lastIndexOf(cursorStart) !== begin ||
+    !source.slice(begin, end).includes("Module['canvas'].exitPointerLock();") ||
+    !source.slice(begin, end).includes("Module['canvas'].requestPointerLock();")) {
+  throw new Error('QuakeJS SDL cursor seam changed.');
+}
+source = source.slice(0, begin) + cursorStart + '\n      return Browser.pointerLock ? 0 : 1;\n    }\n' + source.slice(end);
 
 // The pinned QuakeJS artifact was compiled from desktop GL code which sets
 // GL_TEXTURE_BORDER_COLOR (0x1004) for its already-clamped fog texture. WebGL
@@ -72,6 +93,30 @@ const fsRegistryAnchor = "        FS.nameTable = new Array(4096);\n  \n        F
 const fsRegistryWithBackends = "        FS.nameTable = new Array(4096);\n        FS.filesystems = { MEMFS: MEMFS, IDBFS: IDBFS };\n  \n        FS.mount(MEMFS, {}, '/');";
 if (!source.includes(fsRegistryAnchor)) throw new Error('QuakeJS filesystem registry seam changed.');
 source = source.replace(fsRegistryAnchor, fsRegistryWithBackends);
+
+// This Emscripten predates preMainLoop's return-false convention. Skip both
+// GL bookkeeping and the engine call, preserving the blocker and pause paths.
+const oldPreLoop = `        if (Module['preMainLoop']) {
+          Module['preMainLoop']();
+        }`;
+const startFrame = '        GL.newRenderingFrameStarted();';
+if (source.split(oldPreLoop).length !== 2 || source.split(startFrame).length !== 2 ||
+    source.indexOf(startFrame) > source.indexOf(oldPreLoop)) {
+  throw new Error('QuakeJS main loop seam changed.');
+}
+source = source.replace(oldPreLoop, '').replace(startFrame, `        if (Module['preMainLoop'] && Module['preMainLoop']() === false) {
+          Browser.mainLoop.scheduler();
+          return;
+        }
+${startFrame}`);
+
+// Notify only after a successful close. The adapter filters by fs_homepath
+// and queues IDBFS work outside the native write, before a possible page exit.
+const closeStream = `          FS.closeStream(stream.fd);
+        }`;
+if (source.split(closeStream).length !== 2) throw new Error('QuakeJS file close seam changed.');
+source = source.replace(closeStream, `${closeStream}
+        if ((stream.flags & 3) && Module['onFileWritten']) Module['onFileWritten'](stream.path);`);
 
 // ioquake3's glIndex_t is uint32 and it calls glDrawElements with
 // GL_UNSIGNED_INT. This old Emscripten GLImmediate bridge ignores that type,

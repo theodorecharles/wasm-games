@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-readonly framework_commit="ebb1ebe35ad8224a9080279a6529414db42d3284"
+readonly framework_commit="5284c74a039f7854bc791a63dabfe19678a96c7a"
 game_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 engine_root="$(cd "${game_root}/../.." && pwd)"
 source_root="$("${game_root}/scripts/fetch-source")"
@@ -21,6 +21,7 @@ bash -n scripts/provision-gog-volume
 node scripts/test-audio-bridge.mjs
 node scripts/test-hot-cache.mjs
 node scripts/test-installation-objects.mjs
+OPENRCT2_SOURCE_DIR="$source_root" node scripts/test-browser-input-display.mjs "$build_root"
 node --experimental-vm-modules scripts/test-public-paths.mjs
 OPENRCT2_SOURCE_DIR="$source_root" node scripts/test-bundled-object-stamps.mjs
 OPENRCT2_SOURCE_DIR="$source_root" node scripts/test-rct1-sprite-path.mjs
@@ -82,13 +83,19 @@ fi
 grep -q '"version": "0.9.6"' "$site_root/wasm-game-framework.json"
 grep -q "\"commit\": \"$framework_commit\"" "$site_root/wasm-game.json"
 grep -q '"menuCursor": "browser"' "$site_root/wasm-game.json"
-grep -q '"controller": { "mode": "disabled" }' "$site_root/wasm-game.json"
+grep -q '"mode": "custom"' "$site_root/wasm-game.json"
+grep -q 'setControllerCursor' "$site_root/wasm-game-framework.js"
+grep -q 'config.getFrameCount' "$site_root/wasm-game-framework.js"
+grep -q 'createQualityController' "$site_root/game-adapter.js"
+grep -q 'data-shell-controller-cursor' "$site_root/wasm-game-framework.css"
+grep -q 'preMainLoop' "$build_root/openrct2.js"
+grep -q 'openrct2Present' "$build_root/openrct2.js"
 grep -q 'launcherVisibleWhenReady.*false' <(tr -d '\n' < "$site_root/wasm-game-data.json")
 grep -q '"transformer"' "$site_root/wasm-game-data.json"
 grep -q 'transformOpenRctInstallers' "$site_root/media-transformer.mjs"
-if grep -Eiq 'controller(Frame|Changed)|getGamepads|gamepadconnected|gamepaddisconnected' \
+if grep -Eiq 'getGamepads|gamepadconnected|gamepaddisconnected' \
     "$site_root/game-adapter.js" "$site_root/openrct2-worker.js" "$site_root/openrct2-audio-bridge.mjs"; then
-    printf 'OpenRCT2 must not poll or map emulator-only controllers.\n' >&2
+    printf 'OpenRCT2 must use shared framework device selection and polling.\n' >&2
     exit 1
 fi
 grep -q 'EmscriptenPersistData' "$source_root/emscripten/deps.js"

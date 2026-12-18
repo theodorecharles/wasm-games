@@ -4,6 +4,7 @@ enum {SDL_KEYDOWN=2,SDL_KEYUP=3,SDL_MOUSEMOTION=4};
 struct SDL_Event {int type,key;};
 std::deque<SDL_Event> events;
 bool Keyboard[512];int LastScan,processed,WolfWasmRuntimeState;
+void WolfWebPumpKeys() {}
 int SDL_PollEvent(SDL_Event *event) {if(events.empty())return 0;*event=events.front();events.pop_front();return 1;}
 void processEvent(SDL_Event *event) {++processed;if(event->type==SDL_KEYDOWN){Keyboard[event->key]=true;LastScan=event->key;}else if(event->type==SDL_KEYUP)Keyboard[event->key]=false;}
 #include "wolf-key-pump-production.h"

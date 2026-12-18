@@ -50,6 +50,18 @@ test('released framework server executes the downstream bundle validator unchang
     assert.equal(detail.files.length, 2);
     assert.deepEqual(installedPs1.metadata, { system: 'ps1', format: 'cue', fileCount: 2 });
 
+    const matching = await install(ps1Store, [
+      { name: 'disc/second.cue', bytes: cue },
+      { name: 'disc/TRACK01.BIN', bytes: Buffer.alloc(2352) }
+    ]);
+    assert.equal((await ps1Store.detail(matching.id)).validator.version, 'console-media-bundle-v3');
+    assert.equal(matching.metadata.normalizeCue, undefined, 'the server must keep mount instructions private');
+    await assert.rejects(install(ps1Store, [
+      { name: 'disc/invalid.cue', bytes: Buffer.from(cue.toString().replace('BINARY', 'MOTOROLA')) },
+      { name: 'disc/track01.bin', bytes: Buffer.alloc(2352) }
+    ]), /BINARY/);
+    assert.equal((await ps1Store.status()).entries.length, 2);
+
     const ps2Store = createMediaLibraryStore({
       dataRoot: root, validatorRoot: path.join(repoDir, 'web'), manifest: manifests.get('ps2').mediaLibrary
     });
@@ -57,6 +69,10 @@ test('released framework server executes the downstream bundle validator unchang
     iso.set([1, 0x43, 0x44, 0x30, 0x30, 0x31, 1], 16 * 2048);
     const installedPs2 = await install(ps2Store, [{ name: 'fixture.iso', bytes: iso }]);
     assert.equal(installedPs2.metadata.system, 'ps2');
+    await assert.rejects(install(ps2Store, [
+      { name: 'truncated.iso', bytes: iso.subarray(0, 16 * 2048 + 7) }
+    ]), /complete 2048-byte sectors/);
+    assert.equal((await ps2Store.status()).entries.length, 1);
     assert.equal(ps2Store.manifest.maxBrowserCacheBytes, 0,
       'server installation must not weaken the PS2 browser random-access gate');
   } finally {

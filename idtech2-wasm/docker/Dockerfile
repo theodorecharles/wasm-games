@@ -24,6 +24,7 @@ COPY game-site/ /opt/game-site/
 COPY server/ /opt/idtech2-server/
 COPY frikbot/ /opt/frikbot/
 COPY 3zb2/ /opt/3zb2/
+COPY q2ded /usr/lib/yamagi-quake2/q2ded
 
 RUN cd /opt/idtech2-server && npm ci --omit=dev --ignore-scripts && \
     test "$(node -p "require('/opt/wasm-game-framework/package.json').version")" = "0.9.6" && \

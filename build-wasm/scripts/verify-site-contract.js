@@ -8,7 +8,7 @@ const path = require('node:path');
 
 const repo = path.resolve(__dirname, '..');
 const web = path.join(repo, 'web');
-const dist = path.join(repo, '.work', 'build', 'dist');
+const dist = path.join(process.env.BUILD_WASM_BUILD_DIR || path.join(repo, '.work', 'build'), 'dist');
 const framework = process.env.WASM_FRAMEWORK_DIR
   ? path.resolve(process.env.WASM_FRAMEWORK_DIR)
   : path.resolve(repo, '../..', 'wasm-game-framework');
@@ -17,7 +17,7 @@ const data = JSON.parse(fs.readFileSync(path.join(web, 'wasm-game-data.json'), '
 const variants = ['blood', 'duke3d'];
 
 assert.equal(JSON.parse(fs.readFileSync(path.join(framework, 'package.json'), 'utf8')).version, '0.9.6');
-assert.equal(childProcess.execFileSync('git', ['-C', framework, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), 'ebb1ebe35ad8224a9080279a6529414db42d3284');
+assert.equal(childProcess.execFileSync('git', ['-C', framework, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), '5284c74a039f7854bc791a63dabfe19678a96c7a');
 assert.equal(fs.existsSync(path.join(framework, 'dist', 'wasm-game-framework.js')), true);
 assert.equal(fs.existsSync(path.join(framework, 'dist', 'wasm-game-bootstrap.js')), true);
 assert.equal(fs.existsSync(path.join(framework, 'dist', 'wolfwasm-shell.js')), false);
@@ -54,9 +54,12 @@ for (const key of variants) {
   assert.equal(variant.nativeManaged, false);
   assert.equal(variant.syncBackbuffer, false);
   assert.equal(variant.pixelated, true);
-  assert.equal(variant.fps, false);
-  assert.equal(variant.dynamicQuality, false);
-  assert.equal(variant.controller.mode, 'disabled');
+  assert.equal(variant.fps, true);
+  assert.deepEqual(variant.fpsTargets, [30, 60, 90, 120, 144]);
+  assert.ok(variant.fpsTargets.includes(variant.defaultFps));
+  assert.equal(variant.dynamicQuality, true);
+  assert.equal(variant.defaultDynamicQuality, false);
+  assert.equal(variant.controller.mode, 'wasdMouse');
   assert.deepEqual(variant.profiles.map(profile => profile.value), ['classic', 'modernized']);
   assert.equal(variant.graphics, true);
   assert.equal(variant.advanced, true, 'the containing Advanced section must expose the selector');
@@ -119,4 +122,4 @@ for (const source of [bloodAdapter, dukeAdapter]) {
   assert.match(source, /preservePaths: true/);
 }
 
-console.log('Verified framework 0.9.6, persistence, disabled controllers, cursor policy, family dispatch, Classic/Modernized profiles for both games, PWA metadata, and exact data contracts.');
+console.log('Verified framework 0.9.6, persistence, native controller mapping, cursor policy, family dispatch, Classic/Modernized profiles for both games, PWA metadata, and exact data contracts.');

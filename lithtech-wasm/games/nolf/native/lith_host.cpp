@@ -8,6 +8,7 @@ typedef int LTBOOL;
 #include "lith_rez.h"
 #include "rez_probe.h"
 #include "world_v66.h"
+#include "world_render.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,7 +21,7 @@ typedef int LTBOOL;
 
 static constexpr int kWidth = 640;
 static constexpr int kHeight = 480;
-static constexpr uint32_t kInk = 0xff80e0c0u;
+static constexpr uint32_t kInk = 0xff441c15u;
 static constexpr uint32_t kInkSel = 0xff40ffffu;
 
 enum HostState {
@@ -33,7 +34,8 @@ enum HostState {
   kCrashed = 6
 };
 
-enum Screen { kSplash = 0, kMain = 1, kSingle = 2, kNotice = 3 };
+enum Screen { kSplash = 0, kMain = 1, kSingle = 2, kNotice = 3, kPause = 4, kLevels = 5 };
+static constexpr int kPageSize = 7;
 
 struct MissionInfo {
   std::string tag;
@@ -49,6 +51,9 @@ struct Host {
   int cursor = 0;
   Screen back_screen = kMain;
   std::string data_dir;
+  std::string save_path;
+  int save_serial = 0;
+  int save_errors = 0;
   std::string missions_text;
   std::string weapons_text;
   MissionInfo mission;
@@ -61,13 +66,19 @@ struct Host {
   LithImage mainmenu;
   LithImage logo;
   LithImage operative;
+  LithImage henchmen;
   LithImage mission_photo;
-  LithImage font;
-  LithImage floor_tex;
+  LithFont font;
+  std::vector<LithImage> textures;
   std::string menu_art = "none";
   std::string notice;
   LithRez rez;
   WorldV66 world;
+  std::vector<std::string> levels;
+  std::string current_level;
+  int level_page = 0;
+  bool free_camera = false;
+  float spawn_x = 0, spawn_eye = 0, spawn_z = 0;
   float px = 0, py = 64, pz = 0;
   float yaw = 0, pitch = 0;
   uint32_t controls = 0;
@@ -142,6 +153,8 @@ static const char *art_name() {
     case kMain: return "main";
     case kSingle: return "single";
     case kNotice: return "notice";
+    case kPause: return "pause";
+    case kLevels: return "levels";
   }
   return "none";
 }
@@ -158,14 +171,14 @@ static void show_notice(const char *text, Screen back) {
   show(kNotice, 0);
 }
 
-static void load_menu_art(const LithRez &rez) {
+static bool load_menu_art(const LithRez &rez) {
   std::string bytes;
   if (rez.read_path("MENU/ART/SPLASH", "PCX", &bytes) &&
       lith_decode_pcx(bytes, &g.splash) && g.splash.w >= 320) {
     g.menu_art = "splash";
   }
   bytes.clear();
-  if (rez.read_path("MENU/SPRTEX/MAINMENU1", "DTX", &bytes)) {
+  if (rez.read_path("MENU/SPRTEX/BRIEFINGBACKGROUND", "DTX", &bytes)) {
     lith_decode_dtx32(bytes, &g.mainmenu);
   }
   bytes.clear();
@@ -177,10 +190,11 @@ static void load_menu_art(const LithRez &rez) {
     lith_decode_dtx32(bytes, &g.operative);
   }
   bytes.clear();
-  if (rez.read_path("INTERFACE/FONTS/FONT_TITLE", "PCX", &bytes)) {
-    lith_decode_pcx(bytes, &g.font);
-  }
-  if (g.menu_art == "none" && g.mainmenu.w > 0) g.menu_art = "main";
+  if (rez.read_path("MENU/SPRTEX/HENCHMEN","DTX",&bytes))
+    lith_decode_dtx32(bytes,&g.henchmen);
+  return g.menu_art == "splash" && !g.mainmenu.rgba.empty() &&
+         rez.read_path("INTERFACE/FONTS/FONT_TITLE","PCX",&bytes) &&
+         lith_decode_font(bytes,&g.font);
 }
 
 extern "C" int lith_host_init(const char *data_dir) {
@@ -201,18 +215,25 @@ extern "C" int lith_host_init(const char *data_dir) {
     g.state = kCrashed;
     return 0;
   }
-  load_menu_art(g.rez);
-  {
-    std::string dtx;
-    if (g.rez.read_path("TEX/WOOD/WD04/WD0200", "DTX", &dtx) ||
-        g.rez.read_path("TEX/WOOD/WD01/WD0004", "DTX", &dtx)) {
-      lith_decode_dtx32(dtx, &g.floor_tex);
-    }
-  }
+  if (!load_menu_art(g.rez)) { g.state = kCrashed; return 0; }
 
   const auto mission1 = parse_mission(g.missions_text, "Mission1");
   const auto mission0 = parse_mission(g.missions_text, "Mission0");
   g.mission = !mission1.weapons.empty() ? mission1 : mission0;
+  const auto *first = g.rez.find(g.mission.level0.c_str(),"DAT");
+  if (!first) { g.state = kCrashed; return 0; }
+  g.mission.level0 = first->path;
+  for (const auto &entry : g.rez.items())
+    if (entry.type == LithRez::type_from_str("DAT") && entry.path.find("WORLDS/")==0)
+      g.levels.push_back(entry.path);
+  // Keep the main and training levels together before the bonus and
+  // multiplayer maps. Use the archive paths, never guessed filenames.
+  std::sort(g.levels.begin(),g.levels.end(),[](const auto &a,const auto &b) {
+    const auto depthA = std::count(a.begin(),a.end(),'/');
+    const auto depthB = std::count(b.begin(),b.end(),'/');
+    return depthA == depthB ? a < b : depthA < depthB;
+  });
+  if (g.levels.empty()) { g.state = kCrashed; return 0; }
   if (!g.mission.weapons.empty()) {
     const auto comma = g.mission.weapons.find(',');
     g.weapon_name = g.mission.weapons.substr(0, comma);
@@ -243,8 +264,114 @@ extern "C" void lith_host_shutdown(void) { g = Host{}; }
 
 extern "C" int lith_host_state(void) { return g.state; }
 
+extern "C" int lith_host_texture_count(void) {
+  return std::count_if(g.textures.begin(), g.textures.end(),
+                       [](const auto &image){ return !image.rgba.empty(); });
+}
+
+extern "C" void lith_host_set_save_path(const char *path) {
+  g.save_path = path ? path : "";
+}
+
+extern "C" int lith_host_save_serial(void) { return g.save_serial; }
+extern "C" int lith_host_save_errors(void) { return g.save_errors; }
+
+static void resume() {
+  g.state = kGameplay;
+  g.controls = 0;
+  g.menu_art = "world";
+}
+
+static bool load_world(const std::string &level, const float *camera = nullptr) {
+  const auto fits = [camera](const WorldV66 &w) {
+    return !camera || (camera[0] >= w.minx && camera[0] <= w.maxx &&
+                       camera[1] >= w.miny && camera[1] <= w.maxy &&
+                       camera[2] >= w.minz && camera[2] <= w.maxz);
+  };
+  if (g.world.ok && g.current_level == level) return fits(g.world);
+  std::string dat;
+  WorldV66 world;
+  if (!g.rez.read_path(level.c_str(), "DAT", &dat) ||
+      !world_v66_load(dat,&world) || !fits(world)) return false;
+  g.world = std::move(world);
+  g.current_level = level;
+  g.spawn_x = g.world.start_x;
+  g.spawn_eye = g.world.start_y+41; // PlayerShared.h, non-scuba offset
+  g.spawn_z = g.world.start_z;
+  // The static viewer has no moving platforms. A start with no supporting
+  // floor uses a free camera at the authored coordinates.
+  g.free_camera = !world_v66_place(g.world,g.spawn_x,g.spawn_eye,g.spawn_z);
+  g.textures.clear();
+  g.textures.resize(g.world.textures.size());
+  for (size_t i=0; i<g.world.textures.size(); ++i) {
+    std::string dtx;
+    if (g.rez.read_path(g.world.textures[i].c_str(), "DTX", &dtx))
+      lith_decode_dtx32(dtx, &g.textures[i]);
+  }
+  return true;
+}
+
+static float opening_yaw() {
+  // Some starts face a scripted scene or the sky. When the authored view
+  // shows too little static geometry, turn toward the surrounding map.
+  constexpr int w=80, h=60;
+  uint32_t sample[w*h];
+  const auto coverage = [&](float yaw) {
+    render_v66(g.world,g.textures,g.px,g.py,g.pz,yaw,0,sample,w,h);
+    int lit=0, detail=0;
+    int previous=0;
+    for (auto pixel : sample) {
+      const int brightness = (pixel&255)+((pixel>>8)&255)+((pixel>>16)&255);
+      if (pixel != 0xff76665cu && brightness>12) {
+        ++lit;
+        if (std::abs(brightness-previous)>8) ++detail;
+      }
+      previous=brightness;
+    }
+    return lit+detail;
+  };
+  float result = g.world.start_yaw;
+  int best = coverage(result);
+  if (best >= w*h/3) return result;
+  for (int i=1; i<8; ++i) {
+    const float yaw=g.world.start_yaw+i*.78539816f;
+    const int score=coverage(yaw);
+    if (score>best) { best=score; result=yaw; }
+  }
+  return result;
+}
+
+static void explore(const std::string &level) {
+  if (!load_world(level)) {
+    show_notice("Cannot open level.",g.screen);
+    return;
+  }
+  g.px = g.spawn_x;
+  g.py = g.spawn_eye;
+  g.pz = g.spawn_z;
+  g.yaw = opening_yaw();
+  g.pitch = 0;
+  resume();
+}
+
+static int pages() { return (int(g.levels.size()) + kPageSize - 1)/kPageSize; }
+static int page_count() { return std::min(kPageSize,int(g.levels.size())-g.level_page*kPageSize); }
+
 static int confirm() {
-  if (g.state != kMenu) return 0;
+  if (g.state != kMenu && g.state != kPaused) return 0;
+  if (g.screen == kPause) {
+    if (g.cursor == 0) resume();
+    else if (g.cursor == 1) {
+      if (lith_host_save(g.save_path.c_str())) resume();
+      else show_notice("Cannot save view.", kPause);
+    } else if (g.cursor == 2) {
+      if (!lith_host_load(g.save_path.c_str())) show_notice("No saved view.", kPause);
+    } else {
+      g.state = kMenu;
+      show(kMain);
+    }
+    return 1;
+  }
   if (g.screen == kSplash) {
     show(kMain, 0);
     return 1;
@@ -255,45 +382,32 @@ static int confirm() {
       return 1;
     }
     if (g.cursor == 1) {
-      show_notice("No save game to continue.", kMain);
+      if (!lith_host_load(g.save_path.c_str())) show_notice("No saved view.", kMain);
       return 1;
     }
     if (g.cursor == 2) {
-      show_notice("Multiplayer needs the LithTech net host.", kMain);
+      show_notice("WASD WALK\nSHIFT RUN\nF6 SAVE VIEW\nF9 RESTORE VIEW\nESC PAUSE", kMain);
       return 1;
     }
-    if (g.cursor == 3) {
-      show_notice("Options need the LithTech 2.1 client shell.", kMain);
-      return 1;
-    }
+    show(kSplash);
     return 1;
   }
   if (g.screen == kSingle) {
-    if (g.cursor == 0) {
-      std::string level = g.mission.level0.empty() ? "Worlds/M01S01" : g.mission.level0;
-      std::string dat;
-      if (!g.rez.read_path(level.c_str(), "DAT", &dat)) {
-        g.rez.read_path("WORLDS/M01S01", "DAT", &dat);
-      }
-      if (dat.empty() || !world_v66_load(dat, &g.world)) {
-        show_notice("Could not load Worlds/M01S01.DAT", kSingle);
-        return 1;
-      }
-      g.px = g.world.start_x;
-      g.py = g.world.start_y + 48;
-      g.pz = g.world.start_z;
-      g.yaw = g.world.start_yaw;
-      g.pitch = 0;
-      g.controls = 0;
-      g.state = kGameplay;
-      g.menu_art = "world";
-      return 1;
+    if (g.cursor == 0) explore(g.mission.level0);
+    else if (g.cursor == 1) show(kLevels);
+    else if (g.cursor == 2) {
+      if (!lith_host_load(g.save_path.c_str())) show_notice("No saved view.", kSingle);
+    } else show(kMain, 0);
+    return 1;
+  }
+  if (g.screen == kLevels) {
+    const int count = page_count();
+    if (g.cursor < count) explore(g.levels[g.level_page*kPageSize+g.cursor]);
+    else if (g.cursor == count+2) show(kSingle,1);
+    else {
+      g.level_page = (g.level_page+pages()+(g.cursor == count ? 1 : -1))%pages();
+      show(kLevels);
     }
-    if (g.cursor == 1) {
-      show_notice("Load game needs the LithTech 2.1 host.", kSingle);
-      return 1;
-    }
-    show(kMain, 0);
     return 1;
   }
   if (g.screen == kNotice) {
@@ -307,24 +421,42 @@ extern "C" int lith_host_confirm(void) { return confirm(); }
 
 extern "C" int lith_host_new_game(void) { return confirm(); }
 
+static int menu_rows() {
+  if (g.state != kMenu && g.state != kPaused) return 0;
+  if (g.screen == kMain) return 4;
+  if (g.screen == kSingle) return 4;
+  if (g.screen == kLevels) return page_count()+3;
+  if (g.screen == kPause) return 4;
+  return 0;
+}
+
+extern "C" int lith_host_menu_point(int x, int y) {
+  if (g.state != kMenu && g.state != kPaused) return 0;
+  if (g.screen == kSplash || g.screen == kNotice) return 1;
+  if (x < 46 || x >= (g.screen == kLevels ? 510 : 300) ||
+      y < 142 || y >= 142 + menu_rows()*32) return 0;
+  g.cursor = (y-142)/32;
+  return 1;
+}
+
 extern "C" void lith_host_menu_move(int delta) {
-  if (g.state != kMenu || delta == 0) return;
-  int n = 0;
-  if (g.screen == kMain) n = 5;
-  else if (g.screen == kSingle) n = 3;
-  else return;
+  const int n = menu_rows();
+  if (!n || delta == 0) return;
   g.cursor = (g.cursor + delta) % n;
   if (g.cursor < 0) g.cursor += n;
 }
 
 extern "C" void lith_host_back(void) {
   if (g.state == kGameplay) {
-    g.state = kMenu;
-    show(kSingle, 0);
+    g.controls = 0;
+    g.state = kPaused;
+    show(kPause);
     return;
   }
-  if (g.state != kMenu) return;
+  if (g.state == kPaused && g.screen == kPause) { resume(); return; }
+  if (g.state != kMenu && g.state != kPaused) return;
   if (g.screen == kNotice) show(g.back_screen, 0);
+  else if (g.screen == kLevels) show(kSingle,1);
   else if (g.screen == kSingle) show(kMain, 0);
   else if (g.screen == kMain) show(kSplash);
 }
@@ -343,13 +475,17 @@ extern "C" void lith_host_tick(float dt) {
   if (g.controls & 4) { mx += rx; mz += rz; }
   if (g.controls & 8) { mx -= rx; mz -= rz; }
   const float mag = std::sqrt(mx * mx + mz * mz);
-  if (mag > 0) {
-    g.px += mx / mag * speed * dt;
-    g.pz += mz / mag * speed * dt;
+  if (!(mag > 0 && dt > 0)) return;
+  const float distance = speed*dt/mag;
+  if (g.free_camera) {
+    const float forward = (mx*fx+mz*fz);
+    const float flat = forward*(std::cos(g.pitch)-1);
+    g.px = std::clamp(g.px+(mx+flat*fx)*distance,g.world.minx,g.world.maxx);
+    g.py = std::clamp(g.py+forward*std::sin(g.pitch)*distance,g.world.miny,g.world.maxy);
+    g.pz = std::clamp(g.pz+(mz+flat*fz)*distance,g.world.minz,g.world.maxz);
+  } else {
+    world_v66_walk(g.world,g.px,g.py,g.pz,mx*distance,mz*distance);
   }
-  g.px = std::min(g.world.maxx - 24, std::max(g.world.minx + 24, g.px));
-  g.pz = std::min(g.world.maxz - 24, std::max(g.world.minz + 24, g.pz));
-  g.py = g.world.start_y + 48;
 }
 
 extern "C" void lith_host_look(float yaw_delta, float pitch_delta) {
@@ -361,64 +497,102 @@ extern "C" void lith_host_look(float yaw_delta, float pitch_delta) {
 }
 
 extern "C" void lith_host_set_controls(uint32_t flags) { g.controls = flags; }
-extern "C" int lith_host_fire(void) { return 0; }
-extern "C" int lith_host_gadget(void) { return 0; }
 
 extern "C" float lith_host_player_x(void) { return g.px; }
 extern "C" float lith_host_player_y(void) { return g.py; }
 extern "C" float lith_host_player_z(void) { return g.pz; }
 extern "C" float lith_host_player_yaw(void) { return g.yaw; }
 extern "C" float lith_host_player_pitch(void) { return g.pitch; }
-extern "C" float lith_host_player_health(void) { return 100; }
-extern "C" float lith_host_enemy_health(void) { return 0; }
-extern "C" int lith_host_enemy_alert(void) { return 0; }
-extern "C" int lith_host_enemy_dead(void) { return 0; }
-extern "C" int lith_host_player_dead(void) { return 0; }
 extern "C" int lith_host_objectives_total(void) { return g.objectives_total; }
-extern "C" int lith_host_objectives_done(void) { return 0; }
-extern "C" int lith_host_mission_failed(void) { return 0; }
-extern "C" int lith_host_mission_success(void) { return 0; }
 extern "C" float lith_host_weapon_damage(void) { return g.weapon_damage; }
 extern "C" const char *lith_host_weapon_name(void) { return g.weapon_name.c_str(); }
 extern "C" const char *lith_host_gadget_name(void) { return g.gadget_name.c_str(); }
-extern "C" const char *lith_host_mission_level(void) { return g.mission.level0.c_str(); }
+extern "C" const char *lith_host_mission_level(void) {
+  return g.current_level.empty() ? g.mission.level0.c_str() : g.current_level.c_str();
+}
+extern "C" int lith_host_level_count(void) { return int(g.levels.size()); }
 extern "C" uint32_t lith_host_last_crc(void) { return g.last_crc; }
 extern "C" int lith_host_frame_width(void) { return kWidth; }
 extern "C" int lith_host_frame_height(void) { return kHeight; }
 extern "C" const char *lith_host_menu_art(void) { return g.menu_art.c_str(); }
 
-extern "C" int lith_host_save(const char *) { return 0; }
-extern "C" int lith_host_load(const char *) { return 0; }
+// This is a DAT viewer bookmark. It deliberately uses its own format and
+// filename so it cannot be mistaken for, or replace, a retail campaign save.
+struct View {
+  char magic[8];
+  uint32_t level;
+  float x, y, z, yaw, pitch;
+  uint32_t checksum;
+};
+static uint32_t level_id(const std::string &level) {
+  return nolf_crc32(reinterpret_cast<const uint8_t *>(level.data()),level.size());
+}
+extern "C" int lith_host_save(const char *path) {
+  if ((g.state != kGameplay && g.state != kPaused) || !path || !*path) return 0;
+  View view = {"LT66V1", level_id(g.current_level), g.px, g.py, g.pz, g.yaw, g.pitch, 0};
+  view.checksum = nolf_crc32(reinterpret_cast<const uint8_t *>(&view), offsetof(View, checksum));
+  const std::string tmp = std::string(path) + ".tmp";
+  FILE *f = std::fopen(tmp.c_str(), "wb");
+  if (!f) { ++g.save_errors; return 0; }
+  const bool written = std::fwrite(&view, sizeof(view), 1, f) == 1;
+  if (std::fclose(f) != 0 || !written || std::rename(tmp.c_str(),path) != 0) {
+    std::remove(tmp.c_str());
+    ++g.save_errors;
+    return 0;
+  }
+  ++g.save_serial;
+  return 1;
+}
+
+extern "C" int lith_host_load(const char *path) {
+  if (!path || !*path || g.mission.level0.empty()) return 0;
+  FILE *f = std::fopen(path, "rb");
+  if (!f) return 0;
+  View view = {};
+  const bool read = std::fread(&view, sizeof(view), 1, f) == 1 && std::fgetc(f) == EOF;
+  std::fclose(f);
+  if (!read || std::memcmp(view.magic,"LT66V1",7) ||
+      nolf_crc32(reinterpret_cast<const uint8_t *>(&view), offsetof(View,checksum)) != view.checksum ||
+      !std::isfinite(view.yaw) || !std::isfinite(view.pitch) || std::fabs(view.pitch) > 1.2f)
+    return 0;
+  const auto level = std::find_if(g.levels.begin(),g.levels.end(),
+                                 [&view](const auto &path){ return level_id(path) == view.level; });
+  const float point[] = {view.x,view.y,view.z};
+  if (level == g.levels.end() || !load_world(*level,point)) return 0;
+  g.px = view.x; g.py = view.y; g.pz = view.z;
+  g.yaw = view.yaw; g.pitch = view.pitch;
+  resume();
+  return 1;
+}
 
 static uint32_t pack(int r, int gch, int b) {
   return uint32_t(r) | (uint32_t(gch) << 8) | (uint32_t(b) << 16) | 0xff000000u;
 }
 
 static void draw_chrome(uint32_t *pixels, int width, int height) {
-  if (g.mainmenu.w > 0) lith_scale_blit(pixels, width, height, g.mainmenu);
-  else {
-    for (int i = 0; i < width * height; ++i) pixels[i] = pack(220, 140, 20);
-  }
+  lith_scale_blit(pixels, width, height, g.mainmenu);
+  if (g.screen == kLevels) return;
   if (g.logo.w > 0) {
-    lith_blit(pixels, width, height, g.logo, width - g.logo.w - 8, 8, true);
+    lith_blit(pixels, width, height, g.logo, width - g.logo.w - 36, -12, true);
   }
   if (g.operative.w > 0) {
-    lith_blit(pixels, width, height, g.operative, width - g.operative.w - 24, 200, true);
+    lith_blit(pixels, width, height, g.operative, width - g.operative.w - 36, -16, false);
   }
+  lith_blit(pixels,width,height,g.henchmen,width-g.henchmen.w-36,205,false);
 }
 
 static void item(uint32_t *pixels, int width, int height, const char *label, int x, int y,
                  int index) {
   const uint32_t color = index == g.cursor ? kInkSel : kInk;
   if (index == g.cursor) {
-    lith_fill(pixels, width, height, x - 8, y - 2, 220, 22, pack(40, 30, 8));
+    lith_fill(pixels, width, height, x - 8, y - 6, g.screen == kLevels ? 464 : 250, 32, kInk);
   }
-  lith_draw_text(pixels, width, height, g.font, label, x, y, color);
+  lith_draw_text(pixels, width, height, g.font, label, x, y-6, color);
 }
 
 static void draw_notice(uint32_t *pixels, int width, int height) {
   draw_chrome(pixels, width, height);
-  lith_fill(pixels, width, height, 40, 130, 360, 180, pack(16, 12, 8));
+  lith_fill(pixels, width, height, 40, 130, 310, 180, pack(255,235,170));
   if (g.mission_photo.w > 0) {
     lith_blit(pixels, width, height, g.mission_photo, 400, 140, false);
   }
@@ -427,7 +601,7 @@ static void draw_notice(uint32_t *pixels, int width, int height) {
   for (size_t i = 0; i <= g.notice.size(); ++i) {
     if (i == g.notice.size() || g.notice[i] == '\n') {
       lith_draw_text(pixels, width, height, g.font, line.c_str(), 52, y, kInk);
-      y += 22;
+      y += 30;
       line.clear();
     } else {
       line.push_back(g.notice[i]);
@@ -435,94 +609,10 @@ static void draw_notice(uint32_t *pixels, int width, int height) {
   }
 }
 
-static void fill_tri(uint32_t *pix, float *zbuf, int w, int h, const float sx[3],
-                     const float sy[3], const float sz[3], uint32_t color) {
-  int minx = std::max(0, (int)std::floor(std::min(std::min(sx[0], sx[1]), sx[2])));
-  int maxx = std::min(w - 1, (int)std::ceil(std::max(std::max(sx[0], sx[1]), sx[2])));
-  int miny = std::max(0, (int)std::floor(std::min(std::min(sy[0], sy[1]), sy[2])));
-  int maxy = std::min(h - 1, (int)std::ceil(std::max(std::max(sy[0], sy[1]), sy[2])));
-  const float a = (sy[1] - sy[2]) * (sx[0] - sx[2]) + (sx[2] - sx[1]) * (sy[0] - sy[2]);
-  if (std::fabs(a) < 1e-3f) return;
-  const float ia = 1.0f / a;
-  for (int y = miny; y <= maxy; ++y) {
-    for (int x = minx; x <= maxx; ++x) {
-      const float px = x + 0.5f, py = y + 0.5f;
-      const float w0 = ((sy[1] - sy[2]) * (px - sx[2]) + (sx[2] - sx[1]) * (py - sy[2])) * ia;
-      const float w1 = ((sy[2] - sy[0]) * (px - sx[2]) + (sx[0] - sx[2]) * (py - sy[2])) * ia;
-      const float w2 = 1.0f - w0 - w1;
-      if (w0 < 0 || w1 < 0 || w2 < 0) continue;
-      const float z = w0 * sz[0] + w1 * sz[1] + w2 * sz[2];
-      if (z < 8.0f) continue;
-      const int i = y * w + x;
-      if (z >= zbuf[i]) continue;
-      zbuf[i] = z;
-      pix[i] = color;
-    }
-  }
-}
-
-static bool project(float x, float y, float z, int w, int h, float *ox, float *oy,
-                    float *oz) {
-  const float s = std::sin(g.yaw), c = std::cos(g.yaw);
-  const float cx = x - g.px, cy = y - g.py, cz = z - g.pz;
-  const float rx = cx * c - cz * s;
-  float rz = cx * s + cz * c;
-  const float sp = std::sin(g.pitch), cp = std::cos(g.pitch);
-  const float ry = cy * cp - rz * sp;
-  rz = cy * sp + rz * cp;
-  if (rz < 8.0f) return false;
-  const float f = w * 0.72f;
-  *ox = w * 0.5f + rx * f / rz;
-  *oy = h * 0.5f - ry * f / rz;
-  *oz = rz;
-  return true;
-}
-
-static void render_world(uint32_t *pixels, int width, int height) {
-  const uint32_t sky = pack(92, 102, 118);
-  for (int i = 0; i < width * height; ++i) pixels[i] = sky;
-  std::vector<float> zbuf(size_t(width) * size_t(height), 1.0e9f);
-  const float lx = 0.35f, ly = 0.85f, lz = 0.4f;
-  for (const auto &t : g.world.tris) {
-    float e1x = t.x[1] - t.x[0], e1y = t.y[1] - t.y[0], e1z = t.z[1] - t.z[0];
-    float e2x = t.x[2] - t.x[0], e2y = t.y[2] - t.y[0], e2z = t.z[2] - t.z[0];
-    float nx = e1y * e2z - e1z * e2y;
-    float ny = e1z * e2x - e1x * e2z;
-    float nz = e1x * e2y - e1y * e2x;
-    const float nl = std::sqrt(nx * nx + ny * ny + nz * nz);
-    if (nl < 1e-4f) continue;
-    nx /= nl;
-    ny /= nl;
-    nz /= nl;
-    const float to_cx = g.px - t.x[0], to_cy = g.py - t.y[0], to_cz = g.pz - t.z[0];
-    if (nx * to_cx + ny * to_cy + nz * to_cz <= 0) continue;
-    float sx[3], sy[3], sz[3];
-    bool ok = true;
-    for (int i = 0; i < 3; ++i) {
-      if (!project(t.x[i], t.y[i], t.z[i], width, height, &sx[i], &sy[i], &sz[i])) {
-        ok = false;
-        break;
-      }
-    }
-    if (!ok) continue;
-    float shade = 0.22f + 0.78f * std::max(0.0f, nx * lx + ny * ly + nz * lz);
-    int r = int(40 + 90 * shade + 40 * (ny * 0.5f + 0.5f));
-    int gc = int(36 + 80 * shade + 20 * (ny * 0.5f + 0.5f));
-    int b = int(30 + 60 * shade);
-    if (r > 255) r = 255;
-    if (gc > 255) gc = 255;
-    if (b > 255) b = 255;
-    fill_tri(pixels, zbuf.data(), width, height, sx, sy, sz, pack(r, gc, b));
-  }
-  lith_fill(pixels, width, height, 0, height - 28, width, 28, pack(10, 8, 6));
-  lith_draw_text(pixels, width, height, g.font, "MISFORTUNE IN MOROCCO", 8, height - 24,
-                 kInk);
-}
-
 extern "C" void lith_host_render(uint32_t *pixels, int width, int height) {
   if (!pixels || width < 2 || height < 2) return;
   if (g.state == kGameplay) {
-    render_world(pixels, width, height);
+    render_v66(g.world, g.textures, g.px, g.py, g.pz, g.yaw, g.pitch, pixels, width, height);
     return;
   }
   if (g.screen == kSplash && g.splash.w > 0) {
@@ -543,15 +633,37 @@ extern "C" void lith_host_render(uint32_t *pixels, int width, int height) {
     // Official FolderMain positions from Attributes/Layout.txt.
     item(pixels, width, height, "Single player", 54, 148, 0);
     item(pixels, width, height, "Continue", 54, 180, 1);
-    item(pixels, width, height, "Multiplayer", 54, 212, 2);
-    item(pixels, width, height, "Options", 54, 244, 3);
-    item(pixels, width, height, "Quit", 54, 276, 4);
+    item(pixels, width, height, "Controls", 54, 212, 2);
+    item(pixels, width, height, "Back", 54, 244, 3);
     return;
   }
   if (g.screen == kSingle) {
     lith_draw_text(pixels, width, height, g.font, "SINGLE PLAYER", 52, 18, kInk);
-    item(pixels, width, height, "Select mission", 54, 148, 0);
-    item(pixels, width, height, "Load game", 54, 180, 1);
-    item(pixels, width, height, "Back", 54, 212, 2);
+    item(pixels, width, height, "Explore level", 54, 148, 0);
+    item(pixels, width, height, "Choose level", 54, 180, 1);
+    item(pixels, width, height, "Restore view", 54, 212, 2);
+    item(pixels, width, height, "Back", 54, 244, 3);
+  }
+  if (g.screen == kLevels) {
+    const std::string title = "LEVELS " + std::to_string(g.level_page+1) + "/" + std::to_string(pages());
+    lith_draw_text(pixels,width,height,g.font,title.c_str(),52,18,kInk);
+    const int count = page_count();
+    lith_fill(pixels,width,height,38,136,480,(count+3)*32+12,pack(255,235,170));
+    for (int i=0; i<count; ++i) {
+      const auto &path = g.levels[g.level_page*kPageSize+i];
+      std::string name = path.substr(path.find_last_of('/')+1,25);
+      std::replace(name.begin(),name.end(),'_',' ');
+      item(pixels,width,height,name.c_str(),54,148+i*32,i);
+    }
+    item(pixels,width,height,"Next page",54,148+count*32,count);
+    item(pixels,width,height,"Previous page",54,180+count*32,count+1);
+    item(pixels,width,height,"Back",54,212+count*32,count+2);
+  }
+  if (g.screen == kPause) {
+    lith_draw_text(pixels,width,height,g.font,g.free_camera ? "FREE CAMERA" : "WALK",52,18,kInk);
+    item(pixels, width, height, "Resume", 54, 148, 0);
+    item(pixels, width, height, "Save view", 54, 180, 1);
+    item(pixels, width, height, "Restore view", 54, 212, 2);
+    item(pixels, width, height, "Main menu", 54, 244, 3);
   }
 }

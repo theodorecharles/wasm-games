@@ -5,11 +5,13 @@ import path from 'node:path';
 import vm from 'node:vm';
 
 const site = path.resolve(process.argv[2] || new URL('../build/site', import.meta.url).pathname);
+const sources = new URL('../site/', import.meta.url);
 const fixtures = [
   { worker: 'd3-worker.js', variant: 'doom3', engine: '/dhewm3-base.js' },
   { worker: 'd3-worker.js', variant: 'doom3-mp', engine: '/dhewm3-base.js' },
   { worker: 'd3-worker.js', variant: 'roe', engine: '/dhewm3-roe.js' },
   { worker: 'q4-worker.js', variant: 'quake4', engine: '/openQ4-client_wasm32.js' },
+  { worker: 'q4-worker.js', variant: 'quake4-mp', engine: '/openQ4-client_wasm32.js' },
   { worker: 'prey-worker.js', variant: 'prey', engine: '/prey06.js' }
 ];
 
@@ -22,8 +24,11 @@ async function settleUntil(predicate) {
 }
 
 for (const fixture of fixtures) {
+  const fallback = !process.argv[2] && fixture.worker !== 'q4-worker.js'
+    ? new URL(fixture.worker, sources) : path.join(site, fixture.worker);
   const source = fs.readFileSync(fixture.worker === 'q4-worker.js' && process.env.IDTECH4_Q4_WORKER_SOURCE ||
-    fixture.worker === 'd3-worker.js' && process.env.IDTECH4_D3_WORKER_SOURCE || path.join(site, fixture.worker), 'utf8');
+    fixture.worker === 'd3-worker.js' && process.env.IDTECH4_D3_WORKER_SOURCE ||
+    fixture.worker === 'prey-worker.js' && process.env.IDTECH4_PREY_WORKER_SOURCE || fallback, 'utf8');
   assert.doesNotMatch(source, /FS\.mount\(IDBFS|FS\.syncfs\(/,
     `${fixture.worker} must delegate IDBFS lifecycle to framework 0.9.6`);
   assert.match(source, /noInitialRun:\s*true/,
@@ -145,6 +150,9 @@ for (const fixture of fixtures) {
   }
   await settleUntil(() => order.includes('native-main'));
   if (fixture.worker === 'q4-worker.js') {
+    const moduleIndex = nativeModule.nativeArguments.indexOf('com_nextGameModule');
+    assert.ok(moduleIndex > 0);
+    assert.equal(nativeModule.nativeArguments[moduleIndex + 1], fixture.variant === 'quake4-mp' ? 'game_mp' : 'game_sp');
     assert.deepEqual(focusCalls, [0], 'latest pre-main focus overrides startup focus');
     assert.ok(order.indexOf('focus:0') < order.indexOf('native-main'));
     sandbox.onmessage({ data: { type: 'focus', focused: true } });
@@ -188,7 +196,7 @@ for (const fixture of fixtures) {
     nativeModule.onExit(1);
     assert.equal(networkDisposals, expectsPeer ? 5 : 0, 'failed native exit releases managed peer idempotently');
   }
-  if (fixture.worker === 'q4-worker.js') {
+  if (fixture.worker === 'q4-worker.js' || fixture.worker === 'prey-worker.js') {
     sandbox.onerror('shader failure', '/engine.js', 12, 34, { stack: 'Error: shader failure\n    at drawScene (engine.js:12:34)' });
     assert.match(messages.at(-1).text, /at drawScene/,
       'WorkerGlobalScope.onerror must retain the fifth-argument exception stack');

@@ -1,0 +1,83 @@
+diff --git a/build/native_gen/data32.c b/build/native_gen/data32.c
+index 50ef515..7eb0d47 100644
+--- a/build/native_gen/data32.c
++++ b/build/native_gen/data32.c
+@@ -1624,6 +1624,8 @@ struct _d32_g_encoder_quality __attribute__((aligned(4))) g_encoder_quality = {
+ /* g_sound_recordVolume: defined by typed C TU; skipped. */
+ /* g_sound_recordFrequency: defined by typed C TU; skipped. */
+ /* inflate_mask: defined by typed C TU; skipped. */
++/* The browser uses Emscripten zlib and its own fixed Huffman tables. */
++#ifndef COD2_DOWNSTREAM_WASM
+ struct _d32_fixed_td __attribute__((aligned(4))) fixed_td = {
+     { 80, 5, 0, 0, 1, 0, 0, 0, 87, 5, 0, 0, 1, 1, 0, 0, 83, 5, 0, 0, 17, 0, 0, 0, 91, 5, 0, 0 },
+     (void *)((char *)&__mh_execute_header + 1),
+@@ -1651,3 +1653,4 @@ struct _d32_fixed_bd __attribute__((aligned(4))) fixed_bd = {
+ struct _d32_fixed_bl __attribute__((aligned(4))) fixed_bl = {
+     { 9, 0, 0, 0 }
+ };
++#endif
+diff --git a/build/native_gen/literals32.c b/build/native_gen/literals32.c
+index 3783369..c58c636 100644
+--- a/build/native_gen/literals32.c
++++ b/build/native_gen/literals32.c
+@@ -2,6 +2,39 @@
+ /* Do not edit; regenerated from data.S with 4-byte pointer relocations. */
+ #include "common_types.h"
+ 
++#ifdef COD2_DOWNSTREAM_WASM
++#include <stdbool.h>
++extern unsigned int CColorArray_Disable(const CColorArray *);
++extern unsigned int CColorArray_Enable(const CColorArray *);
++extern unsigned int CNormalArray_Disable(const CNormalArray *);
++extern unsigned int CNormalArray_Enable(const CNormalArray *);
++extern unsigned int CSecondaryColorArray_Disable(const CSecondaryColorArray *);
++extern unsigned int CSecondaryColorArray_Enable(const CSecondaryColorArray *);
++extern unsigned int CTexCoordArray_Disable(const CTexCoordArray *);
++extern unsigned int CTexCoordArray_Enable(const CTexCoordArray *);
++extern bool CVAOPacketFixedFunction_IsFixedFunction(const CVAOPacket *);
++extern bool CVAOPacketProgrammable_IsFixedFunction(const CVAOPacket *);
++extern unsigned int CVertexArray_Disable(const CVertexArray *);
++extern unsigned int CVertexArray_Enable(const CVertexArray *);
++extern void ZN11CColorArrayD0Ev(void *);
++extern void ZN11CColorArrayD1Ev(void *);
++extern void ZN12CNormalArrayD0Ev(void *);
++extern void ZN12CNormalArrayD1Ev(void *);
++extern void ZN12CVertexArrayD0Ev(void *);
++extern void ZN12CVertexArrayD1Ev(void *);
++extern void ZN14CTexCoordArrayD0Ev(void *);
++extern void ZN14CTexCoordArrayD1Ev(void *);
++extern void ZN15CCacheInfoBlockD0Ev(void *);
++extern void ZN15CCacheInfoBlockD1Ev(void *);
++extern void ZN20CSecondaryColorArrayD0Ev(void *);
++extern void ZN20CSecondaryColorArrayD1Ev(void *);
++extern void ZN22CVAOPacketProgrammableD0Ev(void);
++extern void ZN22CVAOPacketProgrammableD1Ev(void);
++extern void ZN23CVAOPacketFixedFunctionD0Ev(void);
++extern void ZN23CVAOPacketFixedFunctionD1Ev(void);
++extern void ZN7CBaseVAD0Ev(void *);
++extern void ZN7CBaseVAD1Ev(void *);
++#else
+ extern char CColorArray_Disable[];
+ extern char CColorArray_Enable[];
+ extern char CNormalArray_Disable[];
+@@ -32,6 +65,7 @@ extern char ZN23CVAOPacketFixedFunctionD0Ev[];
+ extern char ZN23CVAOPacketFixedFunctionD1Ev[];
+ extern char ZN7CBaseVAD0Ev[];
+ extern char ZN7CBaseVAD1Ev[];
++#endif
+ 
+ struct __attribute__((packed)) _d32___ZTV11CColorArray {
+     unsigned char f0[8]; 
+diff --git a/src/Mac/Tools/MacMSS_Object.c b/src/Mac/Tools/MacMSS_Object.c
+index 5781897..846d202 100644
+--- a/src/Mac/Tools/MacMSS_Object.c
++++ b/src/Mac/Tools/MacMSS_Object.c
+@@ -12,7 +12,7 @@ void free(void *ptr);
+ 
+ #define CSOUNDOBJECT_VTABLE_PTR ((void *)0x332548)
+ 
+-#ifdef __EMSCRIPTEN__
++#if defined(__EMSCRIPTEN__) && !defined(COD2_DOWNSTREAM_WASM)
+ AIL_file_open_callback __ZN12CSoundObject13sOpenCallbackE;
+ AIL_file_close_callback __ZN12CSoundObject14sCloseCallbackE;
+ AIL_file_seek_callback __ZN12CSoundObject13sSeekCallbackE;

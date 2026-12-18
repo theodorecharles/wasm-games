@@ -23,6 +23,9 @@ emcmake cmake -S "${repo_dir}/wasm" -B "${build_dir}" \
     -DCMAKE_BUILD_TYPE=Release \
     -DIDTECH1_SOURCE_DIR="${crispy_source}"
 cmake --build "${build_dir}" --parallel "${IDTECH1_BUILD_JOBS:-$(nproc)}"
+for game in doom heretic hexen; do
+    node "${repo_dir}/wasm/crispy-audio/link.mjs" --check "${build_dir}/dist/crispy-${game}.js"
+done
 
 echo "Configuring DSDA-Doom from its pinned native source baseline"
 dsda_source="$(${repo_dir}/scripts/fetch-dsda-source.sh)"
@@ -50,12 +53,12 @@ for game in doom heretic hexen; do
     test -s "${repo_dir}/web/assets/${game}-512.png"
 done
 for game in doom heretic hexen; do
-    install -m 0644 "${build_dir}/dist/crispy-${game}.js" "${dist_dir}/"
+    node "${repo_dir}/wasm/stop-runtime/link.mjs" --emit "${build_dir}/dist/crispy-${game}.js" "${dist_dir}/crispy-${game}.js"
     install -m 0644 "${build_dir}/dist/crispy-${game}.wasm" "${dist_dir}/"
     node --check "${dist_dir}/crispy-${game}.js"
     test "$(od -An -tx1 -N4 "${dist_dir}/crispy-${game}.wasm" | tr -d ' \n')" = "0061736d"
 done
-install -m 0644 "${dsda_build_dir}/dsda-doom.js" "${dist_dir}/"
+node "${repo_dir}/wasm/stop-runtime/link.mjs" --emit "${dsda_build_dir}/dsda-doom.js" "${dist_dir}/dsda-doom.js"
 install -m 0644 "${dsda_build_dir}/dsda-doom.wasm" "${dist_dir}/"
 install -m 0644 "${dsda_build_dir}/dsda-doom.wad" "${dist_dir}/"
 "${repo_dir}/scripts/fetch-chex-support.sh"

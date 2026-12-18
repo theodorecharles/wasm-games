@@ -9,29 +9,25 @@ node "${repo_root}/scripts/test-d3-disconnect.mjs"
 node "${repo_root}/scripts/test-d3-persistence.mjs"
 work_root="${IDTECH4_WORK_ROOT:-${repo_root}/.work}"
 framework_dir="${WASM_GAME_FRAMEWORK_DIR:-${work_root}/wasm-game-framework}"
-doom_base_web="${work_root}/d3wasm/build-wasm"
-doom_roe_web="${work_root}/d3wasm/build-wasm-roe"
+capture_engines="${work_root}/capture-engines"
 doom_assets="${work_root}/d3wasm-roe-game"
 quake_web="${work_root}/openq4/build/web"
 prey_source="${work_root}/prey-d3wasm"
-prey_web="${prey_source}/output/emscripten"
 site="${repo_root}/build/site"
 
-test "$(node -p "require('${framework_dir}/package.json').version")" = "0.9.6"
-test "$(git -C "${framework_dir}" rev-parse HEAD)" = "ebb1ebe35ad8224a9080279a6529414db42d3284"
+test "$(node -p "require('${framework_dir}/package.json').version")" = "$(node -p "require('${repo_root}/source-lock.json').framework.version")"
+test "$(git -C "${framework_dir}" rev-parse HEAD)" = "$(node -p "require('${repo_root}/source-lock.json').framework.commit")"
 if ! node -e 'process.exit(require("node:fs").readFileSync(process.argv[1], "utf8").includes("publicUrl") ? 0 : 1)' "${framework_dir}/dist/wasm-game-framework.js"; then
   echo 'Current per-game paths require the framework publicUrl overlay; update the controlled framework release/pin before source-only staging.' >&2
   exit 1
 fi
 for required in \
-  "${doom_base_web}/d3wasm.js" "${doom_base_web}/d3wasm.wasm" \
-  "${doom_roe_web}/d3wasm.js" "${doom_roe_web}/d3wasm.wasm" \
-  "${quake_web}/openQ4-client_wasm32.js" "${quake_web}/openQ4-client_wasm32.wasm" \
-  "${quake_web}/baseoq4/game-sp_wasm32.wasm" "${quake_web}/baseoq4/game-mp_wasm32.wasm" \
-  "${quake_web}/baseoq4/pak0.pk4" "${quake_web}/baseoq4/pak1.pk4" \
-  "${prey_web}/prey06.js" "${prey_web}/prey06.wasm"; do
+  "${capture_engines}/"{dhewm3-base,dhewm3-roe,openQ4-client_wasm32,prey06}.{js,wasm} \
+  "${capture_engines}/baseoq4/game-sp_wasm32.wasm" "${capture_engines}/baseoq4/game-mp_wasm32.wasm" \
+  "${quake_web}/baseoq4/pak0.pk4" "${quake_web}/baseoq4/pak1.pk4"; do
   test -s "${required}" || { echo "Missing ${required}; run scripts/build-all.sh first." >&2; exit 1; }
 done
+IDTECH4_REQUIRE_PREFERENCES=1 node "${repo_root}/scripts/test-native-capture.mjs" "${capture_engines}"
 
 case "${site}" in
   "${repo_root}/build/site") ;;
@@ -45,22 +41,20 @@ install -m 0644 "${repo_root}/site/game-adapter.js" "${site}/game-adapter.js"
 
 install -m 0644 "${repo_root}/site/d3-worker.js" "${site}/d3-worker.js"
 install -m 0644 "${repo_root}/site/d3-managed-network.js" "${site}/d3-managed-network.js"
-install -m 0644 "${doom_base_web}/d3wasm.js" "${site}/dhewm3-base.js"
-install -m 0644 "${doom_base_web}/d3wasm.wasm" "${site}/dhewm3-base.wasm"
-install -m 0644 "${doom_roe_web}/d3wasm.js" "${site}/dhewm3-roe.js"
-install -m 0644 "${doom_roe_web}/d3wasm.wasm" "${site}/dhewm3-roe.wasm"
+install -m 0644 "${capture_engines}/"{dhewm3-base,dhewm3-roe,openQ4-client_wasm32,prey06}.{js,wasm} "${site}/"
 install -m 0644 "${doom_assets}/neo/sys/win32/rc/res/doom.ico" "${site}/doom3.ico"
 install -m 0644 "${repo_root}/site/doom3-pwa.svg" "${site}/doom3-pwa.svg"
 install -m 0644 "${doom_assets}/neo/sys/aros/ROE.png" "${site}/roe.png"
-for artifact in q4-worker.js openQ4-client_wasm32.js openQ4-client_wasm32.wasm quake4.ico quake4-pwa.svg quake4-background.png; do
+for artifact in q4-worker.js quake4.ico quake4-pwa.svg quake4-background.png; do
   install -m 0644 "${quake_web}/${artifact}" "${site}/${artifact}"
 done
-install -m 0644 "${prey_web}/prey06.js" "${site}/prey06.js"
-install -m 0644 "${prey_web}/prey06.wasm" "${site}/prey06.wasm"
 install -m 0644 "${repo_root}/site/prey-worker.js" "${site}/prey-worker.js"
 install -m 0644 "${prey_source}/neo/sys/win32/rc/res/prey.ico" "${site}/prey.ico"
 node "${repo_root}/scripts/extract-ico-png.mjs" "${site}/prey.ico" "${site}/prey-256.png"
-for artifact in game-sp_wasm32.wasm game-mp_wasm32.wasm mod.json pak0.pk4 pak1.pk4; do
+for artifact in game-sp_wasm32.wasm game-mp_wasm32.wasm; do
+  install -m 0644 "${capture_engines}/baseoq4/${artifact}" "${site}/baseoq4/${artifact}"
+done
+for artifact in mod.json pak0.pk4 pak1.pk4; do
   install -m 0644 "${quake_web}/baseoq4/${artifact}" "${site}/baseoq4/${artifact}"
 done
 
@@ -169,6 +163,7 @@ test "${actual_files}" = "${expected_files}"
 
 node "${repo_root}/scripts/test-adapter.mjs" "${site}"
 node "${repo_root}/scripts/test-workers.mjs" "${site}"
+node "${repo_root}/scripts/test-presentation-clock.mjs" "${site}"
 node "${repo_root}/scripts/test-q4-device-artifact.mjs" "${site}"
 node "${framework_dir}/scripts/check-game-package.js" "${site}"
 

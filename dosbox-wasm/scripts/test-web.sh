@@ -14,6 +14,10 @@ fi
 node --check "$repo_dir/web/dist/dosbox.js"
 node --check "$repo_dir/web/dist/game-adapter.js"
 node "$repo_dir/scripts/test-adapter.js" "$repo_dir/web/dist"
+node "$repo_dir/scripts/test-recovery.js" "$repo_dir/web/dist"
+node "$repo_dir/scripts/test-audio.js" "$repo_dir/web/dist/dosbox.js"
+node "$repo_dir/scripts/test-save-edges.js" "$repo_dir/web/dist"
+node "$repo_dir/scripts/test-session.js" "$repo_dir/web/dist"
 node "$repo_dir/scripts/test-data-manifest.js" "$repo_dir/web/dist"
 node "$repo_dir/scripts/test-canvas-listeners.js"
 node "$repo_dir/scripts/test-native-interactive.js"
@@ -21,6 +25,8 @@ node "$repo_dir/scripts/test-native-counter.js"
 node "$repo_dir/scripts/test-timing.js"
 node "$repo_dir/scripts/test-native-runtime.js" "$repo_dir/web/dist"
 node "$repo_dir/scripts/test-native-runtime.js" "$repo_dir/web/dist" --adapter-keyboard
+node "$repo_dir/scripts/test-native-runtime.js" "$repo_dir/web/dist" --controller
+node "$repo_dir/scripts/test-native-runtime.js" "$repo_dir/web/dist" --controller-mouse
 node "$repo_dir/scripts/test-native-runtime.js" "$repo_dir/web/dist" --pointer
 node "$repo_dir/scripts/test-native-runtime.js" "$repo_dir/web/dist" --files
 if [[ "${DOSBOX_TEST_INSTALLED_GAMES:-0}" == "1" ]]; then
@@ -46,7 +52,7 @@ else
 fi
 jq -e '.variants | keys == ["duke1", "duke2", "gta", "jazz", "jill1", "jill2", "jill3", "nfs", "simcity2000"]' "$repo_dir/web/dist/wasm-game.json" >/dev/null
 jq -e '.variants | {jill1: (.jill1.files | length), jill2: (.jill2.files | length), jill3: (.jill3.files | length), jazz: (.jazz.files | length), duke1: (.duke1.files | length), duke2: (.duke2.files | length), gta: (.gta.files | length), nfs: (.nfs.files | length), simcity2000: (.simcity2000.files | length)} == {jill1: 28, jill2: 27, jill3: 34, jazz: 66, duke1: 55, duke2: 7, gta: 89, nfs: 360, simcity2000: 30}' "$repo_dir/web/dist/wasm-game-data.json" >/dev/null
-jq -e '.controller.mode == "disabled" and .persistence.root == "/persistent/dosbox/{variant}"' \
+jq -e '.controller.mode == "wasdMouse" and .persistence.root == "/persistent/dosbox/{variant}"' \
   "$repo_dir/web/dist/wasm-game.json" >/dev/null
 
 for forbidden in index.html service-worker.js manifest.webmanifest wasm-game-framework.js wasm-game-framework.css; do

@@ -14,7 +14,8 @@ function verify(directory) {
   assert.ok(WebAssembly.validate(wasm), 'etjs.wasm is not a valid WebAssembly module');
   const exports = new Map(WebAssembly.Module.exports(new WebAssembly.Module(wasm)).map(item => [item.name, item.kind]));
   const functions = ['_main', '_Cbuf_AddText', '_Cvar_VariableIntegerValue', '_ETJS_KeyEvent',
-    '_ETJS_CharEvent', '_ETJS_SetMove', '_ETJS_SetResolution', '_ETJS_AddLook', '_ETJS_OpenCommunication'];
+    '_ETJS_CharEvent', '_ETJS_SetMove', '_ETJS_SetResolution', '_ETJS_AddLook', '_ETJS_OpenCommunication',
+    '_ETJS_SetCursor', '_ETJS_CvarInt'];
   for (const name of functions) {
     const mapping = new RegExp('Module\\["' + name + '"\\]=wasmExports\\["([^"]+)"\\]').exec(source);
     assert.ok(mapping, `JavaScript does not expose ${name}`);

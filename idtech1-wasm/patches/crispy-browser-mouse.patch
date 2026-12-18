@@ -1,0 +1,62 @@
+--- a/src/i_video.c
++++ b/src/i_video.c
+@@ -541,6 +541,39 @@
+     }
+ }
+ 
++#ifdef CRISPY_WASM
++static unsigned int resize_mouse_resets;
++
++EMSCRIPTEN_KEEPALIVE unsigned int I_BrowserResizeMouseResets(void)
++{
++    return resize_mouse_resets;
++}
++
++// SDL accumulates pointer-lock motion between reads. A browser resize can
++// rebase the cursor, producing a large delta without a physical mouse move.
++// Check the SDL window itself: the uncapped display loop may read motion
++// before I_GetEvent has consumed the queued SDL_WINDOWEVENT_RESIZED.
++static void ResetMouseOnBrowserResize(void)
++{
++    static int previous_w, previous_h;
++    int width, height, x, y;
++
++    if (screen == NULL)
++        return;
++
++    SDL_GetWindowSize(screen, &width, &height);
++    if (previous_w && previous_h &&
++        (width != previous_w || height != previous_h))
++    {
++        SDL_GetRelativeMouseState(&x, &y);
++        if (x || y)
++            ++resize_mouse_resets;
++    }
++    previous_w = width;
++    previous_h = height;
++}
++#endif
++
+ //
+ // I_StartTic
+ //
+@@ -555,6 +588,9 @@
+ 
+     if (usemouse && !nomouse && window_focused)
+     {
++#ifdef CRISPY_WASM
++        ResetMouseOnBrowserResize();
++#endif
+         I_ReadMouse();
+     }
+ 
+@@ -576,6 +612,9 @@
+ 
+     if (usemouse && !nomouse && window_focused)
+     {
++#ifdef CRISPY_WASM
++        ResetMouseOnBrowserResize();
++#endif
+         I_ReadMouseUncapped();
+     }
+ }

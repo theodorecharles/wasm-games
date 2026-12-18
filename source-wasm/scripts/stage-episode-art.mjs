@@ -25,16 +25,17 @@ function png(bytes, type) {
 }
 
 export function stageEpisodeArt(game, install, libraryCache, site) {
-  if (!Object.hasOwn(CAMPAIGNS, game)) throw Error('Expected episodic, ep2 or lostcoast');
+  const portal = game === 'portal';
+  if (!portal && !Object.hasOwn(CAMPAIGNS, game)) throw Error('Expected episodic, ep2, lostcoast or portal');
   const root = fs.realpathSync(site);
   const repo = fileURLToPath(new URL('../../', import.meta.url));
   if ((root + path.sep).startsWith(repo)) throw Error('Choose a private runtime outside the checkout');
-  const key = game === 'lostcoast' ? game : 'episode';
+  const key = portal || game === 'lostcoast' ? game : 'episode';
   const icon = path.join(root, key + '-icon.png');
   const background = path.join(root, key + '-background.png');
-  if (fs.existsSync(icon) || fs.existsSync(background)) throw Error('Episode artwork already exists');
-  const frame = iconFrame(fs.readFileSync(path.join(install, 'hl2/resource/game.icns')));
-  const app = String(CAMPAIGNS[game].appId);
+  if (fs.existsSync(icon) || fs.existsSync(background)) throw Error('Game artwork already exists');
+  const frame = iconFrame(fs.readFileSync(path.join(install, portal ? 'portal' : 'hl2', 'resource/game.icns')));
+  const app = String(portal ? 400 : CAMPAIGNS[game].appId);
   const hero = fs.readFileSync(path.join(libraryCache, app, 'library_hero.jpg'));
   const original = png(frame, frame.toString('hex', 0, 8) === '89504e470d0a1a0a' ? 'png' : 'jp2');
   if (original.readUInt32BE(16) !== 512 || original.readUInt32BE(20) !== 512)
@@ -48,6 +49,6 @@ export function stageEpisodeArt(game, install, libraryCache, site) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
-  if (args.length !== 4) throw Error('Usage: stage-episode-art.mjs episodic|ep2|lostcoast STEAM_HL2 STEAM_LIBRARYCACHE PRIVATE_SITE');
+  if (args.length !== 4) throw Error('Usage: stage-episode-art.mjs episodic|ep2|lostcoast|portal STEAM_INSTALL STEAM_LIBRARYCACHE PRIVATE_SITE');
   stageEpisodeArt(...args);
 }

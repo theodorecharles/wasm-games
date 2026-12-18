@@ -1,0 +1,30 @@
+--- a/SurrealWidgets/src/core/theme_stylesheet_document.cpp
++++ b/SurrealWidgets/src/core/theme_stylesheet_document.cpp
+@@ -10,7 +10,7 @@
+ 
+ void ThemeStylesheetDocument::create_sorted_selectors()
+ {
+-	size_t a = 0;
++	std::uint64_t a = 0;
+ 	for (ThemeStyleRuleset& ruleset : rulesets)
+ 	{
+ 		for (ThemeStyleSelector& selector : ruleset.selectors)
+--- a/SurrealWidgets/src/core/theme_stylesheet_document.h
++++ b/SurrealWidgets/src/core/theme_stylesheet_document.h
+@@ -3,6 +3,7 @@
+ #include "theme_stylesheet_tokenizer.h"
+ #include "surrealwidgets/core/colorf.h"
+ 
++#include <cstdint>
+ #include <string>
+ #include <vector>
+ 
+@@ -32,7 +33,7 @@
+ class ThemeSortedSelector
+ {
+ public:
+-	size_t specificity = 0;
++	std::uint64_t specificity = 0;
+ 	ThemeStyleSelector* selector = nullptr;
+ 	ThemeStyleRuleset* ruleset = nullptr;
+ 

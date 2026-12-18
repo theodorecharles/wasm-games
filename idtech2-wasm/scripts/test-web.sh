@@ -13,7 +13,7 @@ if [[ "${IDTECH2_SKIP_BUILD:-0}" != "1" ]]; then
     "$repo_dir/scripts/build-web.sh"
 fi
 
-for required in quake1.js quake1.wasm quake2.js quake2.wasm quake.ico quake2.ico \
+for required in quake1.js quake1.wasm quake2.js quake2.wasm quake2-xatrix.js quake2-xatrix.wasm quake2-rogue.js quake2-rogue.wasm quake.ico quake2.ico \
     quake-192.png quake-512.png quake2-192.png quake2-512.png \
     game-adapter.js adapters/quake.js adapters/quake2.js wasm-game.json wasm-game-data.json \
     shared-shell/wasm-game-framework.js shared-shell/wasm-game-framework.css \
@@ -52,10 +52,13 @@ for source in "$dist_dir/game-adapter.js" "$dist_dir/adapters/quake.js" "$dist_d
 done
 node --check "$dist_dir/quake1.js"
 node --check "$dist_dir/quake2.js"
+node "$repo_dir/scripts/test-campaign-modules.js" "$dist_dir"
 node --check "$dist_dir/shared-shell/wasm-game-framework.js"
 node --check "$dist_dir/shared-shell/wasm-game-bootstrap.js"
 node "$repo_dir/scripts/test-family-adapter.js"
 node "$repo_dir/scripts/test-engine-adapters.js"
+node --test "$repo_dir/scripts/test-local-music.js"
+node --test "$repo_dir/scripts/test-server-lifecycle.js" "$repo_dir/scripts/test-room-turnover.js"
 node "$framework_dir/scripts/check-game-package.js" "$dist_dir"
 if command -v wasm-validate >/dev/null 2>&1; then
     wasm-validate "$dist_dir/quake1.wasm"
@@ -76,6 +79,7 @@ cmp "$framework_dir/dist/wasm-game-framework.css" "$dist_dir/shared-shell/wasm-g
 cmp "$framework_dir/dist/wasm-game-bootstrap.js" "$dist_dir/shared-shell/wasm-game-bootstrap.js"
 
 for marker in Q1_BrowserSetInputCaptured Q1_BrowserControlsValid Q1_BrowserRuntimeState Q1_BrowserCaptureIntent \
+    Q1_BrowserSetProfile Q1_BrowserSetFrameRate Q1_BrowserPresentedFrames \
     Q1_BrowserDispatchMenuKey SNDDMA_BrowserResumeAudio SNDDMA_BrowserAudioState \
     Q1_BrowserResize Q1_BrowserRenderWidth Q1_BrowserRenderHeight Q1_BrowserModernized Q1_BrowserPixelAspectX1000 \
     Q1_BrowserSensitivityX100 Q1_BrowserDemoPlayback Q1_BrowserMenuActive \
@@ -83,6 +87,10 @@ for marker in Q1_BrowserSetInputCaptured Q1_BrowserControlsValid Q1_BrowserRunti
     Q1_BrowserControllerReleaseAll Q1_BrowserWriteConfiguration; do
     grep -Fq "$marker" "$q1_source_dir/WinQuake/"*.c || { printf 'Missing Quake native seam: %s\n' "$marker" >&2; exit 1; }
 done
+for marker in _Q1_BrowserSetProfile _Q1_BrowserSetFrameRate _Q1_BrowserPresentedFrames; do
+    grep -Fq "$marker" "$dist_dir/quake1.js" || { printf 'Missing Quake browser export: %s\n' "$marker" >&2; exit 1; }
+done
+grep -Fq 'if (!mouse_captured || key_dest != key_game)' "$q1_source_dir/WinQuake/vid_emscripten.c"
 grep -Fq 'host_framecount > frame_before' "$q1_source_dir/WinQuake/sys_emscripten.c"
 grep -Fq '#ifndef WEBQUAKE' "$q1_source_dir/WinQuake/menu.c"
 if grep -Fq 'SDL_SetRelativeMouseMode(SDL_TRUE)' "$q1_source_dir/WinQuake/vid_emscripten.c"; then
@@ -91,10 +99,21 @@ if grep -Fq 'SDL_SetRelativeMouseMode(SDL_TRUE)' "$q1_source_dir/WinQuake/vid_em
 fi
 
 grep -Fq 'grab = grab && q2web_input_captured' "$q2_source_dir/src/client/vid/glimp_sdl2.c"
+grep -Fq 'if (!q2web_input_captured)' "$q2_source_dir/src/client/input/sdl2.c"
+grep -Fq 'Cmd_AddCommand("web_default_controls", Q2Web_ConfigureControls)' "$q2_source_dir/src/common/frame.c"
+if grep -Fq 'web_control_guard_frames' "$q2_source_dir/src/common/frame.c"; then
+    printf 'Browser defaults would overwrite restored player settings.\n' >&2
+    exit 1
+fi
 for marker in Q2Web_ConfigureControls Q2Web_RuntimeState Q2Web_ResizeViewport Q2Web_ApplyQuality \
+    Q2Web_ContextLost Q2Web_ContextRestored \
     Q2Web_ControllerKey Q2Web_ControllerReleaseAll Q2Web_WriteConfiguration \
     Q2Web_Connected Q2Web_OriginX100 Q2Web_YawX100; do
     grep -Fq "$marker" "$q2_source_dir/src/backends/web/main.c" || { printf 'Missing Quake II native seam: %s\n' "$marker" >&2; exit 1; }
+done
+for marker in _Q2Web_ContextLost _Q2Web_ContextRestored _Q2Web_ControllerLook \
+    _Q2Web_SetFrameRate _Q2Web_PresentedFrames _Q2Web_MenuPointer; do
+    grep -Fq "$marker" "$dist_dir/quake2.js" || { printf 'Missing Quake II browser export: %s\n' "$marker" >&2; exit 1; }
 done
 for marker in Q2Web_NetworkState Q2Web_NetworkPacketsSent Q2Web_NetworkPacketsReceived Q2Web_NetworkConnect; do
     grep -Fq "$marker" "$q2_source_dir/src/backends/web/network.c" || { printf 'Missing Quake II network seam: %s\n' "$marker" >&2; exit 1; }

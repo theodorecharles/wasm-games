@@ -1,4 +1,5 @@
 import createMM1AssetProbe from './mm1-asset-probe.mjs';
+import { installScenePreview } from './scene-ui.mjs';
 
 const input = document.querySelector('#archive');
 const drop = document.querySelector('#drop');
@@ -6,6 +7,7 @@ const selfTest = document.querySelector('#self-test');
 const status = document.querySelector('#status');
 const output = document.querySelector('#output');
 const module = await createMM1AssetProbe();
+installScenePreview(document, module);
 
 function showResult(name, report) {
   status.dataset.state = report.valid ? 'valid' : 'invalid';
@@ -20,12 +22,8 @@ function inspectBytes(name, bytes) {
   status.textContent = `Inspecting ${name} locally…`;
   output.textContent = '';
 
-  if (bytes.byteLength > 0xffffffff) {
-    showResult(name, { valid: false, error: 'File exceeds the wasm32 address space' });
-    return;
-  }
-
   const pointer = module._malloc(Math.max(bytes.byteLength, 1));
+  if (!pointer) throw new Error('Not enough WebAssembly memory to read this archive');
   try {
     module.HEAPU8.set(bytes, pointer);
     const reportPointer = module._mm1_probe_archive(pointer, bytes.byteLength);
@@ -36,7 +34,22 @@ function inspectBytes(name, bytes) {
 }
 
 async function inspect(file) {
-  if (file) inspectBytes(file.name, new Uint8Array(await file.arrayBuffer()));
+  if (!file || input.disabled) return;
+  input.disabled = selfTest.disabled = true;
+  status.dataset.state = 'working';
+  status.textContent = 'Reading ' + file.name + ' locally…';
+  output.textContent = '';
+  try {
+    // Check size before allocating the browser copy. The wasm heap also
+    // needs room for the module and the native archive index.
+    if (file.size >= 0x80000000) throw new Error('File exceeds the 2 GiB probe heap');
+    inspectBytes(file.name, new Uint8Array(await file.arrayBuffer()));
+  } catch (error) {
+    showResult(file.name, { valid: false, error: error.message });
+  } finally {
+    input.disabled = selfTest.disabled = false;
+    input.value = '';
+  }
 }
 
 function syntheticArchive() {
@@ -57,7 +70,7 @@ function syntheticArchive() {
 }
 
 input.addEventListener('change', () => inspect(input.files[0]));
-selfTest.addEventListener('click', () => inspectBytes('Built-in self-test', syntheticArchive()));
+selfTest.addEventListener('click', () => inspect(new File([syntheticArchive()], 'Built-in self-test')));
 drop.addEventListener('dragover', (event) => {
   event.preventDefault();
   drop.dataset.dragging = 'true';

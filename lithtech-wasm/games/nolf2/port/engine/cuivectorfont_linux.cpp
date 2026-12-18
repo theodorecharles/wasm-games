@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <map>
 #include <vector>
 
 static ILTTexInterface *pTexInterface = NULL;
@@ -69,7 +70,7 @@ static int NextPot(int n)
 
 struct CUIGlyphInfo {
 	int w, h, left, top, adv;
-	int atlasX, atlasY;
+	int atlasX, atlasY, firstSlot;
 	std::vector<uint8> bits;
 };
 
@@ -192,14 +193,18 @@ bool CUIVectorFont::CreateFontTextureAndTable(InstalledFontFace &installedFontFa
 			nSpaceAdv = adv;
 	}
 
+	std::map<FT_UInt, int> firstGlyph;
 	int nSumW = 0;
 	for (int i = 0; i < nLen; ++i) {
 		unsigned char ch = (unsigned char)pszChars[i];
 		CUIGlyphInfo &g = glyphs[(size_t)i];
 		g.w = g.h = g.left = g.top = 0;
 		g.adv = nSpaceAdv;
+		g.firstSlot = i;
 		if (FT_Load_Char(face, (FT_ULong)ch, FT_LOAD_RENDER) != 0)
 			continue;
+		const FT_UInt id = face->charmap ? FT_Get_Char_Index(face, (FT_ULong)ch) : (FT_UInt)ch;
+		g.firstSlot = firstGlyph.insert(std::make_pair(id, i)).first->second;
 		FT_GlyphSlot slot = face->glyph;
 		g.w = (int)slot->bitmap.width;
 		g.h = (int)slot->bitmap.rows;
@@ -234,26 +239,44 @@ bool CUIVectorFont::CreateFontTextureAndTable(InstalledFontFace &installedFontFa
 	FT_Done_FreeType(ft);
 
 	int nGuess = (int)(sqrtf((float)nSumW * (float)(nMaxH + kPad)) + 0.5f);
-	int texW = NextPot(nGuess);
+	int texW = NextPot(nGuess < nMaxW ? nMaxW : nGuess);
 	if (texW < 64)
 		texW = 64;
 
-	int x = 0, y = 0, rowH = nMaxH + kPad;
-	for (int i = 0; i < nLen; ++i) {
-		int slotW = glyphs[(size_t)i].adv + kPad;
-		if (x + slotW >= texW) {
-			x = 0;
-			y += rowH;
+	// Keep the original layout when it fits. Retry with shared glyph cells
+	// on overflow, retaining each byte's own map entry and advance.
+	const int rowH = nMaxH + kPad;
+	int y = 0;
+	for (int pass = 0; pass < 2; ++pass) {
+		int x = 0;
+		y = 0;
+		for (int i = 0; i < nLen; ++i) {
+			CUIGlyphInfo &g = glyphs[(size_t)i];
+			if (pass && g.firstSlot != i) {
+				const CUIGlyphInfo &first = glyphs[(size_t)g.firstSlot];
+				g.atlasX = first.atlasX;
+				g.atlasY = first.atlasY;
+				g.bits.clear();
+				continue;
+			}
+			const int slotW = g.adv + kPad;
+			if (slotW > texW)
+				return false;
+			if (x + slotW >= texW) {
+				x = 0;
+				y += rowH;
+			}
+			g.atlasX = x;
+			g.atlasY = y;
+			x += slotW;
 		}
-		glyphs[(size_t)i].atlasX = x;
-		glyphs[(size_t)i].atlasY = y;
-		x += slotW;
-	}
-	int texH = NextPot(y + rowH);
-	if (texW > 1024)
+		if (y + rowH <= 1024)
+			break;
 		texW = 1024;
-	if (texH > 1024)
-		texH = 1024;
+	}
+	if (y + rowH > 1024)
+		return false;
+	const int texH = NextPot(y + rowH);
 
 	m_pFontTable = new uint16[(size_t)nLen * 3];
 	m_bAllocatedTable = (m_pFontTable != NULL);

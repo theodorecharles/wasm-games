@@ -64,6 +64,69 @@ async function exercise(variant, expectedScript, basePath = '/') {
   ]);
 }
 
+async function exerciseDirectLaunch(variant) {
+  const expansion = ['quake2-xatrix', 'quake2-rogue'].includes(variant);
+  const play = { id: 'play' };
+  const join = { id: 'join-deathmatch' };
+  const listeners = {};
+  const register = (name, callback, capture) => {
+    assert.equal(capture, true);
+    listeners[name] = callback;
+  };
+  let now = 1000;
+  let pendingStart;
+  let attempts = 0;
+  const events = [];
+  const ctx = {
+    variant, elements: { play, form: { addEventListener: register },
+      canvas: { ownerDocument: { addEventListener: register } } },
+    showLoading() { events.push('loading'); },
+    setEngineState(state, options) {
+      assert.equal(state, 'loading');
+      assert.equal(options.capture, true);
+      events.push(options.event);
+    }
+  };
+  const sandbox = {
+    WasmGameFramework: { publicUrl: value => value },
+    performance: { now: () => now },
+    document: {
+      createElement() { return {}; },
+      head: { appendChild(script) {
+        if (!attempts++) return script.onerror();
+        sandbox.WasmGameAdapter = {
+          start() { return new Promise(resolve => { pendingStart = resolve; }); },
+          readEngineState() { return 'menu'; },
+          readCaptureIntent() { return false; }
+        };
+        script.onload();
+      } }
+    }
+  };
+  vm.runInNewContext(source, sandbox, { filename: 'game-adapter.js' });
+  const family = sandbox.WasmGameAdapter;
+  await assert.rejects(family.init(ctx), /Could not load/);
+  await family.init(ctx);
+  assert.equal(attempts, 2);
+  for (const [target, trusted, delay, expected] of [
+    [play, true, 0, expansion], [join, false, 0, false],
+    [join, true, 600, false], [join, true, 0, true]
+  ]) {
+    const event = { target, isTrusted: trusted };
+    listeners.click(event);
+    now += delay;
+    const started = family.start(ctx);
+    assert.deepEqual(events.splice(0), expected ? ['loading', event] : []);
+    assert.equal(family.readCaptureIntent(ctx), expected);
+    assert.equal(family.readEngineState(ctx), expected ? 'loading' : 'menu');
+    if (target === join) listeners.keydown({ key: 'Escape' });
+    if (target === join) assert.equal(family.readCaptureIntent(ctx), false);
+    pendingStart();
+    await started;
+    assert.equal(family.readCaptureIntent(ctx), false);
+  }
+}
+
 (async () => {
   await exercise('quake', '/adapters/quake.js');
   await exercise('quake2', '/adapters/quake2.js?v=20260821-expansions5');
@@ -73,7 +136,10 @@ async function exercise(variant, expectedScript, basePath = '/') {
   for (const variant of ['quake2', 'quake2-xatrix', 'quake2-rogue']) {
     await exercise(variant, '/adapters/quake2.js?v=20260821-expansions5', `/${variant}/`);
   }
-  console.log('Verified family adapter dispatch and native hook delegation for all four variants.');
+  for (const variant of ['quake', 'quake2', 'quake2-xatrix', 'quake2-rogue']) {
+    await exerciseDirectLaunch(variant);
+  }
+  console.log('Verified family adapter dispatch, retry, trusted launch capture, and native hook delegation for all four variants.');
 })().catch(error => {
   console.error(error);
   process.exitCode = 1;

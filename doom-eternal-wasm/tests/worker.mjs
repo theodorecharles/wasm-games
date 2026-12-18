@@ -90,3 +90,41 @@ if (isMainThread) {
     }
   }
 }
+
+if (isMainThread) {
+  test('late wakeups leave a pending read open and a timeout retires the shared buffer', async t => {
+    const original = new Map(['self', 'Worker'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+    t.after(() => {
+      for (const [key, value] of original) {
+        if (value) Object.defineProperty(globalThis, key, value);
+        else delete globalThis[key];
+      }
+    });
+    let slot, tries = 0, closed = 0;
+    globalThis.self = {crossOriginIsolated: true, location: new URL('https://synthetic.invalid/')};
+    globalThis.Worker = class {
+      postMessage(data) { slot = data; this.onmessage({data: 'ready'}); }
+      terminate() { closed++; }
+    };
+    t.mock.method(Atomics, 'wait', (state, i, pending, timeout) => {
+      assert.equal(state, slot.state);
+      assert.equal(Atomics.load(state, i), pending);
+      assert.ok(timeout > 0 && timeout <= 35000);
+      if (++tries === 1) return 'ok';
+      if (tries > 2) return 'timed-out';
+      const [, start, end] = slot.request;
+      slot.output[0] = 42;
+      Atomics.store(state, i, end - start + 1);
+      return 'ok';
+    });
+    const r = await openFiles([{name: 'a', size}], () => '/a');
+    const dest = new Uint8Array(1);
+    assert.equal(r.read(0, dest, 0, 1, 2 ** 32), 1);
+    assert.equal(dest[0], 42);
+    assert.equal(tries, 2);
+    assert.throws(() => r.read(0, dest, 0, 1, 0), /timed out/);
+    assert.throws(() => r.read(0, dest, 0, 1, 0), /closed/);
+    r.close();
+    assert.equal(closed, 1);
+  });
+}

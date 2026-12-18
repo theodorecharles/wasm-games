@@ -43,6 +43,21 @@ describe('same-origin content-addressed game assets', () => {
     await new Promise((resolve) => server.close(resolve));
   });
 
+  it('allows revalidation of public launcher files and keeps engine scripts out of the worker', async () => {
+    for (const path of ['/', '/shared-shell/wasm-game-framework.js', '/shared-shell/wasm-game-bootstrap.js',
+      '/wasm-game.json', '/game-adapter.js']) {
+      const resource = await request(port, path, { method: 'HEAD' });
+      assert.equal(resource.status, 200, path);
+      assert.equal(resource.headers['cache-control'], 'no-cache', path);
+    }
+    const worker = await request(port, '/service-worker.js');
+    assert.equal(worker.status, 200);
+    assert.equal(worker.headers['service-worker-allowed'], '/');
+    assert.equal(worker.headers['cache-control'], 'no-store');
+    assert.doesNotMatch(worker.body.toString(), /\/js\/client\.js|\/client\/etjs\./);
+    assert.equal((await request(port, '/js/client.js')).headers['cache-control'], 'no-store');
+  });
+
   it('publishes exact sizes, hashes, and versioned same-origin URLs', async () => {
     const response = await request(port, '/config.json');
     assert.equal(response.status, 200);
@@ -122,7 +137,7 @@ describe('same-origin content-addressed game assets', () => {
     assert.equal(workerResponse.headers['service-worker-allowed'], '/');
     const worker = workerResponse.body.toString('utf8');
     assert.match(worker, /wasm-game-shell-0\.9\.6/);
-    assert.match(worker, /fetch\(event\.request\)/);
+    assert.match(worker, /fetch\(event\.request(?:,\s*\{\s*cache:\s*['"]no-store['"]\s*\})?\)/);
     assert.doesNotMatch(worker, /game-data/, 'PWA shell cache must not duplicate owner PK3 caching');
     assert.deepEqual(workerResponse.body,
       fs.readFileSync(path.join(ROOT, '.generated', 'framework-runtime', 'service-worker.js')),

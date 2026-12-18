@@ -1,11 +1,190 @@
 (() => {
   'use strict';
 
+  // Session-only, explicit local music. Do not pass these files to the game
+  // data policy, save data, caches or network. Inserted inside the delegate.
+  function selectDisc(files, variant, combined) {
+    const first = variant === 'quake';
+    const accepted = first ? /^(?:track)?(0[2-9]|1[01])\.(ogg|wav|flac|mp3)$/i
+                           : /^(?:track)?(0[2-9]|1\d|2[01])\.ogg$/i;
+    const found = new Map();
+    for (const file of files) {
+      const match = accepted.exec(file.name);
+      if (!match || !file.size) continue;
+      const number = Number(match[1]);
+      if (!combined && number > 11) continue;
+      if (found.has(number)) throw new Error('Choose one file per track number.');
+      found.set(number, file);
+    }
+    // Combined bank numbering is Yamagi getMappedGOGtrack(). Per-disc files
+    // match the engine's requested track numbers without translation.
+    const xatrix = [9, 13, 14, 7, 16, 2, 15, 3, 4, 18];
+    const tracks = new Map();
+    let size = 0;
+    for (let cd = 2; cd <= 11; ++cd) {
+      let fileNo = cd;
+      if (combined && variant === 'quake2-xatrix') fileNo = xatrix[cd - 2];
+      if (combined && variant === 'quake2-rogue') fileNo = cd + 10;
+      const file = found.get(fileNo);
+      if (file) {
+        tracks.set(cd, file);
+        size += file.size;
+      }
+    }
+    if (!first && size > 160 * 1024 * 1024)
+      throw new Error('Select up to 160 MiB of Ogg Vorbis tracks per session.');
+    return tracks;
+  }
+
+  function musicPicker(ctx, variant) {
+    const first = variant === 'quake';
+    const picker = document.createElement('input');
+    picker.type = 'file';
+    if (!('files' in picker)) return () => new Map();
+    picker.multiple = true;
+    picker.accept = first ? '.ogg,.wav,.flac,.mp3' : '.ogg';
+    picker.style.maxWidth = '100%';
+    const box = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = 'Optional local soundtrack';
+    const label = document.createElement('label');
+    label.textContent = first
+      ? 'Select 02 through 11 or track02 through track11 in a supported OGG, WAV, FLAC or MP3 format.'
+      : 'Select Ogg Vorbis tracks named 02.ogg through 11.ogg or track02.ogg through track11.ogg.';
+    const combined = document.createElement('input');
+    combined.type = 'checkbox';
+    const combinedLabel = document.createElement('label');
+    combinedLabel.append(combined, ' Use combined Quake II collection numbers 02–21 for this mission pack');
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.textContent = 'Clear tracks';
+    const info = document.createElement('p');
+    info.setAttribute('aria-live', 'polite');
+    let tracks = new Map();
+    function refresh() {
+      let message;
+      try {
+        tracks = selectDisc(picker.files || [], variant, combined.checked);
+        message = tracks.size ? tracks.size + (tracks.size === 1 ? ' track selected for this session.' : ' tracks selected for this session.')
+          : picker.files?.length ? 'No matching track numbers.' : 'Local files stay in this tab.';
+      } catch (error) {
+        tracks = new Map();
+        message = error.message;
+      }
+      info.textContent = message + ' You can play without music.';
+    }
+    picker.addEventListener('change', refresh);
+    combined.addEventListener('change', refresh);
+    clear.addEventListener('click', () => { picker.value = ''; refresh(); });
+    label.append(picker);
+    box.append(summary, label);
+    if (variant === 'quake2-rogue' || variant === 'quake2-xatrix') box.append(combinedLabel);
+    box.append(info, clear);
+    ctx.elements.play.insertAdjacentElement('beforebegin', box);
+    refresh();
+    return () => new Map(tracks);
+  }
+
+  // Quake's native CD hooks request numerical tracks. Keep at most one object
+  // URL alive. A blocked play request retries on a later trusted interaction.
+  function quakeDisc(tracks, log, host = globalThis) {
+    if (!tracks.size) return null;
+    const doc = host.document;
+    let audio = null, url = '', current = 0, paused = false, gain = 1, retry = false;
+    function release() {
+      retry = false;
+      current = 0;
+      if (audio) {
+        audio.onerror = null;
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+        audio = null;
+      }
+      if (url) host.URL.revokeObjectURL(url);
+      url = '';
+    }
+    function attempt() {
+      if (!audio || paused || doc.hidden) return;
+      const active = audio;
+      retry = false;
+      const failure = error => {
+        if (active !== audio || paused || doc.hidden || error?.name === 'AbortError') return;
+        if (error?.name === 'NotAllowedError') retry = true;
+        else {
+          log('Music track ' + current + ' could not be played by this browser.');
+          release();
+        }
+      };
+      try { active.play()?.catch(failure); }
+      catch (error) { failure(error); }
+    }
+    function gesture(event) { if (event.isTrusted && retry) attempt(); }
+    function visibility() { if (doc.hidden) audio?.pause(); else attempt(); }
+    function pagehide(event) { if (event.persisted) audio?.pause(); else close(); }
+    function close() {
+      release();
+      tracks.clear();
+      doc.removeEventListener('pointerdown', gesture, true);
+      doc.removeEventListener('keydown', gesture, true);
+      doc.removeEventListener('visibilitychange', visibility);
+      host.removeEventListener('pagehide', pagehide);
+      host.removeEventListener('pageshow', visibility);
+    }
+    doc.addEventListener('pointerdown', gesture, true);
+    doc.addEventListener('keydown', gesture, true);
+    doc.addEventListener('visibilitychange', visibility);
+    host.addEventListener('pagehide', pagehide);
+    host.addEventListener('pageshow', visibility);
+    return {
+      play(track, looping) {
+        if (audio && track === current && !audio.ended) {
+          audio.loop = !!looping;
+          paused = false;
+          attempt();
+          return;
+        }
+        release();
+        if (!tracks.has(track)) return;
+        current = track;
+        paused = false;
+        try {
+          url = host.URL.createObjectURL(tracks.get(track));
+          audio = new host.Audio();
+          audio.loop = !!looping;
+          audio.volume = gain;
+          audio.onerror = () => {
+            log('Music track ' + track + ' is unavailable or unsupported.');
+            release();
+          };
+          audio.src = url;
+          attempt();
+        } catch {
+          release();
+          log('Optional local music is unavailable.');
+        }
+      },
+      gain(value) {
+        gain = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+        if (audio) audio.volume = gain;
+      },
+      pause() { paused = true; audio?.pause(); },
+      resume() { paused = false; attempt(); },
+      stop: release,
+      close
+    };
+  }
+
+  let musicFiles = () => new Map();
   let engine = null;
   let ownerData = null;
   let started = false;
+  let failedMain = false;
   let runtimePromise = null;
   let stateTimer = 0;
+  let fpsController = null;
+  let qualitySettings = null;
+  let resolutionScale = 1;
   let lastEscapeAt = 0;
   let lastConfigWriteAt = 0;
   let controllerIndex = null;
@@ -17,6 +196,7 @@
   let wakeClient = null;
   const dispatchedMenuKeys = new Set();
   const controllerHeld = new Map();
+  const controllerBlocked = new Set();
   const controllerActions = Object.freeze([
     'forward', 'backward', 'left', 'right', 'jump', 'crouch', 'reload', 'weapon',
     'previousWeapon', 'nextWeapon', 'altAttack', 'attack', 'scoreboard', 'menu', 'sprint', 'melee'
@@ -40,11 +220,45 @@
     return url.href;
   }
 
+  const openingMaps = ['dm2', 'dm3', 'dm4', 'dm5', 'dm6', 'dm1'];
+
+  let mapSelect = null;
+
+  function installMapChoice(play, levels) {
+    const box = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = 'Deathmatch map';
+    const label = document.createElement('label');
+    label.textContent = 'Map for a new room';
+    const select = document.createElement('select');
+    select.id = 'deathmatch-map';
+    for (const map of [...levels, 'rotate']) {
+      const option = document.createElement('option');
+      option.value = map;
+      option.textContent = map === 'rotate' ? 'Rotate on new room' :
+        map === levels[0] ? map + ' (default)' : map;
+      select.append(option);
+    }
+    const hint = document.createElement('p');
+    hint.textContent = 'Joining an open room keeps its current map.';
+    label.append(select);
+    box.append(summary, label, hint);
+    play.before(box);
+    mapSelect = select;
+  }
+
+  function deathmatchStart(levels) {
+    const chosen = mapSelect?.value;
+    if (chosen === 'rotate') return { rotateMaps: true };
+    return { map: levels.includes(chosen) ? chosen : levels[0] };
+  }
+
   function installLaunchButtons(ctx) {
     const form = ctx.elements.form;
     const play = ctx.elements.play;
     if (!form || !play || deathmatchButton) return;
     play.textContent = 'New Game';
+    installMapChoice(play, openingMaps);
     play.addEventListener('click', () => { launchMode = 'single'; });
     const deathmatch = document.createElement('button');
     deathmatch.id = 'join-deathmatch';
@@ -71,6 +285,7 @@
   }
 
   function nativeState() {
+    if (failedMain) return 'crashed';
     if (!started || typeof engine?._Q1_BrowserRuntimeState !== 'function') return 'menu';
     return ['menu', 'gameplay', 'paused', 'debrief', 'loading'][engine._Q1_BrowserRuntimeState()] || 'menu';
   }
@@ -92,13 +307,8 @@
   }
 
   function safeName(value) {
-    return String(value || '').replace(/[^A-Za-z0-9 _-]/g, '').trim().slice(0, 15) || 'Ranger';
-  }
-
-  async function sha256Hex(file) {
-    if (!globalThis.crypto?.subtle) throw new Error('SHA-256 verification requires HTTPS or localhost.');
-    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    // WinQuake's command line parser treats a hyphen as a new option.
+    return String(value || '').replace(/-/g, '_').replace(/[^A-Za-z0-9 _]/g, '').trim().slice(0, 15) || 'Ranger';
   }
 
   function loadScript(source) {
@@ -125,8 +335,16 @@
         print: (...args) => ctx.log(`[Quake] ${args.join(' ')}`),
         printErr: (...args) => ctx.log(`[Quake] ${args.join(' ')}`),
         onAbort: reason => {
+          engine?.quakeDisc?.close();
+          failedMain = started;
+          if (started) {
+            started = false;
+            window.clearInterval(stateTimer);
+            fpsController?.stop();
+            delete document.documentElement.dataset.quakeMeasuredFps;
+          }
           ctx.log(`Quake stopped: ${reason}`);
-          ctx.showRuntime('crashed');
+          ctx.setEngineState('crashed', { message: `Quake stopped: ${reason}` });
           reject(new Error(`Quake stopped: ${reason}`));
         },
         setStatus: message => {
@@ -139,10 +357,20 @@
       };
       loadScript('/quake1.js').catch(reject);
     });
-    return runtimePromise;
+    try { return await runtimePromise; }
+    catch (error) {
+      runtimePromise = null;
+      engine = null;
+      throw error;
+    }
   }
 
-  function releaseController() {
+  function releaseController(changingState = false) {
+    if (!changingState) controllerBlocked.clear();
+    else {
+      // A held Start/B button must not immediately close the menu it opened.
+      for (const action of controllerHeld.keys()) controllerBlocked.add(action);
+    }
     controllerHeld.clear();
     if (started && typeof engine?._Q1_BrowserControllerReleaseAll === 'function') {
       engine._Q1_BrowserControllerReleaseAll();
@@ -163,14 +391,73 @@
     }
   }
 
+  function resizeFramebuffer(detail) {
+    if (detail) {
+      const { requestedWidth: width, requestedHeight: height } = detail;
+      if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
+      pendingResize = detail;
+    }
+    if (!started || !pendingResize || typeof engine?._Q1_BrowserResize !== 'function') return;
+    if (profile === 'original') {
+      engine._Q1_BrowserResize(640, 480);
+      return;
+    }
+    const { requestedWidth: w, requestedHeight: h } = pendingResize;
+    // WinQuake caps at MAXWIDTH x MAXHEIGHT. Fit first, or all three
+    // quality levels collapse to the same framebuffer on a 4K display.
+    const ceiling = Math.min(1, 1280 / w, 1024 / h);
+    const factor = Math.max(320 / w, 200 / h, ceiling * resolutionScale);
+    const even = value => Math.round(value / 2) * 2;
+    engine._Q1_BrowserResize(Math.min(1280, even(w * factor)), Math.min(1024, even(h * factor)));
+  }
+
   function applyProfile(ctx, values) {
     profile = values?.qualityProfile === 'modernized' ? 'modernized' : 'original';
-    ctx.shell.setDisplay?.({
+    resolutionScale = 1;
+    if (ctx.elements.dynamicRow) {
+      ctx.elements.dynamicRow.hidden = profile !== 'modernized' || ctx.config.dynamicQuality !== true;
+    }
+    if (started) engine._Q1_BrowserSetProfile?.(profile === 'modernized' ? 1 : 0);
+    const detail = ctx.shell.setDisplay?.({
       displayMode: profile === 'modernized' ? 'dynamic' : '4:3',
       pixelated: profile !== 'modernized'
     });
-    const detail = ctx.shell.resize?.();
-    if (detail) pendingResize = detail;
+    resizeFramebuffer(detail || ctx.shell.resize?.());
+  }
+
+  function applyFrameRate(ctx, values) {
+    const targetFps = Number(values?.targetFps) === 30 ? 30 : 60;
+    const enabled = profile === 'modernized' && ctx.config.dynamicQuality === true && values?.dynamicQuality === true;
+    const settings = [profile, targetFps, enabled].join('/');
+    if (qualitySettings === settings) return;
+    qualitySettings = settings;
+    fpsController?.stop();
+    delete document.documentElement.dataset.quakeMeasuredFps;
+    engine._Q1_BrowserSetFrameRate?.(targetFps);
+    // These steps affect the native buffer only. Keep the chosen aspect
+    // policy and the original unscaled viewport for the next resize.
+    const scales = { full: 1, balanced: 0.75, half: 0.5 };
+    resolutionScale = 1;
+    resizeFramebuffer();
+    fpsController = ctx.framework.createQualityController({
+      profiles: enabled ? Object.keys(scales) : ['full'], targetFps, enabled,
+      apply(level) {
+        if (!started || resolutionScale === scales[level]) return;
+        resolutionScale = scales[level];
+        resizeFramebuffer();
+      },
+      getFrameCount() {
+        if (nativeState() !== 'gameplay' || typeof engine._Q1_BrowserPresentedFrames !== 'function') {
+          delete document.documentElement.dataset.quakeMeasuredFps;
+          return null;
+        }
+        return engine._Q1_BrowserPresentedFrames() >>> 0;
+      },
+      onSample({ fps }) {
+        document.documentElement.dataset.quakeMeasuredFps = fps.toFixed(1);
+      }
+    });
+    fpsController.start();
   }
 
   function dispatchTrustedMenuKey(ctx, event) {
@@ -190,13 +477,17 @@
     if (!started || !detail?.actions || typeof engine?._Q1_BrowserControllerKey !== 'function') return;
     const state = nativeState();
     if (state !== controllerState) {
-      releaseController();
+      releaseController(true);
       controllerState = state;
     }
     const keys = state === 'gameplay' || state === 'loading' ? controllerGameplayKeys : controllerMenuKeys;
     for (let action = 0; action < controllerActions.length; action += 1) {
       const name = controllerActions[action];
       const value = Number(detail.actions[name]) || 0;
+      if (controllerBlocked.has(name)) {
+        if (value <= 0.35) controllerBlocked.delete(name);
+        continue;
+      }
       const heldKey = controllerHeld.get(name) || 0;
       const wasDown = heldKey !== 0;
       const isDown = wasDown ? value > 0.35 : value >= 0.55;
@@ -204,11 +495,12 @@
       if (isDown) {
         const key = keys[action];
         if (!key) continue;
+        const alreadyDown = [...controllerHeld.values()].includes(key);
         controllerHeld.set(name, key);
-        engine._Q1_BrowserControllerKey(key, 1);
+        if (!alreadyDown) engine._Q1_BrowserControllerKey(key, 1);
       } else {
         controllerHeld.delete(name);
-        engine._Q1_BrowserControllerKey(heldKey, 0);
+        if (![...controllerHeld.values()].includes(heldKey)) engine._Q1_BrowserControllerKey(heldKey, 0);
       }
     }
     if (state === 'gameplay' && typeof engine._Q1_BrowserControllerLook === 'function') {
@@ -291,6 +583,7 @@
       wakeClient = typeof ctx.framework.createWakeClient === 'function'
         ? ctx.framework.createWakeClient({
           statusUrl: '/status', wakeUrl: '/wake', interval: 250, timeout: 45000,
+          matchesStatus: status => status.engine === 'quake' && !status.admissionWake,
           onStatus(status) {
             if (launchMode !== 'deathmatch' || !status) return;
             document.documentElement.dataset.quakeServerState = String(status.state || 'unknown');
@@ -299,6 +592,7 @@
           }
         }) : null;
       installLaunchButtons(ctx);
+      if (ctx.elements.play) musicFiles = musicPicker(ctx, 'quake');
       const manifest = await fetch(globalThis.WasmGameFramework.publicUrl('/wasm-game-data.json'), { cache: 'no-store' }).then(response => {
         if (!response.ok) throw new Error(`Quake data policy failed with HTTP ${response.status}.`);
         return response.json();
@@ -307,15 +601,8 @@
       ownerData = ctx.framework.createOwnerDataSet({
         namespace: policy.namespace || manifest.namespace,
         version: policy.version || manifest.version,
-        files: policy.files.map(spec => ({
-          ...spec,
-          mountName: spec.name,
-          validateCached: false,
-          validate: async file => {
-            ctx.setLoading('Preparing Quake…');
-            if (await sha256Hex(file) !== spec.sha256) throw new Error(`${spec.name} failed SHA-256 verification.`);
-          }
-        }))
+        // The framework verifies the manifest digest on cached and fresh files.
+        files: policy.files.map(spec => ({ ...spec, mountName: spec.name }))
       });
       ctx.elements.canvas.addEventListener('contextmenu', event => event.preventDefault());
       document.addEventListener('keydown', event => {
@@ -337,8 +624,12 @@
     },
 
     async start(ctx) {
+      if (failedMain) throw new Error('Reload this page to restart Quake after a native failure.');
       if (started) return;
       void ctx.shell.resumeAudio();
+      const deathmatch = launchMode === 'deathmatch';
+      const opening = deathmatch ? deathmatchStart(openingMaps) : null;
+      if (deathmatch && !wakeClient) throw new Error('This framework build does not provide managed multiplayer wake support.');
       ctx.setLoading('Preparing Quake…', '', 5);
       const data = await ctx.dataClient.load(ownerData, {
         onProgress(detail) {
@@ -351,19 +642,9 @@
         }
       });
       document.documentElement.dataset.wasmDataSource = data.entries.every(entry => entry.cached) ? 'cache' : 'container';
-      let multiplayerServer = null;
-      if (launchMode === 'deathmatch') {
-        if (!wakeClient) throw new Error('This framework build does not provide managed multiplayer wake support.');
-        ctx.setLoading('Waking Quake deathmatch…', 'Starting FrikBotNex with two server bots.', 56);
-        multiplayerServer = await wakeClient.ensureRunning({
-          engine: 'quake', variant: 'quake', bots: 2, map: 'dm2'
-        });
-      }
       ctx.setLoading('Loading Quake engine…', '', 60);
       await loadEngine(ctx);
-      if (multiplayerServer) {
-        engine.quakeWebSocketUrl = websocketUrl(multiplayerServer.wsPath || '/ws/quake');
-      }
+      engine.quakeWebSocketUrl = '';
       ctx.setLoading('Preparing Quake…', '', 75);
       await ctx.framework.mountOwnerFiles(engine, data, {
         root: '/id1',
@@ -375,11 +656,32 @@
         }
       });
       await ctx.persistence.attach(engine.FS, { root: ctx.persistence.root });
+      // Wait for the local loader and save restore before starting a server.
+      let multiplayerServer = null;
+      if (deathmatch) {
+        try {
+          ctx.setLoading('Waking Quake deathmatch…', 'Starting FrikBotNex with two server bots.', 96);
+          multiplayerServer = await wakeClient.ensureRunning({
+            engine: 'quake', variant: 'quake', bots: 2, ...opening
+          });
+          if (multiplayerServer.engine !== 'quake') throw new Error('A different game is running on this server. Try joining again.');
+          if (!multiplayerServer.wsPath) throw new Error('The game server did not provide a room address.');
+          engine.quakeWebSocketUrl = websocketUrl(multiplayerServer.wsPath);
+        } catch (error) {
+          // Only a pre-main restore exists here. Detach its autosave hooks
+          // before Play can retry with another room, module or local save.
+          ctx.persistence.discard?.();
+          if (error?.message === 'Server wake failed with HTTP 409.') {
+            throw new Error('Another game mode is in use. Try Join Deathmatch again when the room is free.');
+          }
+          throw error;
+        }
+      }
       started = true;
       engine.quakeEngineStarted = true;
       controllerState = nativeState();
-      const clientNumber = Math.max(1, Number(new URLSearchParams(location.search).get('client')) || 1);
-      const name = launchMode === 'deathmatch'
+      const clientNumber = new URLSearchParams(location.search).get('client');
+      const name = deathmatch && /^[1-9]\d{0,7}$/.test(clientNumber)
         ? `Browser${clientNumber}`
         : safeName(ctx.preferences?.values().playerName);
       ctx.setLoading('Starting Quake…', '', 98);
@@ -389,11 +691,18 @@
         args.push('+connect', String(multiplayerServer.connect || '127.0.0.1:26000'));
         ctx.log('Deathmatch: connecting to the framework-managed FrikBotNex server through the datagram relay.');
       }
+      engine.quakeDisc = quakeDisc(musicFiles(), message => ctx.log(message));
       try { engine.callMain(args); }
-      catch (error) { if (error !== 'unwind') throw error; }
-      if (pendingResize && typeof engine._Q1_BrowserResize === 'function') {
-        engine._Q1_BrowserResize(pendingResize.requestedWidth, pendingResize.requestedHeight);
+      catch (error) {
+        if (error !== 'unwind') {
+          engine?.quakeDisc?.close();
+          failedMain = true;
+          started = false;
+          throw error;
+        }
       }
+      if (ctx.shell.inputCaptured()) engine._Q1_BrowserSetInputCaptured?.(1);
+      applyFrameRate(ctx, ctx.preferences?.values());
       resumeEngineAudio(ctx);
       ctx.showRuntime(nativeState());
       startTelemetry(ctx);
@@ -401,13 +710,9 @@
 
     readEngineState() { return nativeState(); },
     readCaptureIntent() { return captureIntent(); },
-    resize(detail) {
-      pendingResize = detail;
-      if (started && typeof engine?._Q1_BrowserResize === 'function') {
-        engine._Q1_BrowserResize(detail.requestedWidth, detail.requestedHeight);
-      }
-    },
+    resize(detail) { resizeFramebuffer(detail); },
     captureLost(_detail, ctx) {
+      if (started) engine._Q1_BrowserSetInputCaptured?.(0);
       if (started && performance.now() - lastEscapeAt > 750 &&
           typeof engine?._Q1_BrowserOpenMenu === 'function') engine._Q1_BrowserOpenMenu();
       synchronizeState(ctx, null, false);
@@ -424,7 +729,8 @@
       controllerIndex = nextIndex;
     },
     preferencesChanged(values, ctx) {
-      if (!started) applyProfile(ctx, values);
+      if (!started || values.qualityProfile !== profile) applyProfile(ctx, values);
+      if (started) applyFrameRate(ctx, values);
     }
   });
 })();

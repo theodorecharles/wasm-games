@@ -30,7 +30,9 @@ function attachWsProxy(server, opts) {
   const registry = opts && opts.registry;
   const banStore = opts && opts.banStore;
   const clientAddress = opts && opts.clientAddress;
-  const ensureDedicated = opts && opts.ensureDedicated;
+  const canRelay = opts && opts.canRelay;
+  if (typeof canRelay !== 'function') throw new TypeError('ET relay requires a running-state check.');
+  const peers = new Set();
   const authorizeUpgrade = opts && opts.authorizeUpgrade;
 
   server.on('upgrade', (request, socket, head) => {
@@ -58,43 +60,44 @@ function attachWsProxy(server, opts) {
       ws.close(1008, 'banned by server administrator');
       return;
     }
+    // Only explicit Play and Join may wake a managed match. A sleeping
+    // server has no destination for this connection, even after a later wake.
+    if (!canRelay()) {
+      ws.close(1013, 'game server unavailable');
+      return;
+    }
     const udp = dgram.createSocket('udp4');
-    udp.bind(0, '127.0.0.1');
     let proxyPort = 0;
-    let wakePromise = null;
-    let ready = !ensureDedicated;
-    let pending = [];
-    let pendingBytes = 0;
     let closed = false;
 
-    const sendPacket = (packet) => {
+    function cleanup() {
       if (closed) return;
-      udp.send(packet, destPort, destHost, error => {
-        if (error && !closed) ws.close(1011, 'game transport unavailable');
-      });
-    };
-
-    const beginWake = () => {
-      if (closed || wakePromise || ready) {
+      closed = true;
+      peers.delete(retire);
+      if (registry && proxyPort) registry.delete(proxyPort);
+      try { udp.close(); } catch (e) { /* already closed */ }
+    }
+    function retire(code, reason) {
+      if (closed) return;
+      cleanup();
+      try { ws.close(code, reason); } catch (e) { /* already closed */ }
+    }
+    function active() {
+      if (closed || ws.readyState !== ws.OPEN) return false;
+      if (canRelay()) return true;
+      retire(1012, 'game server sleeping');
+      return false;
+    }
+    peers.add(retire);
+    ws.on('close', cleanup);
+    ws.on('error', cleanup);
+    udp.on('listening', () => {
+      if (closed) {
+        // A close can race UDP bind. Release the late socket without registering it.
+        try { udp.close(); } catch (e) { /* already closed */ }
         return;
       }
-      wakePromise = Promise.resolve().then(() => ensureDedicated('browser game connection'))
-        .then(() => {
-          if (closed) return;
-          ready = true;
-          const queued = pending;
-          pending = [];
-          pendingBytes = 0;
-          queued.forEach(sendPacket);
-        })
-        .catch((err) => {
-          pending = [];
-          pendingBytes = 0;
-          try { ws.close(1013, 'game server wake failed'); } catch (e) { /* ignore */ }
-        });
-    };
-    udp.on('listening', () => {
-      if (closed) { udp.close(); return; }
+      if (!active()) return;
       proxyPort = udp.address().port;
       if (registry) {
         registry.set(proxyPort, { ws: ws, address: address });
@@ -102,56 +105,25 @@ function attachWsProxy(server, opts) {
     });
 
     udp.on('message', (msg) => {
-      if (ws.readyState === ws.OPEN) {
-        ws.send(msg, { binary: true });
-      }
+      if (active()) ws.send(msg, { binary: true });
     });
-
-    udp.on('error', (err) => {
-      try {
-        ws.close();
-      } catch (e) {
-        /* ignore */
-      }
-    });
+    udp.on('error', () => retire(1011, 'game transport unavailable'));
 
     ws.on('message', (data, isBinary) => {
-      if (closed) return;
-      if (!isBinary) { ws.close(1003, 'binary game datagrams required'); return; }
+      if (!active()) return;
+      if (!isBinary) { retire(1003, 'binary game datagrams required'); return; }
       const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
-      if (isPortAnnouncement(buf)) {
-        return;
-      }
-      if (!ready) {
-        if (pending.length >= 256 || pendingBytes + buf.length > 1024 * 1024) {
-          ws.close(1009, 'too much queued game data');
-          return;
-        }
-        pending.push(Buffer.from(buf));
-        pendingBytes += buf.length;
-        beginWake();
-        return;
-      }
-      sendPacket(buf);
+      if (isPortAnnouncement(buf)) return;
+      udp.send(buf, destPort, destHost, error => {
+        if (error) retire(1011, 'game transport unavailable');
+      });
     });
-
-    const cleanup = () => {
-      closed = true;
-      pending = [];
-      pendingBytes = 0;
-      if (registry && proxyPort) {
-        registry.delete(proxyPort);
-      }
-      try {
-        udp.close();
-      } catch (e) {
-        /* ignore */
-      }
-    };
-    ws.on('close', cleanup);
-    ws.on('error', cleanup);
+    udp.bind(0, '127.0.0.1');
   });
 
+  wss.closeAll = () => {
+    for (const retire of peers) retire(1012, 'game server sleeping');
+  };
   return wss;
 }
 
@@ -160,7 +132,8 @@ function listenProxy(port, opts) {
     res.writeHead(200, { 'content-type': 'text/plain' });
     res.end('etjs websocket game proxy\n');
   });
-  attachWsProxy(server, opts);
+  // The standalone proxy has no managed process.
+  attachWsProxy(server, Object.assign({ canRelay: () => true }, opts));
   return new Promise((resolve) => {
     server.listen(port, '0.0.0.0', () => resolve(server));
   });

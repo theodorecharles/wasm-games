@@ -15,9 +15,11 @@ const factory = require(path.join(web, 'dosbox.js'));
 const pointerProbe = process.argv.includes('--pointer');
 const keyboardOnly = process.argv.includes('--keyboard-only');
 const adapterKeyboard = process.argv.includes('--adapter-keyboard');
+const controllerProbe = process.argv.includes('--controller');
+const controllerMouse = process.argv.includes('--controller-mouse');
 const fileProbe = process.argv.includes('--files');
-assert.ok([pointerProbe, keyboardOnly, adapterKeyboard, fileProbe].filter(Boolean).length <= 1,
-  '--keyboard-only, --adapter-keyboard, --pointer and --files are separate diagnostics');
+assert.ok([pointerProbe, keyboardOnly, adapterKeyboard, controllerProbe, controllerMouse, fileProbe].filter(Boolean).length <= 1,
+  'select only one diagnostic');
 const letterScans = {
   a: 30, b: 48, c: 46, d: 32, e: 18, f: 33, g: 34, h: 35, i: 23,
   j: 36, k: 37, l: 38, m: 50, n: 49, o: 24, p: 25, q: 16, r: 19,
@@ -45,7 +47,58 @@ const policyCases = [
     ['Digit6', 54, 7], ['Enter', 13, 0x1c]]
     .map(([physical, code, scan]) => ({ physical, code, ascii: code, scan, wasd: false }))
 ];
-const expectedKeys = adapterKeyboard ? policyCases.map(({ code, ascii, scan, shift }) => [code, ascii, scan, shift]) : baseKeys;
+// Standard Gamepad button numbers followed by independently expected BIOS
+// character and scan codes. Include each executable's menu and setup controls.
+const controllerCases = {
+  jill1: [[5, 121, 21], [4, 110, 49], [6, 118, 47]],
+  jill2: [[2, 13, 28]],
+  jill3: [[9, 27, 1]],
+  jazz: [[2, 13, 28], [8, 112, 25], [7, 32, 57]],
+  duke1: [[5, 115, 31], [4, 114, 19]],
+  duke2: [[2, 13, 28]],
+  gta: [[15, 0, 77], [0, 32, 57]],
+  nfs: [[5, 97, 30], [4, 122, 44], [7, 0, 72], [6, 0, 80]],
+  simcity2000: [[5, 0, 71], [4, 0, 79]]
+};
+const expectedKeys = controllerProbe ? Object.values(controllerCases).flat() :
+  adapterKeyboard ? policyCases.map(({ code, ascii, scan, shift }) => [code, ascii, scan, shift]) : baseKeys;
+
+async function withPad(module, variant, exercisePad) {
+  const framework = require(path.join(web, 'shared-shell/wasm-game-framework.js'));
+  const config = JSON.parse(fs.readFileSync(path.join(web, 'wasm-game.json'), 'utf8'));
+  const { exercise } = require('./test-adapter');
+  await exercise(variant, { keyboardProbe: async ({ module: stub, adapter, context }) => {
+    const names = ['_DOSBox_WasmControllerKey', '_DOSBox_WasmControllerMouse', '_DOSBox_WasmControllerButton'];
+    const originals = Object.fromEntries(names.map(name => [name, stub[name]]));
+    for (const name of names) stub[name] = (...args) => module[name](...args);
+    let poll;
+    let timestamp = 0;
+    const pad = { id: 'DOS guest fixture', index: 0, mapping: 'standard', buttons: [], axes: [] };
+    const manager = framework.createControllerManager({
+      ...(config.variants[variant].controller || config.controller),
+      navigatorTarget: { getGamepads: () => [pad] },
+      requestAnimationFrame(callback) { poll = callback; return 1; }, cancelAnimationFrame() {},
+      now: () => 0,
+      onFrame: detail => adapter.controllerFrame(detail, context),
+      onChange: detail => adapter.controllerChanged(detail, context)
+    });
+    try {
+      assert.ok(manager.start());
+      await exercisePad(async (pressed = [], lookX = 0, lookY = 0) => {
+        pad.buttons = Array.from({ length: 16 }, (_, i) => ({
+          pressed: pressed.includes(i), value: Number(pressed.includes(i))
+        }));
+        pad.axes = [0, 0, lookX, lookY];
+        timestamp += 40;
+        poll(timestamp);
+        await new Promise(resolve => setTimeout(resolve, 80));
+      }, manager);
+    } finally {
+      manager.stop();
+      Object.assign(stub, originals);
+    }
+  } });
+}
 
 let audioBuffers = 0;
 class TestAudioContext {
@@ -153,7 +206,7 @@ process.on('unhandledRejection', error => failures.push(error));
     '_DOSBox_WasmCanvasWidth', '_DOSBox_WasmCanvasHeight',
     '_DOSBox_WasmMachineSlices',
     // File probes exit after checking DOS file bytes and never sample CPU cycles.
-    ...(keyboardOnly || adapterKeyboard || fileProbe ? [] : ['_DOSBox_WasmCpuCycles']),
+    ...(keyboardOnly || adapterKeyboard || fileProbe || controllerProbe || controllerMouse ? [] : ['_DOSBox_WasmCpuCycles']),
     '_DOSBox_WasmAudioCallbacks', '_DOSBox_WasmAudioNonzeroCallbacks'
   ]) assert.equal(typeof module[name], 'function', `${name} must be exported`);
 
@@ -170,17 +223,17 @@ process.on('unhandledRejection', error => failures.push(error));
   try {
     const probe = path.join(probeDirectory, 'KEYTEST.COM');
     execFileSync('nasm', ['-f', 'bin', `-DKEY_COUNT=${expectedKeys.length}`, path.join(__dirname,
-      pointerProbe ? 'fixtures/mouse-probe.asm' : fileProbe ? 'fixtures/file-probe.asm' : 'fixtures/keyboard-probe.asm'), '-o', probe]);
+      pointerProbe || controllerMouse ? 'fixtures/mouse-probe.asm' : fileProbe ? 'fixtures/file-probe.asm' : 'fixtures/keyboard-probe.asm'), '-o', probe]);
     module.FS.writeFile(`${gameRoot}/KEYTEST.COM`, fs.readFileSync(probe));
   } finally {
     fs.rmSync(probeDirectory, { recursive: true, force: true });
   }
   module.ccall('DOSBox_WasmSetHome', null, ['string'], [persistenceRoot]);
-  if (pointerProbe) module.FS.writeFile('/browser-pointer.conf',
+  if (pointerProbe || controllerMouse) module.FS.writeFile('/browser-pointer.conf',
     fs.readFileSync(path.join(web, 'browser-pointer.conf')));
   module.callMain([
     '-userconf',
-    ...(pointerProbe ? ['-conf', '/browser-pointer.conf'] : []),
+    ...(pointerProbe || controllerMouse ? ['-conf', '/browser-pointer.conf'] : []),
     '-c', `mount c ${gameRoot}`,
     '-c', 'c:',
     '-c', 'KEYTEST.COM'
@@ -202,6 +255,34 @@ process.on('unhandledRejection', error => failures.push(error));
     // Guest close above is the completed-save oracle, not this snapshot.
     console.log('Open-file header visible before close:', openBytes.equals(bytes.subarray(0, 8)));
     console.log('DOS filesystem: 90 KB multipart write, 32-bit position, header backpatch, close and reopen passed.');
+    process.exit(0);
+  }
+  if (controllerMouse) {
+    await withPad(module, 'simcity2000', async (frame, manager) => {
+      const sample = async (buttons, dx, dy) => {
+        await frame(buttons, dx, dy);
+        await frame([...buttons, 2]);
+        await frame(buttons);
+      };
+      await sample([], 1, 1);
+      await sample([0], 0, 0);
+      await sample([7], 1, 1);
+      await sample([6], 0, 0);
+      manager.select('disabled');
+      module._DOSBox_WasmControllerKey(13, 1);
+      module._DOSBox_WasmControllerKey(13, 0);
+      await new Promise(resolve => setTimeout(resolve, 100));
+    });
+    const bytes = Buffer.from(module.FS.readFile(`${gameRoot}/MOUSE.BIN`));
+    const records = Array.from({ length: bytes.length / 6 }, (_, i) =>
+      [0, 2, 4].map(offset => bytes.readUInt16LE(i * 6 + offset)));
+    assert.deepEqual(failures, []);
+    assert.deepEqual(records.map(row => row[0]), [0, 1, 1, 2, 0], 'native mouse ownership and release');
+    for (const axis of [1, 2]) {
+      assert.ok(records[0][axis] > 0 && records[2][axis] > records[0][axis], 'move, then drag');
+      assert.equal(records[4][axis], records[2][axis], 'stationary stick');
+    }
+    console.log('SimCity pad through native DOS mouse BIOS passed', records);
     process.exit(0);
   }
   if (pointerProbe) {
@@ -235,7 +316,16 @@ process.on('unhandledRejection', error => failures.push(error));
     console.log(`DOS mouse BIOS accepted scaled absolute coordinates and first-click press/release: ${JSON.stringify(records)}`);
     process.exit(0);
   }
-  if (adapterKeyboard) {
+  if (controllerProbe) {
+    for (const [variant, cases] of Object.entries(controllerCases)) {
+      await withPad(module, variant, async frame => {
+        for (const [index] of cases) {
+          await frame([index]);
+          await frame();
+        }
+      });
+    }
+  } else if (adapterKeyboard) {
     // Exercise the real adapter's DOM listeners and visible toggle against the
     // production native event queue, not a duplicate JavaScript key mapping.
     const { exercise } = require('./test-adapter');
@@ -273,7 +363,7 @@ process.on('unhandledRejection', error => failures.push(error));
 
   assert.deepEqual(failures, [], failures.map(error => error?.stack || String(error)).join('\n'));
   const actualKeys = Array.from(module.FS.readFile(`${gameRoot}/KEYS.BIN`));
-  if (process.env.DOSBOX_KEYBOARD_PROOF) fs.writeFileSync(process.env.DOSBOX_KEYBOARD_PROOF, JSON.stringify({
+  if (process.env.DOSBOX_KEYBOARD_PROOF && !controllerProbe) fs.writeFileSync(process.env.DOSBOX_KEYBOARD_PROOF, JSON.stringify({
     scope: adapterKeyboard ? 'Actual adapter DOM handlers and movement/typing control into production Wasm and a DOS BIOS diagnostic. Original letters/Shift/digits, WASD arrows and restored save-name typing. Not Chrome held-key/gameplay acceptance.' :
       'Production Wasm native event queue and actual DOS BIOS diagnostic. All lowercase and Shift-uppercase letters, digits, arrows, Escape, Backspace and Enter. Not Chrome held-key/gameplay acceptance.',
     keyboardOnly,
@@ -286,7 +376,8 @@ process.on('unhandledRejection', error => failures.push(error));
     }))
   }, null, 2) + '\n');
   assert.deepEqual(actualKeys, expectedKeys.flatMap(([, ascii, scan]) => [ascii, scan]),
-    'DOS BIOS must receive distinct arrows, Escape, all letters/Shift letters, digits, Backspace, and Enter');
+    controllerProbe ? 'the DOS BIOS must receive all game-specific pad bindings' :
+      'DOS BIOS must receive distinct arrows, Escape, all letters/Shift letters, digits, Backspace, and Enter');
   assert.ok(module.FS.analyzePath(`${persistenceRoot}/.dosbox/dosbox-0.74-3.conf`).exists,
     'DOSBox did not create its configuration below the IDBFS root');
   assert.ok(canvas.width > 0 && canvas.height > 0, `canvas is ${canvas.width}x${canvas.height}`);

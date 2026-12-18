@@ -1,0 +1,462 @@
+diff --git i/src/Mac/Tools/MacMSS.c w/src/Mac/Tools/MacMSS.c
+index b2e07f1..0c125b7 100644
+--- i/src/Mac/Tools/MacMSS.c
++++ w/src/Mac/Tools/MacMSS.c
+@@ -1,3 +1,5 @@
++/* The worker links web_audio.c instead of the Mac AudioUnit backend. */
++#ifndef COD2_DOWNSTREAM_WASM
+ #include "common_types.h"
+ #include "imports.h"
+ 
+@@ -721,3 +723,4 @@ long int AIL_WAV_info(const void *data, long int (*info)())
+ {
+     return 0;
+ }
++#endif
+diff --git i/src/PC/win32/snd_driver.c w/src/PC/win32/snd_driver.c
+index 355a6b9..595bb32 100644
+--- i/src/PC/win32/snd_driver.c
++++ w/src/PC/win32/snd_driver.c
+@@ -74,9 +74,7 @@ extern void *AIL_open_stream(void *dig, const char *filename, int flags);
+ extern void AIL_stream_info(void *stream, int *a, int *b, int *c, int *d);
+ extern int AIL_sample_buffer_ready(void *S);
+ extern void AIL_load_sample_buffer(void *S, int buf_num, void *buffer, int size);
+-extern int AIL_WAV_info(void *data, void *info);
+-extern int AIL_size_processed_digital_audio(int rate, int format, int num, void *info);
+-extern long int AIL_process_digital_audio(void *dest, long int size, unsigned long rate, unsigned long format, long int num, void *info);
++extern int Cod2_WaveInfo(const void *data, int size, AILSOUNDINFO *info);
+ extern void AIL_set_digital_master_room_type(void *dig, int room_type);
+ extern void AIL_set_digital_master_reverb_levels(void *dig, float dry, float wet);
+ extern void AIL_set_3D_room_type(void *provider, int room_type);
+@@ -121,7 +119,11 @@ extern const dvar_t *mss_3d_provider;
+ extern const dvar_t *mss_q3fs;
+ static struct MssLocal milesGlob;
+ 
+-static HSAMPLE handle_2D_004a3ad4[8];
++/* snd.c addresses the 2D channels as 45..52. Keep the handle table in
++ * the same index space as chaninfo, including its reserved prefix. */
++static HSAMPLE handle_2D_004a3ad4[53];
++_Static_assert(sizeof(snd_local_t) <= 5124, "g_snd storage in blobs/bss.c");
++_Static_assert(sizeof(AILSOUNDINFO) == 0x24, "WASM sound file layout");
+ 
+ static long unsigned int MSS_FileOpenCallback(const char *pszFilename, long unsigned int *phFileHandle);
+ static void MSS_FileCloseCallback(long unsigned int hFileHandle);
+@@ -772,10 +774,10 @@ static void MSS_SpatializeStreamImpl(int i, float *volume, float *pan)
+     delta[1] = orgVec[1] - listenerOrigin[1];
+     delta[2] = orgVec[2] - listenerOrigin[2];
+ 
+-    Vec3Normalize(delta);
++    float distance = Vec3Normalize(delta);
+ 
+-    right = listener->orient.axis[0];
+-    dot = delta[0] * right[-1] + delta[1] * right[0] + delta[2] * right[1];
++    right = listener->orient.axis[1];
++    dot = delta[0] * right[0] + delta[1] * right[1] + delta[2] * right[2];
+ 
+     lerp = chaninfo->lerp;
+     oneMinusLerp = 1.0f - lerp;
+@@ -784,7 +786,7 @@ static void MSS_SpatializeStreamImpl(int i, float *volume, float *pan)
+     fDistMax = oneMinusLerp * pAlias0->fDistMax + lerp * pAlias1->fDistMax;
+ 
+     savedVolume = *volume;
+-    attenuation = SND_Attenuate(pAlias0->volumeFalloffCurve, savedVolume, fDistMin, fDistMax);
++    attenuation = SND_Attenuate(pAlias0->volumeFalloffCurve, distance, fDistMin, fDistMax);
+     *volume = savedVolume * attenuation;
+     *pan = (1.0f - dot) * 0.5f;
+ }
+@@ -963,110 +965,26 @@ void SND_Update2DChannel(int i, int frametime)
+ 
+ void SND_LoadSoundFile(SoundFile *soundFile)
+ {
+-    snd_local_t *sndGlob;
+     char realname[256];
+     void *buffer;
+-    AILMIXINFO mixinfo;
+-    int datasize, totalSize, rate;
+-    MssSound *sound;
+-    int targetBits, targetChannels;
+-    int procFormat;
+-
+-    sndGlob = &g_snd;
+-    if (!sndGlob->Initialized2d) {
+-        soundFile->fileMem = NULL;
+-        return;
+-    }
+-
+-    sprintf(realname, (const char *)"sound/%s", soundFile->soundName);
+-    if (FS_ReadFile(realname, &buffer) < 0) {
+-        Com_Printf((const char *)"^1ERROR: Sound file '%s' not found\n", realname);
+-        soundFile->fileMem = NULL;
+-        return;
+-    }
+-
+-    if (!AIL_WAV_info(buffer, &mixinfo)) {
+-        Com_Printf((const char *)"^1ERROR: Sound file '%s' is in an invalid or corrupted format\n", realname);
+-        sound = NULL;
+-    } else if ((totalSize = (int)mixinfo.Info.data_len + 0x24) == 0) {
+-        Com_Printf((const char *)"^1ERROR: Sound file '%s' is zero length, invalid\n", realname);
+-        sound = NULL;
+-    } else if (mixinfo.Info.rate <= (unsigned long int)sndGlob->playback_rate &&
+-               ((long int)mixinfo.Info.bits <= sndGlob->playback_bits || mixinfo.Info.format == 0x11) &&
+-               (long int)mixinfo.Info.channels <= sndGlob->playback_channels) {
+-
+-        sound = (MssSound *)Hunk_AllocNoZeroInternal(totalSize);
+-        Com_Memcpy(sound->data, (void *)mixinfo.Info.data_ptr, mixinfo.Info.data_len);
+-        sound->info.format = mixinfo.Info.format;
+-        sound->info.data_ptr = mixinfo.Info.data_ptr;
+-        sound->info.data_len = mixinfo.Info.data_len;
+-        sound->info.rate = mixinfo.Info.rate;
+-        sound->info.bits = mixinfo.Info.bits;
+-        sound->info.channels = mixinfo.Info.channels;
+-        sound->info.samples = mixinfo.Info.samples;
+-        sound->info.block_size = mixinfo.Info.block_size;
+-        sound->info.data_ptr = sound->data;
+-        sound->info.initial_ptr = sound->data;
++    AILSOUNDINFO info;
++    soundFile->fileMem = NULL;
++    if (!g_snd.Initialized2d || !soundFile->soundName) return;
++    int written = snprintf(realname, sizeof(realname), "sound/%s", soundFile->soundName);
++    if (written < 0 || written >= sizeof(realname)) return;
++    int size = FS_ReadFile(realname, &buffer);
++    if (size < 0) return;
++    /* Keep archival PCM at its native sample rate. Web Audio resamples at the
++     * output device. Only the original game allocator owns the cached PCM. */
++    if (Cod2_WaveInfo(buffer, size, &info)) {
++        MssSound *sound = Hunk_AllocNoZeroInternal(sizeof(info) + info.data_len);
++        sound->info = info;
++        Com_Memcpy(sound->data, (void *)info.data_ptr, info.data_len);
++        sound->info.data_ptr = sound->info.initial_ptr = sound->data;
++        soundFile->fileMem = sound;
+     } else {
+-
+-        rate = (int)mixinfo.Info.rate;
+-        while ((unsigned int)rate > (unsigned int)sndGlob->playback_rate) {
+-            rate >>= 1;
+-            mixinfo.Info.samples >>= 1;
+-        }
+-
+-        targetBits = (int)mixinfo.Info.bits;
+-        if (targetBits >= sndGlob->playback_bits) {
+-            targetBits = sndGlob->playback_bits;
+-        }
+-        targetChannels = (int)mixinfo.Info.channels;
+-        if (targetChannels >= sndGlob->playback_channels) {
+-            targetChannels = sndGlob->playback_channels;
+-        }
+-
+-        if (targetChannels - 1 == 0) {
+-
+-            if (mixinfo.Info.format == 0x11) {
+-                procFormat = 5;
+-            } else if (targetBits > 8) {
+-                procFormat = 8;
+-                if (targetBits <= 16) {
+-                    procFormat = targetChannels;
+-                }
+-            } else {
+-                procFormat = 0;
+-            }
+-        } else {
+-
+-            if (mixinfo.Info.format == 0x11) {
+-                procFormat = 7;
+-            } else if (targetBits > 8) {
+-                procFormat = 0xa;
+-                if (targetBits <= 16) {
+-                    procFormat = 3;
+-                }
+-            } else {
+-                procFormat = 2;
+-            }
+-        }
+-
+-        datasize = AIL_size_processed_digital_audio(rate, procFormat, 1, &mixinfo);
+-        sound = (MssSound *)Hunk_AllocNoZeroInternal(datasize + 0x24);
+-
+-        sound->info.format = mixinfo.Info.format;
+-        sound->info.data_ptr = sound->data;
+-        sound->info.data_len = datasize;
+-        sound->info.rate = rate;
+-        sound->info.bits = targetBits;
+-        sound->info.channels = targetChannels;
+-        sound->info.samples = mixinfo.Info.samples;
+-        sound->info.block_size = mixinfo.Info.block_size;
+-        sound->info.initial_ptr = sound->data;
+-
+-        AIL_process_digital_audio(sound->data, datasize, rate, procFormat, 1, &mixinfo);
++        Com_Printf("Unsupported or damaged sound '%s'\n", realname);
+     }
+-
+-    soundFile->fileMem = sound;
+     FS_FreeFile(buffer);
+ }
+ 
+@@ -1095,6 +1013,7 @@ int SND_StartAlias2DSample(const snd_alias_t *pAlias0, const snd_alias_t *pAlias
+ 
+     handle = handle_2D_004a3ad4[index];
+     sound = (byte *)Com_GetSoundFileMem(pAlias0);
++    if (!sound || !handle) return 0;
+     AIL_init_sample(handle);
+ 
+     bits = (int)((MssSound *)sound)->info.bits;
+@@ -1122,10 +1041,11 @@ int SND_StartAlias2DSample(const snd_alias_t *pAlias0, const snd_alias_t *pAlias
+     }
+ 
+     AIL_set_sample_type(handle, sampleType, 0);
++    AIL_set_sample_playback_rate(handle, ((MssSound *)sound)->info.rate);
+     AIL_set_sample_address(handle, (void *)((MssSound *)sound)->info.data_ptr, (int)((MssSound *)sound)->info.data_len);
+     AIL_set_sample_adpcm_block_size(handle, (int)((MssSound *)sound)->info.block_size);
+ 
+-    sndGlob = *(snd_local_t **)imp_g_snd;
++    sndGlob = &g_snd;
+     AIL_set_sample_playback_rate(handle, (int)floorf((float)(int)((MssSound *)sound)->info.rate * pitch * sndGlob->timescale + 0.5f));
+ 
+     aliasFlags = pAlias0->flags;
+@@ -1169,7 +1089,7 @@ int SND_StartAlias2DSample(const snd_alias_t *pAlias0, const snd_alias_t *pAlias
+     AIL_set_sample_ms_position(handle, start_msec);
+ 
+     if (startDelay == 0) {
+-        sndGlob = *(snd_local_t **)imp_g_snd;
++        sndGlob = &g_snd;
+         aliasFlags = pAlias0->flags;
+         channel = (aliasFlags & 0x780) >> 7;
+         if (sndGlob->paused == 0 || sndGlob->pauseSettings[channel] == 0) {
+@@ -1215,21 +1135,23 @@ int SND_StartAlias3DSample(const snd_alias_t *pAlias0, const snd_alias_t *pAlias
+     handle = milesGlob.handle_3D[index];
+     sound = (byte *)Com_GetSoundFileMem(pAlias0);
+ 
++    if (!sound || !handle || !org) return 0;
++    if (!pAlias1) pAlias1 = pAlias0;
+     oneMinusLerp = 1.0f - lerp;
+     fDistMin = oneMinusLerp * pAlias0->fDistMin + lerp * pAlias1->fDistMin;
+     fDistMax = oneMinusLerp * pAlias0->fDistMax + lerp * pAlias1->fDistMax;
+ 
+-    AIL_set_3D_sample_info(handle, sound);
++    if (!AIL_set_3D_sample_info(handle, sound)) return 0;
+ 
+     {
+         int listenerIdx = SND_GetListenerIndexNearestToOrigin(org);
+-        sndGlob = *(snd_local_t **)imp_g_snd;
++        sndGlob = &g_snd;
+         dist = Vec3Distance(org, sndGlob->listeners[listenerIdx].orient.origin);
+     }
+     attenuation = SND_Attenuate(pAlias0->volumeFalloffCurve, dist, fDistMin, fDistMax);
+ 
+     aliasFlags = pAlias0->flags;
+-    sndGlob = *(snd_local_t **)imp_g_snd;
++    sndGlob = &g_snd;
+     volTable = (float *)sndGlob->channelvol;
+     channel = (aliasFlags & 0x780) >> 7;
+     scaledVol = attenuation * volume * volTable[channel * 3] * sndGlob->volume;
+@@ -1242,7 +1164,7 @@ int SND_StartAlias3DSample(const snd_alias_t *pAlias0, const snd_alias_t *pAlias
+     AIL_set_3D_sample_distances(handle, pAlias0->fDistMin, pAlias0->fDistMax);
+ 
+     playbackRate = AIL_3D_sample_playback_rate(handle);
+-    sndGlob = *(snd_local_t **)imp_g_snd;
++    sndGlob = &g_snd;
+     AIL_set_3D_sample_playback_rate(handle, (int)floorf((float)playbackRate * pitch * sndGlob->timescale + 0.5f));
+     SND_Set3DPosition(index, org);
+ 
+@@ -1251,8 +1173,8 @@ int SND_StartAlias3DSample(const snd_alias_t *pAlias0, const snd_alias_t *pAlias
+ 
+     soundSamples = (int)((MssSound *)sound)->info.samples;
+     {
+-        int val = soundSamples * 5 * 5 * 5 * 8;
+-        float totalFloat = (float)val * g_snd.timescale / (float)playbackRate + 0.5f;
++        playbackRate = AIL_3D_sample_playback_rate(handle);
++        float totalFloat = (float)soundSamples * 1000.0f / playbackRate + 0.5f;
+         total_msec = (int)floorf(totalFloat);
+     }
+ 
+@@ -1274,12 +1196,12 @@ int SND_StartAlias3DSample(const snd_alias_t *pAlias0, const snd_alias_t *pAlias
+ 
+     {
+         int datasize = (int)((MssSound *)sound)->info.data_len;
+-        float bytePos = (float)datasize * fraction + 0.5f;
++        float bytePos = (float)datasize * start_msec / total_msec + 0.5f;
+         AIL_set_3D_sample_offset(handle, (int)floorf(bytePos));
+     }
+ 
+     if (startDelay == 0) {
+-        sndGlob = *(snd_local_t **)imp_g_snd;
++        sndGlob = &g_snd;
+         aliasFlags = pAlias0->flags;
+         channel = (aliasFlags & 0x780) >> 7;
+         if (sndGlob->paused == 0 || sndGlob->pauseSettings[channel] == 0) {
+@@ -1329,7 +1251,8 @@ int SND_StartAliasStreamOnChannel(const snd_alias_t *pAlias0, const snd_alias_t
+         milesGlob.handle_stream[streamIdx] = NULL;
+     }
+ 
+-    sprintf(realname, (const char *)"sound/%s", Com_GetSoundFileName(pAlias0));
++    int written = snprintf(realname, sizeof(realname), "sound/%s", Com_GetSoundFileName(pAlias0));
++    if (written < 0 || written >= sizeof(realname)) return 0;
+ 
+     if (mss_q3fs->current.enabled != 0) {
+         handle = AIL_open_stream(milesGlob.driver_2D, realname, 0);
+@@ -1353,7 +1276,7 @@ got_handle:
+     srcChannelCount = (filetype & 2) ? 2 : 1;
+ 
+     baserate = AIL_stream_playback_rate(handle);
+-    sndGlob = *(snd_local_t **)imp_g_snd;
++    sndGlob = &g_snd;
+     AIL_set_stream_playback_rate(handle, (int)floorf((float)baserate * pitch * sndGlob->timescale + 0.5f));
+ 
+     aliasFlags = pAlias0->flags;
+@@ -1386,6 +1309,8 @@ got_handle:
+ 
+     AIL_stream_ms_position(handle, &total_msec, NULL);
+     if (total_msec <= timeshift) {
++        AIL_close_stream(handle);
++        milesGlob.handle_stream[streamIdx] = NULL;
+         return 0;
+     }
+     if (total_msec == 0) {
+@@ -1406,7 +1331,7 @@ got_handle:
+     AIL_set_stream_ms_position(handle, start_msec);
+ 
+     if (startDelay == 0) {
+-        sndGlob = *(snd_local_t **)imp_g_snd;
++        sndGlob = &g_snd;
+         aliasFlags = pAlias0->flags;
+         channel = (aliasFlags & 0x780) >> 7;
+         if (sndGlob->paused == 0 || sndGlob->pauseSettings[channel] == 0) {
+@@ -1423,27 +1348,25 @@ got_handle:
+     }
+ 
+     {
+-        sndGlob = *(snd_local_t **)imp_g_snd;
++        sndGlob = &g_snd;
+         to = sndGlob->chaninfo[index].org;
+-        to[0] = org[0];
+-        to[1] = org[1];
+-        to[2] = org[2];
++        if (org) memcpy(to, org, sizeof(vec3_t));
+     }
+ 
+     SND_SetChannelInfo(index, entnum, pAlias0, pAlias1, lerp, org, volume, pitch, srcChannelCount, baserate, (int)total_msec, start_msec, startDelay, master, (int)system);
+ 
+     {
+-        sndGlob = *(snd_local_t **)imp_g_snd;
++        sndGlob = &g_snd;
+         int chFlags = sndGlob->chaninfo[index].pAlias0->flags;
+         channel = (chFlags & 0x780) >> 7;
+     }
+ 
+     if (SND_IsAliasChannel3D(channel)) {
+ 
+-        MSS_SpatializeStreamImpl(streamIdx, &volume, &pan);
++        MSS_SpatializeStreamImpl(index, &volume, &pan);
+ 
+         if (AIL_is_3D_stream(milesGlob.handle_stream[streamIdx])) {
+-            sndGlob = *(snd_local_t **)imp_g_snd;
++            sndGlob = &g_snd;
+             to = sndGlob->chaninfo[index].org;
+             {
+                 int listenerIdx = SND_GetListenerIndexNearestToOrigin(to);
+@@ -1462,7 +1385,7 @@ got_handle:
+             pan = 0.5f;
+         }
+ 
+-        sndGlob = *(snd_local_t **)imp_g_snd;
++        sndGlob = &g_snd;
+         aliasFlags = pAlias0->flags;
+         scaledVol = sndGlob->volume * volume;
+         volTable = (float *)sndGlob->channelvol;
+@@ -1498,7 +1421,7 @@ void SND_Update3DChannel(int i, int frametime)
+     float scaledVol;
+     int startDelay, newDelay;
+ 
+-    sndGlob = *(snd_local_t **)imp_g_snd;
++    sndGlob = &g_snd;
+     ch = (byte *)&sndGlob->chaninfo[i];
+ 
+     {
+@@ -1517,7 +1440,7 @@ void SND_Update3DChannel(int i, int frametime)
+         lerp = ci->lerp;
+         volume = ci->basevolume;
+ 
+-        SND_GetCurrent3DPosition(ci->entnum, (float *)&ci->system, org);
++        SND_GetCurrent3DPosition(ci->entnum, ci->offset, org);
+         SND_Set3DPosition(i, org);
+ 
+         oneMinusLerp = 1.0f - lerp;
+@@ -1526,13 +1449,13 @@ void SND_Update3DChannel(int i, int frametime)
+ 
+         {
+             int listenerIdx = SND_GetListenerIndexNearestToOrigin(org);
+-            sndGlob = *(snd_local_t **)imp_g_snd;
++            sndGlob = &g_snd;
+             dist = Vec3Distance(org, sndGlob->listeners[listenerIdx].orient.origin);
+         }
+         attenuation = SND_Attenuate(pAlias0->volumeFalloffCurve, dist, fDistMin, fDistMax);
+         volume *= attenuation;
+ 
+-        sndGlob = *(snd_local_t **)imp_g_snd;
++        sndGlob = &g_snd;
+         if (sndGlob->slaveLerp != 0.0f && ci->master == 0) {
+             aliasFlags = pAlias0->flags;
+             if (aliasFlags & 4) {
+@@ -1543,7 +1466,7 @@ void SND_Update3DChannel(int i, int frametime)
+             aliasFlags = pAlias0->flags;
+         }
+ 
+-        sndGlob = *(snd_local_t **)imp_g_snd;
++        sndGlob = &g_snd;
+         volTable = (float *)sndGlob->channelvol;
+         channel = (aliasFlags & 0x780) >> 7;
+         scaledVol = volume * volTable[channel * 3] * sndGlob->volume;
+@@ -1663,7 +1586,7 @@ Bool SND_InitDriver(void)
+         goto shutdown_and_fail;
+     }
+ 
+-    sndGlob = *(snd_local_t **)imp_g_snd;
++    sndGlob = &g_snd;
+     sndGlob->Initialized2d = 1;
+     sndGlob->max_2D_channels = 8;
+     sndGlob->max_stream_channels = 0xd;
+@@ -1739,7 +1662,7 @@ Bool SND_InitDriver(void)
+ 
+ configure_provider:
+ 
+-    sndGlob = *(snd_local_t **)imp_g_snd;
++    sndGlob = &g_snd;
+     sndGlob->Initialized3d = 1;
+     AIL_3D_provider_attribute(milesGlob.provider_3D, (const char *)"Maximum supported samples", (void *)&sndGlob->max_3D_channels);
+     if (sndGlob->max_3D_channels > 0x20) {
+@@ -1752,15 +1675,15 @@ configure_provider:
+     }
+     AIL_set_3D_rolloff_factor(milesGlob.provider_3D, 0.0f);
+ 
+-    sndGlob = *(snd_local_t **)imp_g_snd;
+-    for (i = 0; i < sndGlob->max_2D_channels; i++) {
++    sndGlob = &g_snd;
++    for (i = 45; i < 45 + sndGlob->max_2D_channels; i++) {
+         handle_2D_004a3ad4[i] = AIL_allocate_sample_handle(milesGlob.driver_2D);
+         if (handle_2D_004a3ad4[i] == NULL) {
+             Com_Error(1, (const char *)"\x15MILES 2D sound sample allocation failed on channel %i\n", i + 1);
+         }
+     }
+ 
+-    sndGlob = *(snd_local_t **)imp_g_snd;
++    sndGlob = &g_snd;
+     for (i = 0; i < sndGlob->max_3D_channels; i++) {
+         milesGlob.handle_3D[i] = AIL_allocate_3D_sample_handle(milesGlob.provider_3D);
+         if (milesGlob.handle_3D[i] == NULL) {
+@@ -1768,7 +1691,7 @@ configure_provider:
+         }
+     }
+ 
+-    sndGlob = *(snd_local_t **)imp_g_snd;
++    sndGlob = &g_snd;
+     sndGlob->ambient_track = 2;
+     return 1;
+ 
+@@ -1788,7 +1711,7 @@ void SND_SetStreamChannelFromSaveInfo(int index, snd_save_stream_t *info)
+ {
+     float pan = info->pan;
+     float vol = info->volume * g_snd.volume;
+-    snd_local_t *sndGlob = *(snd_local_t **)imp_g_snd;
++    snd_local_t *sndGlob = &g_snd;
+     if (sndGlob->chaninfo[index].srcChannelCount == 2) {
+         const snd_alias_t *pA = sndGlob->chaninfo[index].pAlias0;
+         int ch = (pA->flags & 0x780) >> 7;

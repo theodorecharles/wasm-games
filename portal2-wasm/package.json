@@ -1,0 +1,49 @@
+{
+  "name": "portal2-wasm",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Portal 2 single-player input checks and two-person campaign lobby prototype",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "bash scripts/build.sh",
+    "inspect": "node scripts/inspect.mjs",
+    "check:campaign": "node scripts/check-campaign.mjs && node scripts/check-player.mjs && node scripts/check-carry.mjs",
+    "check:player": "node scripts/check-player.mjs",
+    "check:solo": "node scripts/inspect.mjs --require-solo",
+    "build:vm": "bash scripts/build-scripts.sh",
+    "check:vm": "node scripts/check-scripts.mjs",
+    "build:physics": "bash scripts/build-physics.sh",
+    "build:renderer": "bash scripts/build-renderer.sh",
+    "build:vphysics": "bash scripts/build-vphysics.sh",
+    "check:physics": "node scripts/check-physics.mjs",
+    "build:movement": "bash scripts/build-movement.sh",
+    "build:native": "bash scripts/build-native.sh",
+    "link:native": "bash scripts/link-native.sh",
+    "check:link": "bash scripts/check-link.sh",
+    "check:texels": "bash scripts/check-texels.sh",
+    "check:mp3": "bash scripts/check-mp3.sh",
+    "check:dialogue": "bash scripts/check-dialogue.sh",
+    "build:libraries": "bash scripts/build-native.sh libraries",
+    "build:systems": "bash scripts/build-native.sh systems",
+    "build:factories": "bash scripts/build-factories.sh",
+    "check:runtime": "npm run check:link && PORTAL2_ALL_MAPS=1 PORTAL2_ALL_ARCHIVES=1 npm run build:factories",
+    "build:video": "bash scripts/build-video.sh",
+    "build:sdl": "bash scripts/build-sdl.sh",
+    "build:fonts": "bash scripts/build-sdl.sh freetype",
+    "prepare:video": "node scripts/prepare-video.mjs",
+    "check:video": "node scripts/prepare-video.mjs --verify",
+    "build:math": "bash scripts/build-movement.sh mathlib",
+    "build:tier1": "bash scripts/build-movement.sh tier1",
+    "build:tier0": "bash scripts/build-movement.sh tier0",
+    "check:content": "node scripts/check-content.mjs",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "start": "node scripts/preview.mjs"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "6.2.4",
+    "jsdom": "29.1.1"
+  }
+}

@@ -5,9 +5,9 @@ import { pathToFileURL } from 'node:url';
 
 // The campaigns use the icon staged directly from the local game installation.
 export function runtimeIcon(game) {
-  if (game === 'episodic' || game === 'ep2' || game === 'lostcoast') return null;
+  if (game === 'episodic' || game === 'ep2' || game === 'lostcoast' || game === 'portal') return null;
   const entry = {
-    hl2: ['HL2', '#ffac48'], portal: ['P', '#67d8ff']
+    hl2: ['HL2', '#ffac48']
   }[game];
   if (!entry) throw new Error('Unknown Source icon');
   const [label, accent] = entry;
@@ -25,31 +25,25 @@ export function runtimeManifest(input, game = 'hl2') {
   }
   const title = input.variants[game].title;
   const shortName = { hl2: 'HL2', portal: 'Portal', episodic: 'HL2: EP1', ep2: 'HL2: EP2', lostcoast: 'Lost Coast' }[game];
-  // Both episodes share the episodic native build. Portal still has a fixed backbuffer.
-  const windowed = game !== 'portal';
   const episode = game === 'episodic' || game === 'ep2';
-  const artKey = episode ? 'episode' : game === 'lostcoast' ? game : null;
+  const artKey = episode ? 'episode' : game === 'lostcoast' || game === 'portal' ? game : null;
   const description = game === 'portal'
     ? 'Portal in your browser. Saves stay on this device.'
     : game === 'lostcoast' ? 'Explore the coast of St. Olga or run the Video Stress Test. Saves stay on this device.'
     : 'Playable preview. Some rendering and animation issues remain.';
   const artwork = artKey ? { icon: '/' + artKey + '-icon.png', background: '/' + artKey + '-background.png' }
-    : game === 'portal' ? { icon: '/portal-icon.png', background: '/portal-icon.png' } : {};
+    : {};
   const pwa = {
     ...input.variants[game].pwa,
     id: '/', startUrl: '/', scope: '/', name: title, shortName, description,
     ...(artKey ? { icons: [
       { src: artwork.icon, sizes: '512x512', type: 'image/png', purpose: 'any' }
     ] } : {}),
-    ...(game === 'portal' ? { themeColor: '#36a9cf', icons: [
-      { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
-      { src: '/portal-icon.png', sizes: '48x48', type: 'image/png', purpose: 'any' }
-    ] } : {})
+    ...(game === 'portal' ? { themeColor: '#36a9cf' } : {})
   };
   return {
     ...structuredClone(input),
-    ...(windowed ? { displayMode: 'dynamic', nativeManaged: true,
-      pointerWidth: null, pointerHeight: null } : {}),
+    displayMode: 'dynamic', nativeManaged: true, pointerWidth: null, pointerHeight: null,
     id: game, title, description,
     ...artwork,
     ...(game === 'portal' ? { theme: { ...input.theme, accent: '#36a9cf', accentStrong: '#77d5f3' } } : {}),
@@ -58,7 +52,7 @@ export function runtimeManifest(input, game = 'hl2') {
     profiles: [
       { value: 'default', label: 'Default' },
       { value: 'quality', label: 'High texture quality' },
-      ...(windowed ? [{ value: 'ultra', label: 'Ultra · 16× filtering, full reflections, no motion blur' }] : []),
+      { value: 'ultra', label: 'Ultra · 16× filtering, full reflections, no motion blur' },
       { value: 'performance', label: 'Reduced texture and model detail' }
     ],
     defaultFps: 60, fpsTargets: [30, 45, 60, 90, 120, 144, 165, 240],

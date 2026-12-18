@@ -1,0 +1,11 @@
+--- a/src/mpgame/MultiplayerGame.cpp
++++ b/src/mpgame/MultiplayerGame.cpp
+@@ -14367 +14367,7 @@
+-	if ( matchSession.GetPhase() == WARMUP || matchSession.GetPhase() == COUNTDOWN ) {
++	// A live join can begin as a bound spectator. Keep casual DM participants
++	// aligned with durable join intent after the initial connection.
++	const bool syncCasualDM = matchSessionOperational && gameLocal.gameType == GAME_DM &&
++		matchSession.GetPhase() == GAMEON && !IsManagedMatch() &&
++		matchSession.GetReadinessPolicy().policy == MP_MATCH_READY_DISABLED &&
++		!matchSession.GetReadinessPolicy().requireDeclaredRosterSeats;
++	if ( matchSession.GetPhase() == WARMUP || matchSession.GetPhase() == COUNTDOWN || syncCasualDM ) {

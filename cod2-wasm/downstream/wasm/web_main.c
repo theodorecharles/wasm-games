@@ -2,6 +2,17 @@
 #include <string.h>
 
 #include "common_types.h"
+#include <emscripten/emscripten.h>
+
+/* The framework owns the loading panel. The old Carbon splash and idle
+ * callbacks publish progress through the module without creating a window. */
+EM_JS(void, Cod2_LoadProgress, (void), {
+  const now = performance.now();
+  if (Module['lastLoadProgress'] === undefined || now - Module['lastLoadProgress'] >= 200) {
+    Module['lastLoadProgress'] = now;
+    if (typeof Module['setStatus'] === 'function') Module['setStatus']('Loading game data…');
+  }
+});
 
 extern int WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR commandLine, int show);
 

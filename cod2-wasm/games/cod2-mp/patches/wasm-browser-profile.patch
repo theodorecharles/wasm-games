@@ -1,0 +1,56 @@
+diff --git a/src/PC/qcommon/com_playerprofile.c b/src/PC/qcommon/com_playerprofile.c
+index 532abda..2408343 100644
+--- a/src/PC/qcommon/com_playerprofile.c
++++ b/src/PC/qcommon/com_playerprofile.c
+@@ -32,6 +32,7 @@ extern void I_strncpyz(char *dest, const char *src, int destsize);
+ extern qboolean Sys_RemoveDirTree(const char *path);
+ 
+ extern const dvar_t *fs_basepath;
++extern const dvar_t *fs_homepath;
+ extern char fs_gamedir[256];
+ 
+ extern void *imp_fs_basepath;
+@@ -147,7 +148,11 @@ Bool Com_DeletePlayerProfile(const char *profileName)
+ 
+     Com_BuildPlayerProfilePathForPlayer(profilePath, 64, profileName, "");
+ 
++#ifdef COD2_DOWNSTREAM_WASM
++    FS_BuildOSPath(fs_homepath->current.string, fs_gamedir, profilePath, osPath);
++#else
+     FS_BuildOSPath((*(const dvar_t **)imp_fs_basepath)->current.string, (const char *)imp_fs_gamedir, profilePath, osPath);
++#endif
+ 
+     if (!Sys_RemoveDirTree(osPath)) {
+         return 0;
+@@ -252,7 +257,11 @@ Bool Com_NewPlayerProfile(const char *profileName)
+ 
+     Com_BuildPlayerProfilePathForPlayer(profilePath, 64, profileName, "");
+ 
++#ifdef COD2_DOWNSTREAM_WASM
++    FS_BuildOSPath(fs_homepath->current.string, fs_gamedir, profilePath, osPath);
++#else
+     FS_BuildOSPath((*(const dvar_t **)imp_fs_basepath)->current.string, (const char *)imp_fs_gamedir, profilePath, osPath);
++#endif
+ 
+     if (FS_CreatePath(osPath)) {
+         Com_Printf("Unable to create new profile path: %s\n", osPath);
+diff --git a/src/PC/universal/com_files.c b/src/PC/universal/com_files.c
+index 8d2496b..9da4969 100644
+--- a/src/PC/universal/com_files.c
++++ b/src/PC/universal/com_files.c
+@@ -2403,6 +2403,15 @@ void FS_Startup(const char *gameName)
+         FS_AddGameDirectoryAllLanguages(path, gameName);
+     }
+ 
++#ifdef COD2_DOWNSTREAM_WASM
++    /* FS_FOpenFileWrite writes to home. Read profiles from the same mount,
++       while all installed archives stay on the read-only base path. */
++    path = fs_homepath->current.string;
++    if (*path && I_stricmp(path, fs_basepath->current.string)) {
++        FS_AddGameDirectory(path, gameName, 0, 0);
++    }
++#endif
++
+     dir = fs_basegame->current.string;
+     if (*dir && !I_stricmp(gameName, "main") && I_stricmp(dir, gameName)) {
+         path = fs_cdpath->current.string;

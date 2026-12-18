@@ -4,7 +4,7 @@ set -euo pipefail
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 workspace_dir="$(cd "$repo_dir/../.." && pwd)"
 framework_dir="${WASM_FRAMEWORK_DIR:-$workspace_dir/wasm-game-framework}"
-dist_dir="$repo_dir/.work/build/dist"
+dist_dir="${BUILD_WASM_BUILD_DIR:-$repo_dir/.work/build}/dist"
 data_dir="$(mktemp -d -t build-wasm-static-data.XXXXXX)"
 log_file="$(mktemp -t build-wasm-static-server.XXXXXX.log)"
 port="${BUILD_WASM_TEST_PORT:-4184}"

@@ -9,14 +9,16 @@
   "defaultProfile": "smooth",
   "defaultFps": 120,
   "fpsTargets": [60, 90, 120],
-  "identity": false,
+  "identity": true,
   "graphics": true,
   "advanced": true,
-  "dynamicQuality": false,
+  "dynamicQuality": true,
+  "defaultDynamicQuality": false,
   "fullscreen": true,
   "defaultFullscreen": false,
   "controller": {
-    "mode": "disabled"
+    "mode": "wasdMouse",
+    "label": "Left stick moves, right stick turns, A selects or uses, Start opens the menu."
   },
   "persistence": {
     "root": "/persistent/idtech1/{variant}",

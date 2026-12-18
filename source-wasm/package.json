@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "Source Wasm browser game",
   "scripts": {
-    "test": "node test/package-contract.test.js && node test/adapter.test.js && node --test test/owner-file.test.js test/vpk-reader.test.mjs test/prepare-steam-legacy-data.test.mjs test/side-module-name.test.mjs test/renderer-address.test.mjs test/texture-upload.test.mjs test/monitor-diagnostics.test.mjs test/brightness-diagnostics.test.mjs test/srgb-write.test.mjs test/render-target-depth.test.mjs test/present-diagnostics.test.mjs test/present-transfer.test.mjs test/scene-token-isolation.test.mjs && node test/owner-bridge.test.mjs && node test/combine-owner-data.test.mjs && node test/steam-data-audit.test.mjs",
+    "test": "node test/package-contract.test.js && node test/adapter.test.js && node --test test/owner-file.test.js test/vpk-reader.test.mjs test/prepare-steam-legacy-data.test.mjs test/portal-data.test.mjs test/side-module-name.test.mjs test/renderer-address.test.mjs test/texture-upload.test.mjs test/monitor-diagnostics.test.mjs test/brightness-diagnostics.test.mjs test/srgb-write.test.mjs test/render-target-depth.test.mjs test/present-diagnostics.test.mjs test/present-transfer.test.mjs test/scene-token-isolation.test.mjs && node test/owner-bridge.test.mjs && node test/combine-owner-data.test.mjs && node test/steam-data-audit.test.mjs",
     "start": "node scripts/start.js",
     "sync-framework": "node scripts/sync-framework.js",
     "prepare-inputs": "bash scripts/prepare.sh",
@@ -13,6 +13,8 @@
     "build:data": "node scripts/generate-game-data.mjs",
     "prepare:steam-legacy": "node scripts/prepare-steam-legacy-data.mjs",
     "build:image": "bash scripts/build-image.sh",
+    "prepare:portal": "SOURCE_WASM_GAME=portal node scripts/prepare-steam-legacy-data.mjs",
+    "prepare:portal-runtime": "node scripts/prepare-portal-runtime-data.mjs",
     "test:startup": "node --test test/adapter-startup.test.mjs",
     "pretest": "node --test test/adapter-startup.test.mjs test/episodes-data.test.mjs test/episodic-physics.test.mjs test/controller-queue.test.mjs test/menu-quality.test.mjs test/restore-guard.test.mjs test/facial-input-diagnostics.test.mjs test/hl2-patches.test.mjs test/exposure.test.mjs test/hl2-stress.test.mjs"
   },

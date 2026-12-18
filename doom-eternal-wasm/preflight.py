@@ -1,4 +1,4 @@
-"""Verify the pinned toolchain and a finished Steam installation without running game code."""
+"""Verify the pinned toolchain and a Steam or GOG installation without running game code."""
 
 import argparse
 import hashlib
@@ -37,26 +37,33 @@ def prepare(root):
             git(folder, 'submodule', 'update', '--init', '--depth', '1', '--', child)
 
 
-def release_hashes(script):
+def release_hashes(script, edition='steam'):
     """Read upstream's data literals. Do not source its macOS installer."""
+    releases = {'steam': ('Steam', 'SHA_STEAM'), 'gog': ('GOG', 'SHA_GOG')}
+    if edition not in releases:
+        raise ValueError('Unknown release')
+    label, table = releases[edition]
+
     def entries(label):
         match = re.search(r'^' + label + r'=\(([^)]*)\)', script, re.MULTILINE)
         if not match:
             raise ValueError(f'Missing upstream {label} list')
         return match.group(1).split()
-    names, hashes = entries('FILES'), entries('SHA_STEAM')
+    names, hashes = entries('FILES'), entries(table)
     if (names != PIN['binaries'] or len(names) != len(hashes)
             or not all(re.fullmatch(r'[a-f0-9]{64}', s) for s in hashes)):
-        raise ValueError('Unexpected Steam compatibility list')
+        raise ValueError(f'Unexpected {label} compatibility list')
     return dict(zip(names, hashes))
 
 
-def project(root):
+def project(root, edition='steam'):
+    # In a partial checkout, the offline check must fail if a pinned object is absent.
+    options = ('--no-lazy-fetch',) if edition == 'gog' else ()
     for key, folder in [('revision', root), ('framework', root / 'framework'),
                         ('spirv_cross', root / 'framework/third_party/spirv-cross')]:
-        if not (folder / '.git').exists() or git(folder, 'rev-parse', 'HEAD') != PIN[key]:
+        if not (folder / '.git').exists() or git(folder, *options, 'rev-parse', 'HEAD') != PIN[key]:
             raise ValueError(f'Check {key} against upstream.json')
-    return release_hashes(git(root, 'show', 'HEAD:scripts/build.sh'))
+    return release_hashes(git(root, *options, 'show', 'HEAD:scripts/build.sh'), edition)
 
 
 def pairs(file):
@@ -105,6 +112,11 @@ def status(root, expected):
             except FileNotFoundError:
                 continue  # A download moved into common/ during the scan.
         return {'state': 'incomplete', 'staging_allocated_bytes': allocated, **progress}
+    return check_files(game, expected, **progress)
+
+
+def check_files(game, expected, **progress):
+    """Check the four release files and inventory the local base directory."""
     checks = {}
     for name, wanted in expected.items():
         f = game / name
@@ -125,17 +137,30 @@ def status(root, expected):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--checkout', type=Path, default=os.environ.get('ETERNAL_RECOMP', DEFAULT_CHECKOUT))
-    ap.add_argument('--steam-root', type=Path, default=os.environ.get('STEAM_ROOT', Path.home() / '.local/share/Steam'))
+    source = ap.add_mutually_exclusive_group()
+    source.add_argument('--steam-root', type=Path, default=os.environ.get('STEAM_ROOT', Path.home() / '.local/share/Steam'))
+    source.add_argument('--gog-dir', metavar='FOLDER', help='check an existing GOG installation offline')
     ap.add_argument('--prepare', action='store_true')
     ap.add_argument('--require-install', action='store_true')
     args = ap.parse_args()
     root = args.checkout.expanduser().resolve()
     if root.is_relative_to(HERE.parent):
         ap.error('Keep the upstream checkout outside the source collection')
-    if args.prepare:
-        prepare(root)
-    result = status(args.steam_root.expanduser(), project(root))
-    print(json.dumps({'app': APP, 'source': PIN['revision'][:12], 'steam': result}, indent=2))
+    if args.gog_dir is not None:
+        if not args.gog_dir.strip():
+            ap.error('--gog-dir requires a local folder')
+        if args.prepare:
+            ap.error('--gog-dir cannot be combined with --prepare')
+        game = Path(args.gog_dir).expanduser()
+        expected = project(root, 'gog')
+        result = check_files(game, expected) if game.is_dir() else {'state': 'missing'}
+        report = {'source': PIN['revision'][:12], 'gog': result}
+    else:
+        if args.prepare:
+            prepare(root)
+        result = status(args.steam_root.expanduser(), project(root))
+        report = {'app': APP, 'source': PIN['revision'][:12], 'steam': result}
+    print(json.dumps(report, indent=2))
     return 1 if args.require_install and result['state'] != 'matched' else 0
 
 

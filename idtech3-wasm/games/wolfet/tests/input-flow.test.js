@@ -141,7 +141,7 @@ describe('shipped input helpers (window map, WASD, attack)', () => {
       'JOIN must remain on the native game surface while connecting');
     assert.doesNotMatch(wakeAndJoin, /showLoading\(\)|loadPanel\.hidden = false/,
       'JOIN must never return to the launcher loading card');
-    assert.match(wakeAndJoin, /engineCmd\('connect ' \+ connectAddress\);[\s\S]*return Promise\.resolve\(\)/);
+    assert.match(wakeAndJoin, /wakeDedicatedServer\(\)\.then[\s\S]*engineCmd\('connect ' \+ connectAddress\)/);
   });
 
   it('starts at maximum graphics and adapts toward the chosen FPS target', () => {

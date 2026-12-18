@@ -152,7 +152,9 @@ assert.match(supervisor, /symlink\(source, target\)/,
   assert.match(proxy, /dgram\.createSocket\('udp4'\)/);
   assert.match(proxy, /isPortAnnouncement\(packet\)/);
   assert.match(proxy, /closeAll\(code, reason\)/);
-  assert.match(proxy, /pendingBytes \+ packet\.length > 1024 \* 1024/);
+  assert.doesNotMatch(proxy, /ensureDedicated|pendingBytes/);
+  assert.match(supervisor, /canRelay: .*lifecycle\.status\(\)\.state === 'running'/);
+  assert.equal(supervisor.match(/lifecycle\.wake\(/g).length, 1, 'only POST /wake may start RTCW');
 
   const config = read('games/rtcw/server/server.cfg');
   assert.match(config, /g_gametype "5"/);
@@ -245,7 +247,8 @@ assert.match(supervisor, /symlink\(source, target\)/,
   const httpServer = http.createServer();
   attachWebSocketUdpProxy(httpServer, {
     destinationHost: '127.0.0.1',
-    destinationPort: dedicated.address().port
+    destinationPort: dedicated.address().port,
+    canRelay: () => true
   });
   await new Promise(resolve => httpServer.listen(0, '127.0.0.1', resolve));
   const reply = await new Promise((resolve, reject) => {

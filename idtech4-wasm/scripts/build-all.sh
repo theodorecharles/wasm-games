@@ -32,8 +32,8 @@ embuilder build sdl2
 "${repo_root}/scripts/apply-patches.sh"
 openq4_assets="$("${repo_root}/scripts/fetch-openq4-assets.sh")"
 
-test "$(node -p "require('${framework_dir}/package.json').version")" = "0.9.6"
-test "$(git -C "${framework_dir}" rev-parse HEAD)" = "ebb1ebe35ad8224a9080279a6529414db42d3284"
+test "$(node -p "require('${framework_dir}/package.json').version")" = "$(node -p "require('${repo_root}/source-lock.json').framework.version")"
+test "$(git -C "${framework_dir}" rev-parse HEAD)" = "$(node -p "require('${repo_root}/source-lock.json').framework.commit")"
 
 emcmake cmake -S "${work_root}/d3wasm/neo" -B "${work_root}/d3wasm/build-wasm" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
@@ -53,6 +53,8 @@ node "${repo_root}/scripts/test-d3-session-events.mjs"
 node "${repo_root}/scripts/test-d3-managed-network.mjs"
 node "${repo_root}/scripts/test-d3-network-native.mjs"
 node "${repo_root}/scripts/test-d3-status.mjs"
+PRESENT_ALPHA_SOURCE="${work_root}/d3wasm/neo/renderer/tr_backend.cpp" \
+  node "${repo_root}/scripts/test-present-alpha.mjs"
 Q4WASM_FRAMEWORK_DIR="${framework_dir}" \
 Q4WASM_WEB_BUILD_DIR="${work_root}/openq4/build/web-meson-${required_emscripten}" \
 OPENQ4_GAMELIBS_REPO="${work_root}/openq4-game" \
@@ -80,5 +82,9 @@ node "${repo_root}/scripts/test-prey-input.mjs"
 node "${repo_root}/scripts/test-prey-audio.mjs"
 node "${repo_root}/scripts/test-prey-trace-cache.mjs"
 node "${repo_root}/scripts/test-prey-quickload-prompt.mjs"
+IDTECH4_WORK_ROOT="${work_root}" node "${repo_root}/scripts/test-present-alpha.mjs"
 
+# Reuse each freshly built engine's exact compile and link recipes. Keep the
+# original patched source trees and their renderer baselines unchanged.
+node "${repo_root}/scripts/build-native-capture.mjs" "${work_root}" "${work_root}/capture-engines"
 "${repo_root}/scripts/stage-site.sh"

@@ -1,0 +1,23 @@
+{
+  "id":"midtown-madness",
+  "title":"Midtown Madness",
+  "engine":"Open1560",
+  "description":"Drive Chicago in Cruise, Blitz, Circuit and Checkpoint. Single player with the original menus and driver profiles.",
+  "adapter":"/game-adapter.js",
+  "icon":"/chicago.svg",
+  "pwa":{"name":"Midtown Madness","shortName":"Midtown","icons":[{"src":"/chicago.svg","sizes":"any","type":"image/svg+xml"}]},
+  "theme":{"accent":"#f7b43e","accent-strong":"#ffd365","panel":"#151e2a","text":"#fff8e7","field":"#0e1620","muted":"#b7c9d4","border":"#475969"},
+  "runtimeStatus":"engine",
+  "runtimeReady":true,
+  "runtime":{"script":"midtown.mjs","wasm":"midtown.wasm"},
+  "displayMode":"4:3",
+  "canvasWidth":640,"canvasHeight":480,
+  "syncBackbuffer":false,"nativeManaged":true,"pixelated":true,
+  "menuCursor":"native","pointerLock":false,
+  "identity":false,"fullscreen":true,"graphics":true,
+  "profiles":[{"value":"software","label":"Original software renderer"}],
+  "defaultProfile":"software","defaultDynamicQuality":false,
+  "fpsTargets":[30,60,120],"defaultFps":60,
+  "controller":{"mode":"disabled"},
+  "persistence":{"root":"/midtown/driver","namespace":"midtown-madness","debounceMs":750,"intervalMs":5000}
+}

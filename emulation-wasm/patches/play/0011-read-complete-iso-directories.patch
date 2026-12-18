@@ -1,0 +1,220 @@
+diff --git a/Source/ISO9660/BlockProvider.h b/Source/ISO9660/BlockProvider.h
+--- a/Source/ISO9660/BlockProvider.h
++++ b/Source/ISO9660/BlockProvider.h
+@@ -35,7 +35,7 @@
+ 
+ 		void ReadBlock(uint32 address, void* block) override
+ 		{
+-			m_stream->Seek(static_cast<uint64>(address + m_offset) * BLOCKSIZE, Framework::STREAM_SEEK_SET);
++			m_stream->Seek((static_cast<uint64>(address) + m_offset) * BLOCKSIZE, Framework::STREAM_SEEK_SET);
+ 			m_stream->Read(block, BLOCKSIZE);
+ 		}
+ 
+@@ -48,7 +48,8 @@
+ 		{
+ 			uint64 imageSize = m_stream->GetLength();
+ 			assert((imageSize % BLOCKSIZE) == 0);
+-			return static_cast<uint32>(imageSize / BLOCKSIZE);
++			const auto blocks = imageSize / BLOCKSIZE;
++			return blocks > m_offset ? static_cast<uint32>(blocks - m_offset) : 0;
+ 		}
+ 
+ 		uint32 GetMediaBlockSize() const override
+diff --git a/Source/ISO9660/DirectoryRecord.cpp b/Source/ISO9660/DirectoryRecord.cpp
+--- a/Source/ISO9660/DirectoryRecord.cpp
++++ b/Source/ISO9660/DirectoryRecord.cpp
+@@ -1,5 +1,6 @@
+ #include <string.h>
+ #include "DirectoryRecord.h"
++#include "BlockProvider.h"
+ 
+ using namespace ISO9660;
+ 
+@@ -9,25 +10,31 @@
+ }
+ 
+ CDirectoryRecord::CDirectoryRecord(Framework::CStream* stream)
++    : CDirectoryRecord()
+ {
+-	m_length = stream->Read8();
+-	m_exLength = stream->Read8();
+-	m_position = stream->Read32();
+-	stream->Seek(4, Framework::STREAM_SEEK_CUR);
+-	m_dataLength = stream->Read32();
+-	stream->Seek(4, Framework::STREAM_SEEK_CUR);
+-	stream->Seek(7, Framework::STREAM_SEEK_CUR);
+-	m_flags = stream->Read8();
+-	stream->Seek(6, Framework::STREAM_SEEK_CUR);
+-	uint8 nameSize = stream->Read8();
+-	stream->Read(m_name, nameSize);
+-	m_name[nameSize] = 0x00;
++	// ISO records never cross a sector. A zero length after the final
++	// entry of a sector pads it out. Both callers supply a bounded stream.
++	auto offset = stream->Tell() % CBlockProvider::BLOCKSIZE;
++	auto length = stream->Read8();
++	if(!length && offset && !stream->IsEOF())
++	{
++		stream->Seek(CBlockProvider::BLOCKSIZE - offset - 1, Framework::STREAM_SEEK_CUR);
++		offset = 0;
++		length = stream->Read8();
++	}
++	if(length < 34 || length > CBlockProvider::BLOCKSIZE - offset) return;
+ 
+-	int skipAmount = m_length - (0x21 + nameSize);
+-	if(skipAmount > 0)
+-	{
+-		stream->Seek(skipAmount, Framework::STREAM_SEEK_CUR);
+-	}
++	uint8 data[255];
++	if(stream->Read(data + 1, length - 1) != static_cast<uint64>(length - 1)) return;
++	const auto nameSize = data[32];
++	if(!nameSize || nameSize > length - 33) return;
++	m_length = length;
++	m_exLength = data[1];
++	memcpy(&m_position, data + 2, sizeof(m_position));
++	memcpy(&m_dataLength, data + 10, sizeof(m_dataLength));
++	m_flags = data[25];
++	memcpy(m_name, data + 33, nameSize);
++	m_name[nameSize] = 0;
+ }
+ 
+ CDirectoryRecord::~CDirectoryRecord()
+diff --git a/Source/ISO9660/File.h b/Source/ISO9660/File.h
+--- a/Source/ISO9660/File.h
++++ b/Source/ISO9660/File.h
+@@ -17,6 +17,15 @@
+ 		uint64 Write(const void*, uint64) override;
+ 		bool IsEOF() override;
+ 
++		// Restrict a stream after reading the self record of a directory.
++		// Preserve the current offset and sector cache.
++		bool LimitLength(uint64 length)
++		{
++			if(length < m_position || length > m_end - m_start) return false;
++			m_end = m_start + length;
++			return true;
++		}
++
+ 	private:
+ 		void InitBlock();
+ 		void SyncBlock();
+diff --git a/Source/ISO9660/ISO9660.cpp b/Source/ISO9660/ISO9660.cpp
+--- a/Source/ISO9660/ISO9660.cpp
++++ b/Source/ISO9660/ISO9660.cpp
+@@ -1,5 +1,6 @@
+ #include <string.h>
+ #include <limits.h>
++#include <stdexcept>
+ #include "ISO9660.h"
+ #include "StdStream.h"
+ #include "File.h"
+@@ -13,6 +14,7 @@
+     , m_volumeDescriptor(blockProvider.get())
+     , m_pathTable(blockProvider.get(), m_volumeDescriptor.GetLPathTableAddress())
+ {
++	if(!m_pathTable.FindRoot()) throw std::runtime_error("Missing ISO9660 root directory.");
+ }
+ 
+ CISO9660::~CISO9660()
+@@ -57,22 +59,56 @@
+ 	return GetFileRecordFromDirectory(record, address, filename);
+ }
+ 
++static bool MatchesIsoName(const char* name, const char* requested)
++{
++	// A request with no version (e.g. SYSTEM.CNF) can open SYSTEM.CNF;1.
++	// A shared prefix alone must never select a different file or version.
++	if(!stricmp(name, requested)) return true;
++	if(strchr(requested, ';')) return false;
++	const auto length = strlen(requested);
++	if(strnicmp(name, requested, length)) return false;
++	auto suffix = name + length;
++	if(*suffix == '.') ++suffix; // Empty extension before a version.
++	if(suffix[0] != ';' || !suffix[1]) return false;
++	++suffix;
++	return suffix[strspn(suffix, "0123456789")] == 0;
++}
++
++static bool FitsDirectory(const CDirectoryRecord& directory, uint32 blocks)
++{
++	return directory.IsDirectory() && directory.GetLength() &&
++	       directory.GetDataLength() >= directory.GetLength() &&
++	       directory.GetPosition() < blocks &&
++	       directory.GetDataLength() <= static_cast<uint64>(blocks - directory.GetPosition()) * CBlockProvider::BLOCKSIZE;
++}
++
+ bool CISO9660::GetFileRecordFromDirectory(CDirectoryRecord* record, uint32 address, const char* filename)
+ {
+-	CFile directory(m_blockProvider.get(), address * CBlockProvider::BLOCKSIZE);
++	const auto blocks = m_blockProvider->GetBlockCount();
++	if(address >= blocks) return false;
+ 
+-	while(1)
++	// The path table gives the sector but not the byte count. Read the
++	// directory's own first entry before following any sector padding.
++	const uint64 start = static_cast<uint64>(address) * CBlockProvider::BLOCKSIZE;
++	const uint64 remaining = static_cast<uint64>(blocks - address) * CBlockProvider::BLOCKSIZE;
++	CFile directory(m_blockProvider.get(), start, remaining);
++	CDirectoryRecord self(&directory);
++	if(!FitsDirectory(self, blocks) || self.GetName()[0] != 0 || self.GetPosition() != address) return false;
++	if(!*filename || !strcmp(filename, "."))
+ 	{
+-		CDirectoryRecord entry(&directory);
+-
+-		if(entry.GetLength() == 0) break;
+-		if(strnicmp(entry.GetName(), filename, strlen(filename))) continue;
+-
+-		(*record) = entry;
++		*record = self;
+ 		return true;
+ 	}
+ 
+-	return false;
++	if(!directory.LimitLength(self.GetDataLength())) return false;
++	while(true)
++	{
++		CDirectoryRecord entry(&directory);
++		if(!entry.GetLength()) return false;
++		if(!MatchesIsoName(entry.GetName(), filename)) continue;
++		*record = entry;
++		return true;
++	}
+ }
+ 
+ Framework::CStream* CISO9660::Open(const char* filename)
+@@ -91,9 +127,9 @@
+ {
+ 	CDirectoryRecord record;
+ 
+-	if(GetFileRecord(&record, path) && record.IsDirectory())
++	if(GetFileRecord(&record, path) && FitsDirectory(record, m_blockProvider->GetBlockCount()))
+ 	{
+-		return new CFile(m_blockProvider.get(), static_cast<uint64>(record.GetPosition()) * CBlockProvider::BLOCKSIZE);
++		return new CFile(m_blockProvider.get(), static_cast<uint64>(record.GetPosition()) * CBlockProvider::BLOCKSIZE, record.GetDataLength());
+ 	}
+ 
+ 	return nullptr;
+diff --git a/Source/OpticalMedia.cpp b/Source/OpticalMedia.cpp
+--- a/Source/OpticalMedia.cpp
++++ b/Source/OpticalMedia.cpp
+@@ -38,7 +38,11 @@
+ 		}
+ 		catch(...)
+ 		{
+-			//Failed to check if we got a dual layer DVD (ex.: Couldn't get stream size of physical disc)
++			// The descriptor probe can succeed while the second filesystem
++			// fails to open. Never expose a layer that cannot be addressed.
++			result->m_dvdIsDualLayer = false;
++			result->m_dvdSecondLayerStart = 0;
++			result->m_fileSystemL1.reset();
+ 		}
+ 	}
+ 
+@@ -119,6 +123,7 @@
+ {
+ 	//The PS2 seems to report a second layer LBN that is 0x10
+ 	//sectors less than what the actual layer break position is
++	if(!m_dvdIsDualLayer || m_dvdSecondLayerStart < 0x10) return 0;
+ 	return m_dvdSecondLayerStart - 0x10;
+ }
+ 

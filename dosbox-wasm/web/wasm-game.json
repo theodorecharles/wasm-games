@@ -7,8 +7,16 @@
   "preferencesNamespace": "dosbox-family",
   "defaultVariant": "jill1",
   "identity": false,
-  "graphics": false,
-  "advanced": false,
+  "graphics": true,
+  "advanced": true,
+  "profiles": [
+    { "value": "sharp", "label": "Sharp pixels" },
+    { "value": "smooth", "label": "Smooth scaling" }
+  ],
+  "defaultProfile": "sharp",
+  "fps": false,
+  "dynamicQuality": false,
+  "defaultDynamicQuality": false,
   "fullscreen": true,
   "defaultFullscreen": false,
   "pointerLock": false,
@@ -19,7 +27,8 @@
   "pixelated": true,
   "syncBackbuffer": false,
   "controller": {
-    "mode": "disabled"
+    "mode": "wasdMouse",
+    "label": "D-pad or left stick to move. X sends Enter."
   },
   "persistence": {
     "root": "/persistent/dosbox/{variant}",
@@ -38,7 +47,7 @@
     "jill1": {
       "title": "Jill of the Jungle",
       "engine": "DOSBox 0.74-3",
-      "description": "Episode 1. Use arrows, or turn on WASD movement during play. Turn it off for menus and save names.",
+      "description": "Episode 1. Arrows or optional WASD movement. Turn it off for menus and save names. On a pad, A jumps and B throws. For setup use RB for Yes, LB for No and LT for V.",
       "icon": "/assets/game-icons/jill.png",
       "iconPixelated": true,
       "pwa": {
@@ -55,7 +64,7 @@
     "jill2": {
       "title": "Jill Goes Underground",
       "engine": "DOSBox 0.74-3",
-      "description": "Episode 2. Use arrows, or turn on WASD movement during play. Turn it off for menus and save names.",
+      "description": "Episode 2. Arrows or optional WASD movement. Turn it off for menus and save names. On a pad, A jumps and B throws. For setup use RB for Yes, LB for No and LT for V.",
       "icon": "/assets/game-icons/jill.png",
       "iconPixelated": true,
       "pwa": {
@@ -72,7 +81,7 @@
     "jill3": {
       "title": "Jill Saves the Prince",
       "engine": "DOSBox 0.74-3",
-      "description": "Episode 3. Use arrows, or turn on WASD movement during play. Turn it off for menus and save names.",
+      "description": "Episode 3. Arrows or optional WASD movement. Turn it off for menus and save names. On a pad, A jumps and B throws. For setup use RB for Yes, LB for No and LT for V.",
       "icon": "/assets/game-icons/jill.png",
       "iconPixelated": true,
       "pwa": {
@@ -89,7 +98,7 @@
     "jazz": {
       "title": "Jazz Jackrabbit",
       "engine": "DOSBox 0.74-3",
-      "description": "The original high-speed platformer. Use arrows, or turn on WASD movement during play. Turn it off for menus and save names.",
+      "description": "Arrows or optional WASD movement. Turn it off for menus and save names. On a pad, A jumps, B ducks, RT fires and Y cycles weapons. Menu opens options.",
       "icon": "/assets/game-icons/jazz.png",
       "iconPixelated": true,
       "pwa": {
@@ -106,7 +115,7 @@
     "duke1": {
       "title": "Duke Nukem",
       "engine": "DOSBox 0.74-3",
-      "description": "The original 1991 side-scrolling episode. Use arrows, or turn on WASD movement during play. Turn it off for menus and save names.",
+      "description": "Arrows or optional WASD movement. Turn it off for menus and save names. On a pad, RB starts a new game, LB restores, A jumps and B fires.",
       "icon": "/assets/game-icons/duke1.png",
       "iconPixelated": true,
       "pwa": {
@@ -123,7 +132,7 @@
     "duke2": {
       "title": "Duke Nukem II",
       "engine": "DOSBox 0.74-3",
-      "description": "The 1993 sequel. Use arrows, or turn on WASD movement during play. Turn it off for menus and save names.",
+      "description": "Arrows or optional WASD movement. Turn it off for menus and save names. On a pad, A jumps, B fires and Menu goes back.",
       "icon": "/assets/game-icons/duke2.png",
       "iconPixelated": true,
       "pwa": {
@@ -140,7 +149,7 @@
     "gta": {
       "title": "Grand Theft Auto (DOS Demo)",
       "engine": "DOSBox 0.74-3",
-      "description": "The original 1997 Grand Theft Auto eight-bit-color DOS demo.",
+      "description": "The 1997 DOS demo. On a pad, A jumps or brakes, X enters or exits a car, RT attacks, LB and RB cycle weapons, View sounds the horn and Menu pauses.",
       "icon": "/assets/game-icons/gta.jpg",
       "iconPixelated": true,
       "pwa": {
@@ -159,7 +168,7 @@
       "pointerLock": true,
       "menuCursor": "native",
       "engine": "DOSBox 0.74-3",
-      "description": "The original DOS racer with Sound Blaster audio and its native cinematic presentation.",
+      "description": "Click to capture the pointer. Esc releases it. Shift out of neutral with A or RB. Use RB and LB to shift, RT for throttle and LT for brake. Car Showcase is unavailable in this edition. If it exits to DOS, choose Return to launcher.",
       "icon": "/assets/game-icons/nfs.png",
       "iconPixelated": true,
       "pwa": {
@@ -177,7 +186,7 @@
       "title": "SimCity 2000",
       "menuCursor": "native",
       "engine": "DOSBox 0.74-3",
-      "description": "The revised 1993 DOS city builder configured for VESA graphics and Sound Blaster 16 audio.",
+      "description": "Move the pointer with the right stick and scroll with the left. A or RT clicks and drags, B or LT right-clicks. RB zooms in and LB zooms out.",
       "icon": "/assets/game-icons/simcity2000.png",
       "iconPixelated": true,
       "pwa": {

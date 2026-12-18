@@ -4,7 +4,7 @@
   "browser": {
     "commit": "48f8f65d1216db3ee0b11872bb3b413febadc669",
     "basePatch": "patches/d3wasm-browser.patch",
-    "basePatchSHA256": "dd0c0514aae64840038f46e0c902a54620c4d2da14586a4e51e206cec42260cf",
+    "basePatchSHA256": "c656f74867372393a8bbe599da185dcf819504e626fdce1a637ea7f71023fb26",
     "hooksPatch": "wasm-hooks.patch",
     "hooksPatchSHA256": "d84102a6eae0e5c84bdbbc9451cc30e5688efaf8aa2bcba864c4c730789f1af2",
     "nativePatchExcludes": ["neo/CMakeLists.txt", "neo/game/Game_local.cpp", "neo/game/gamesys/SysCmds.cpp"],
@@ -45,7 +45,7 @@
     "baseImage": "local/idtech4-wasm:doom3-managed-lifecycle-candidate",
     "baseImageID": "sha256:de06c55d8c4a6f079b09ca5b092427c1be6782bc91da0fa32bc2f4dd04a6b2d9",
     "runtimePatch": "browser-runtime.patch",
-    "runtimePatchSHA256": "cc0ddd76b529824d82a778bf6878ca83832fdf42798397f3ec4cffd69b72ec1c",
+    "runtimePatchSHA256": "e9c15f4e5cffc690cf0343d5100dd245cf4aaeb2dbf609d93010de3752ef81f0",
     "runtimeInputs": {
       "site/game-adapter.js": "ef44838bdad4bc65530ad030942e0f8ad7088f82c1a49b025c6368738a367b8a",
       "server/runtime.cjs": "d450dd4143a8ecd90bf70cdb1af0164d390ba9cfe0ea60dc878c14493ae236ce",
@@ -53,7 +53,7 @@
     },
     "runtimeOutputs": {
       "site/game-adapter.js": "ef44838bdad4bc65530ad030942e0f8ad7088f82c1a49b025c6368738a367b8a",
-      "server/runtime.cjs": "5f7b2829def52cf320b8e73ab280451fd86bd1b30d1942e3d2e7576088ebf5ac",
+      "server/runtime.cjs": "79e0df43211a6ef6a62c82fca59125b2322263e2d0c24a29e6859a44e2e98c27",
       "site/d3-worker.js": "8a8d11f99ac2668660007afbf3114e5caee9e3945f42df6737bda827e37b4715"
     },
     "artifacts": {

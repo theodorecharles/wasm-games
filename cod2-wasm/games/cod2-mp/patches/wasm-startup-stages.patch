@@ -1,0 +1,117 @@
+diff --git a/src/PC/qcommon/common.c b/src/PC/qcommon/common.c
+index ff4c10c..75c1b24 100644
+--- a/src/PC/qcommon/common.c
++++ b/src/PC/qcommon/common.c
+@@ -1966,6 +1966,7 @@ void Com_Init_Try_Block_Function(char *commandLine)
+     Com_StartupVariable(NULL);
+     Com_StartupVariable("developer");
+     CL_InitKeyCommands();
++    Com_Printf("[cod2-stage] Indexing game archives\n");
+     FS_InitFilesystem();
+ 
+     {
+@@ -2003,11 +2004,13 @@ void Com_Init_Try_Block_Function(char *commandLine)
+     }
+ 
+     CL_SwitchToLocalClient(0);
++    Com_Printf("[cod2-stage] Opening player profiles\n");
+     Com_InitPlayerProfiles();
+     CL_SwitchToLocalClient(0);
+     Cbuf_Execute();
+ 
+     com_recommendedSet = Dvar_RegisterBool("com_recommendedSet", 0, 0x1001);
++    Com_Printf("[cod2-stage] Applying hardware settings\n");
+     Com_CheckSetRecommended();
+     Com_StartupVariable(NULL);
+     SEH_InitLanguage();
+@@ -2021,6 +2024,7 @@ void Com_Init_Try_Block_Function(char *commandLine)
+         }
+     }
+ 
++    Com_Printf("[cod2-stage] Allocating engine memory\n");
+     Com_InitHunkMemory();
+ 
+     *(int *)imp_dvar_modifiedFlags &= 0xfffffffe;
+@@ -2043,11 +2047,13 @@ void Com_Init_Try_Block_Function(char *commandLine)
+     }
+     shortversion = Dvar_RegisterString("shortversion", COD2_VERSION_SHORT, 0x1044);
+ 
++    Com_Printf("[cod2-stage] Allocating effects memory\n");
+     FxMem_Init();
+     Sys_Init();
+ 
+     Netchan_Init(Com_Milliseconds() & 0xffff);
+ 
++    Com_Printf("[cod2-stage] Initializing scripts\n");
+     Scr_Init();
+     {
+         int dev = com_developer->current.integer;
+@@ -2057,7 +2063,9 @@ void Com_Init_Try_Block_Function(char *commandLine)
+ 
+     XAnimInit();
+     DObjInit();
++    Com_Printf("[cod2-stage] Initializing server state\n");
+     SV_Init();
++    Com_Printf("[cod2-stage] Initializing networking\n");
+     NET_Init();
+ 
+     {
+@@ -2071,8 +2079,10 @@ void Com_Init_Try_Block_Function(char *commandLine)
+         dedicated_val = 2;
+ #endif
+         if (!dedicated_val) {
++            Com_Printf("[cod2-stage] Initializing client resources\n");
+             CL_InitOnceForAllClients();
+             CL_SwitchToLocalClient(0);
++            Com_Printf("[cod2-stage] Initializing the multiplayer client\n");
+             CL_Init();
+             CL_SwitchToLocalClient(0);
+             Sys_ShowConsole(com_viewlog->current.integer, 0);
+@@ -2104,9 +2114,11 @@ void Com_Init_Try_Block_Function(char *commandLine)
+                 char *cls_ptr;
+                 cls_ptr = (char *)imp_cls;
+                 clsg->rendererStarted = 1;
++                Com_Printf("[cod2-stage] Initializing the renderer\n");
+                 CL_InitRenderer();
+                 clsg->soundStarted = 1;
+             }
++            Com_Printf("[cod2-stage] Initializing audio\n");
+             SND_Init();
+             Sys_LoadingKeepAlive();
+ 
+@@ -2135,6 +2147,7 @@ void Com_Init_Try_Block_Function(char *commandLine)
+ 
+     if (!com_sv_running->current.enabled) {
+         UI_SetMap("", "");
++        Com_Printf("[cod2-stage] Loading the user interface\n");
+         CL_StartHunkUsers();
+     }
+ }
+diff --git a/src/PC/universal/com_files.c b/src/PC/universal/com_files.c
+index d2b2ff2..8d2496b 100644
+--- a/src/PC/universal/com_files.c
++++ b/src/PC/universal/com_files.c
+@@ -2461,6 +2461,7 @@ void FS_Restart(int checksumFeed)
+     }
+ 
+     FS_Startup("main");
++    Com_Printf("[cod2-stage] Loading localization\n");
+     SEH_Init_StringEd();
+     SEH_UpdateLanguageInfo();
+     FS_SetRestrictions();
+@@ -2515,6 +2516,7 @@ void FS_InitFilesystem(void)
+ 
+     SEH_InitLanguage();
+     FS_Startup("main");
++    Com_Printf("[cod2-stage] Loading localization\n");
+     SEH_Init_StringEd();
+     SEH_UpdateLanguageInfo();
+     FS_SetRestrictions();
+@@ -3752,6 +3754,7 @@ void FS_InitFilesystem(void)
+ 
+     SEH_InitLanguage();
+     FS_Startup("main");
++    Com_Printf("[cod2-stage] Loading localization\n");
+     SEH_Init_StringEd();
+     SEH_UpdateLanguageInfo();
+     FS_SetRestrictions();

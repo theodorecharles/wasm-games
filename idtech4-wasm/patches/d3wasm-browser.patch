@@ -204,6 +204,35 @@ index bbfa397b525987c464e4dc9aadc6a2c3248d1f8e..9415741a7ec2ac4a2b433ac9080f3887
  
  endif ()
 -
+diff --git a/neo/renderer/tr_backend.cpp b/neo/renderer/tr_backend.cpp
+index e4a61429..c83d17eb 100644
+--- a/neo/renderer/tr_backend.cpp
++++ b/neo/renderer/tr_backend.cpp
+@@ -324,10 +324,22 @@ RB_SwapBuffers
+ */
+ const void	RB_SwapBuffers( const void *data ) {
+
+-  #ifdef WEBGL
+-  // GAB Note Dec 2018: Clear the Alpha channel, so that final render will not blend with the HTML5 background (canvas with premultiplied alpha)
++  #if defined(WEBGL) || defined(PREYWASM_CLIENT)
++  // Materials use destination alpha while rendering mirrors and GUIs. Keep
++  // that alpha for native passes, then make the complete canvas opaque before
++  // browser composition. The final surface's scissor must not restrict this.
++  GLfloat clearColor[4];
++  GLboolean colorMask[4];
++  const GLboolean scissorEnabled = qglIsEnabled(GL_SCISSOR_TEST);
++  qglGetFloatv(GL_COLOR_CLEAR_VALUE, clearColor);
++  qglGetBooleanv(GL_COLOR_WRITEMASK, colorMask);
++  qglDisable(GL_SCISSOR_TEST);
+   qglColorMask(0, 0, 0, 1);
++  qglClearColor(0, 0, 0, 1);
+   qglClear(GL_COLOR_BUFFER_BIT);
++  qglClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
++  qglColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
++  if (scissorEnabled) qglEnable(GL_SCISSOR_TEST);
+   #endif
+
+
 diff --git a/neo/sys/glimp.cpp b/neo/sys/glimp.cpp
 index 027a3eb574de4af9d3ce4b33fb984caa367c00bb..2791aef1a83bd795265cd7105f7b0559828d3739 100644
 --- a/neo/sys/glimp.cpp

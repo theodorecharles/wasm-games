@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { prepareDemo, stageDemos, verifyDemoPlayback } from '../scripts/hl2-demo.mjs';
+import { portalMaps, portalPlaylist } from '../scripts/episode-demos/portal.mjs';
 import { readArchive } from '../scripts/episode-demos/playlist.mjs';
 import { coastReference, normalizeCoast, verifyCoast } from '../scripts/episode-demos/lostcoast.mjs';
 
@@ -414,13 +415,12 @@ with tempfile.TemporaryDirectory() as d:
     assert fixture(root / 'a', True) == fixture(root / 'b', False)
 `);
   const build = readFileSync(join(root, 'scripts/build-side-modules.sh'), 'utf8');
-  const gate = 'if [[ "${game}" == hl2 || "${game}" == episodic ]]; then';
-  const uses = build.split(gate).slice(1);
-  assert.equal(uses.length, 3);
-  for (const block of uses.slice(0, 2)) assert.match(block, /^\s+python3 .*apply-hl2-patches\.py/);
-  assert.match(uses[0].split('  fi')[0], /apply-episodic-physics\.py" "\$\{engine_root\}"/);
-  assert.match(uses[2], /^\s+python3 .*apply-episodic-physics\.py" --check .*--library .*libvphysics\.so/);
-  assert.match(build, /apply-hl2-patches\.py" --check/);
+  const full = build.indexOf('apply-hl2-patches.py" "${engine_root}"');
+  const relink = build.indexOf('apply-hl2-patches.py" --check "${engine_root}"');
+  assert.ok(full > 0 && full < build.indexOf('python3 waf configure'));
+  assert.ok(relink > build.indexOf('python3 waf install') && relink < build.indexOf('stage_dir="$(mktemp'));
+  assert.doesNotMatch(build, /if \[\[ "\$\{game\}" == hl2/);
+  assert.match(build, /hl2\|portal\|episodic\) ;;/);
 });
 
 test('standalone episode entity text uses the entire file payload without changing binary lumps', t => {
@@ -636,6 +636,58 @@ test('demo preparation keeps native packets, omits recorded console text and han
   }
 });
 
+test('Portal accepts its original and recent local recordings on shipped maps', () => {
+  for (const protocol of [15, 24, 25]) {
+    for (const name of ['testchmb_a_00', 'testchmb_a_08_advanced', 'testchmb_a_15', 'escape_02']) {
+      const { input, packet } = fixtureDemo(protocol, 'portal', name);
+      const demo = prepareDemo(input);
+      assert.equal(demo.map, name);
+      assert.equal(demo.variant, 'portal');
+      assert.equal(demo.protocol, protocol);
+      assert.equal(demo.skipped, 1);
+      assert.deepEqual(demo.bytes.subarray(1077, -5), packet);
+    }
+  }
+  for (const map of ['testchmb_a_12', 'testchmb_a_15_advanced', 'escape_03', 'background1', 'd1_trainstation_01', '../escape_01'])
+    assert.throws(() => prepareDemo(fixtureDemo(15, 'portal', map).input), /recorded game/);
+  assert.throws(() => prepareDemo(fixtureDemo(15).input), /protocol/);
+  assert.throws(() => prepareDemo(fixtureDemo(14, 'portal', 'escape_00').input), /protocol/);
+});
+
+test('Portal requires the whole route including split demos in campaign order', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'portal-demos-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const rows = [];
+  const write = (name, input) => {
+    writeFileSync(join(dir, name), input);
+    return { name, sha256: createHash('sha256').update(input).digest('hex') };
+  };
+  const playlist = entries => {
+    writeFileSync(join(dir, 'recordings.json'), JSON.stringify(entries));
+    return portalPlaylist(dir);
+  };
+  const names = JSON.parse(execFileSync('python3', ['-B', '-c',
+    'import json, runpy, sys; print(json.dumps(runpy.run_path(sys.argv[1])["portal_route"]()))',
+    join(root, 'scripts/episode-demos/import.py')], { encoding: 'utf8' }));
+  assert.equal(names.length, 25);
+  for (const name of names) {
+    const map = name.replace(/(?:_[1-3])?\.dem$/, '');
+    const data = prepareDemo(fixtureDemo(15, 'portal', map).input).bytes;
+    rows.push(write(name, data));
+  }
+  const result = playlist(rows);
+  assert.deepEqual(result.files, names);
+  assert.equal(result.ticks, 234 * 25);
+  assert.equal(result.maps, 18);
+  assert.equal(portalMaps.at(-1), 'escape_02');
+  assert.throws(() => playlist(rows.slice(1)), /Incomplete/);
+  assert.throws(() => playlist([rows[1], rows[0], ...rows.slice(2)]), /next recording/);
+  writeFileSync(join(dir, names[0]), 'bad data');
+  assert.throws(() => playlist(rows), /Changed/);
+  rows[0] = write(names[0], fixtureDemo(15, 'portal', 'escape_00').input);
+  assert.throws(() => playlist(rows), /Unexpected/);
+});
+
 test('local replay rejects old or incomplete data and limits playlist size before any browser work', async () => {
   assert.throws(() => prepareDemo(fixtureDemo(7).input), /protocol/);
   const { input } = fixtureDemo();
@@ -655,7 +707,7 @@ test('episode replays use the selected game directory and cannot mix episodes', 
     request: { get: async () => ({ ok: () => true, text: async () => adapter }) },
     route: async (path, fn) => fn({ fulfill: async ({ body }) => calls.set(path, body) })
   };
-  const cases = [['episodic', 'ep1_citadel_00'], ['episodic', 'ep1_c17_00a'], ['ep2', 'ep2_outland_01'], ['lostcoast', 'd2_lostcoast']];
+  const cases = [['episodic', 'ep1_citadel_00'], ['episodic', 'ep1_c17_00a'], ['ep2', 'ep2_outland_01'], ['lostcoast', 'd2_lostcoast'], ['portal', 'testchmb_a_07']];
   const demos = cases.map(([game, map]) => fixtureDemo(25, game, map).input);
   for (const [i, input] of demos.entries()) {
     const [entry] = await stageDemos(page, base, [input]);

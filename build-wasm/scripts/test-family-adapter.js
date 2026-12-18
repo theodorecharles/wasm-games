@@ -31,6 +31,7 @@ async function exercise(variant, expectedScript, expectedIntent, basePath = '/')
   const sandbox = { console, WasmGameFramework: { publicUrl: value => basePath + value.replace(/^\//, '') } };
   sandbox.globalThis = sandbox;
   sandbox.document = {
+    documentElement: { dataset: {} },
     createElement(type) { assert.equal(type, 'script'); return {}; },
     head: {
       appendChild(script) {

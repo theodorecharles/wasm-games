@@ -59,6 +59,14 @@ assert.equal(lock.reconstruction.baselineCommit, 'f70e697476fceeb4f53de677e1c5d5
 assert.equal(lock.reconstruction.repository, 'https://github.com/theodorecharles/cod2-wasm.git');
 assert.equal(lock.reconstruction.upstream, 'https://github.com/opencod2/opencod2.git');
 assert.equal(lock.reconstruction.licenseFilePresent, false);
+const gameRoot = path.join(root, 'games/cod2-mp');
+const source = JSON.parse(fs.readFileSync(path.join(gameRoot, 'sources.json'))).repositories[0];
+const patches = fs.readFileSync(path.join(gameRoot, 'patches/series'), 'utf8')
+  .split(/\r?\n/).filter(line => line && !line.startsWith('#')).map(name => 'patches/' + name);
+assert.equal(source.commit, lock.reconstruction.baselineCommit);
+assert.deepEqual(source.patches, patches);
+assert.equal(new Set(patches).size, patches.length);
+for (const patch of patches) assert.ok(fs.statSync(path.join(gameRoot, patch)).size > 0, patch);
 assert.equal(lock.auditedAlternative.upstream, 'https://github.com/xtnded/cod2.git');
 assert.equal(lock.auditedAlternative.commit, '8eccf06c80423f099fb01745529bee6bb43cc84a');
 assert.equal(lock.auditedAlternative.license, 'GPL-2.0');
@@ -86,7 +94,32 @@ NODE
 
 [[ "$(od -An -tx1 -N4 "${site_dir}/cod2_core_probe.wasm" | tr -d ' \n')" == "0061736d" ]]
 test -f "$(dirname "${site_dir}")/CMakeFiles/cod2_client_objects.dir/web_main.c.o"
-test "$(find "$(dirname "${site_dir}")/CMakeFiles/cod2_client_objects.dir" -type f -name '*.o' | wc -l)" = "395"
+# Check the actual build graph. Incremental builds can leave stale objects
+# behind, and CMake may have generated the manifest in a build container.
+object_root="$(dirname "${site_dir}")/CMakeFiles/cod2_client_objects.dir"
+mapfile -t objects < "$(dirname "${site_dir}")/import-objects-Release.txt"
+if [[ "${#objects[@]}" -ne 392 ]]; then
+  echo "Expected 392 client objects including browser audio, found ${#objects[@]}" >&2
+  exit 1
+fi
+declare -A seen=()
+for object in "${objects[@]}"; do
+  [[ "$object" == */CMakeFiles/cod2_client_objects.dir/*.o ]]
+  [[ ! "$object" =~ /Mac(AppleEvents|Builder|Folders|Resources|Strings|Tools)\.c\.o$ ]]
+  relative="${object#*/CMakeFiles/cod2_client_objects.dir/}"
+  if [[ -n "${seen[$relative]:-}" ]]; then
+    echo "Duplicate client object: $relative" >&2
+    exit 1
+  fi
+  seen[$relative]=1
+  test -s "$object_root/$relative"
+done
+for required in web_main web_jpeg web_platform web_audio web_gl_compat; do
+  if [[ -z "${seen[$required.c.o]:-}" ]]; then
+    echo "Missing browser object: $required.c.o" >&2
+    exit 1
+  fi
+done
 
 for forbidden in index.html '*.css' service-worker.js app.webmanifest asset-validator.js owner-manifest.json; do
   if find "${site_dir}" -maxdepth 1 -name "${forbidden}" -print -quit | grep -q .; then
@@ -107,5 +140,5 @@ done < <(git -C "${repo_root}" ls-files | grep -Ei '\.(iwd|wasm|data)$|(^|/)inde
 ! rg -n '/local-data/|owner-manifest|asset-validator|WolfWasmShell|wolfwasm-' "${site_dir}" "${repo_root}/site"
 ! rg -n '"engine"[[:space:]]*:[[:space:]]*"IW 3|description=.*IW 3' \
   "${repo_root}/Dockerfile" "${repo_root}/site"
-git -C "${repo_root}" diff --check
+git -C "${repo_root}" diff --check -- .
 echo "Call of Duty 2 static, package, adapter, diagnostic, and data-boundary contracts passed"

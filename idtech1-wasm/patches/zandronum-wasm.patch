@@ -194,7 +194,7 @@ index a912e9552..82f1d342b 100644
  //==========================================================================
  //
 diff --git a/src/d_main.cpp b/src/d_main.cpp
-index b5fea27ff..f2bfe360c 100644
+index b5fea27ff..ff4e67137 100644
 --- a/src/d_main.cpp
 +++ b/src/d_main.cpp
 @@ -36,6 +36,10 @@
@@ -208,12 +208,40 @@ index b5fea27ff..f2bfe360c 100644
  #ifdef HAVE_FPU_CONTROL
  #include <fpu_control.h>
  #endif
-@@ -159,6 +163,74 @@ void DrawHUD();
+@@ -159,6 +163,105 @@ void DrawHUD();
  
  extern player_t *Player;
  
 +#ifdef __EMSCRIPTEN__
 +static unsigned int g_BrowserFrameCount = 0;
++static int g_BrowserWidth = 0, g_BrowserHeight = 0;
++EXTERN_CVAR (Int, vid_maxfps)
++EXTERN_CVAR (Bool, cl_capfps)
++
++extern "C" EMSCRIPTEN_KEEPALIVE int I_BrowserTargetFPS( void )
++{
++	return cl_capfps ? TICRATE : int(vid_maxfps);
++}
++
++extern "C" EMSCRIPTEN_KEEPALIVE int I_BrowserScreenWidth( void )
++{
++	return screen ? SCREENWIDTH : 0;
++}
++
++extern "C" EMSCRIPTEN_KEEPALIVE int I_BrowserScreenHeight( void )
++{
++	return screen ? SCREENHEIGHT : 0;
++}
++
++extern "C" EMSCRIPTEN_KEEPALIVE void I_BrowserResizeViewport( int width, int height )
++{
++	// JS can run during an Asyncify yield. Only queue the latest request.
++	// Recreate the framebuffer inside D_Display before the next screen lock.
++	if (width <= 0 || height <= 0) return;
++	I_ClosestResolution(&width, &height, 8);
++	g_BrowserWidth = width;
++	g_BrowserHeight = height;
++}
 +
 +extern "C" EMSCRIPTEN_KEEPALIVE int I_BrowserRuntimeState( void )
 +{
@@ -221,6 +249,9 @@ index b5fea27ff..f2bfe360c 100644
 +		return 0;
 +	if ( paused ) return 2;
 +	if ( gamestate == GS_INTERMISSION ) return 3;
++	// GS_LEVEL precedes the initial multiplayer snapshot and player actor.
++	if ( NETWORK_GetState() == NETSTATE_CLIENT &&
++		(CLIENT_GetConnectionState() != CTS_ACTIVE || !players[consoleplayer].mo) ) return 0;
 +	return gamestate == GS_LEVEL ? 1 : 0;
 +}
 +
@@ -283,18 +314,64 @@ index b5fea27ff..f2bfe360c 100644
  // MACROS ------------------------------------------------------------------
  
  // TYPES -------------------------------------------------------------------
-@@ -1375,6 +1447,10 @@ void D_DoomLoop ()
+@@ -891,6 +994,19 @@ void D_Display ()
+ 			players[consoleplayer].camera->player->FOV : 90.f);
+ 	}
+ 
++#ifdef __EMSCRIPTEN__
++	if (g_BrowserWidth && g_BrowserHeight)
++	{
++		if (g_BrowserWidth != SCREENWIDTH || g_BrowserHeight != SCREENHEIGHT)
++		{
++			NewWidth = g_BrowserWidth;
++			NewHeight = g_BrowserHeight;
++			NewBits = 8;
++			setmodeneeded = true;
++		}
++		g_BrowserWidth = g_BrowserHeight = 0;
++	}
++#endif
+ 	// [RH] change the screen mode if needed
+ 	if (setmodeneeded)
+ 	{
+@@ -1207,6 +1323,9 @@ drawfullconsole:
+ 
+ 	cycles.Unclock();
+ 	FrameCycles = cycles;
++#ifdef __EMSCRIPTEN__
++	++g_BrowserFrameCount;
++#endif
+ }
+ 
+ //==========================================================================
+@@ -1275,6 +1394,9 @@ void D_ErrorCleanup ()
+ void D_DoomLoop ()
+ {
+ 	int lasttic = 0;
++#ifdef __EMSCRIPTEN__
++	double nextFrame = emscripten_get_now();
++#endif
+ 
+ 	// Clamp the timer to TICRATE until the playloop has been entered.
+ 	r_NoInterpolate = true;
+@@ -1375,6 +1497,16 @@ void D_DoomLoop ()
  			}
  			D_ErrorCleanup ();
  		}
 +#ifdef __EMSCRIPTEN__
-+		++g_BrowserFrameCount;
-+		emscripten_sleep( 0 );
++		// SDL's desktop semaphore is unavailable in a browser. Pace output
++		// against monotonic time, retaining fractional milliseconds and
++		// accounting for rendering work. Never catch up after a slow frame.
++		const double now = emscripten_get_now();
++		const int fps = I_BrowserTargetFPS();
++		if (fps > 0) nextFrame += 1000.0 / fps;
++		if (fps <= 0 || nextFrame < now) nextFrame = now;
++		emscripten_sleep(static_cast<unsigned int>(nextFrame - now + 0.5));
 +#endif
  	}
  }
  
-@@ -3425,5 +3501,3 @@ void FStartupScreen::NetProgress(int) {}
+@@ -3425,5 +3557,3 @@ void FStartupScreen::NetProgress(int) {}
  void FStartupScreen::NetMessage(char const *,...) {}
  void FStartupScreen::NetDone(void) {}
  bool FStartupScreen::NetLoop(bool (*)(void *),void *) { return false; }
@@ -692,10 +769,47 @@ index a3d6210af..736891be2 100644
  
  #endif
 diff --git a/src/sdl/hardware.cpp b/src/sdl/hardware.cpp
-index 47f5410aa..57d11c9de 100644
+index 47f5410aa..9a2d1d4be 100644
 --- a/src/sdl/hardware.cpp
 +++ b/src/sdl/hardware.cpp
-@@ -255,7 +255,7 @@ void I_ClosestResolution (int *width, int *height, int bits)
+@@ -192,6 +192,10 @@ DFrameBuffer *I_SetMode (int &width, int &height, DFrameBuffer *old)
+ 
+ bool I_CheckResolution (int width, int height, int bits)
+ {
++#ifdef __EMSCRIPTEN__
++	return bits == 8 && width >= 320 && width <= MAXWIDTH &&
++		height >= 200 && height <= MAXHEIGHT;
++#else
+ 	int twidth, theight;
+ 
+ 	Video->StartModeIterator (bits, screen ? screen->IsFullscreen() : fullscreen);
+@@ -201,10 +205,17 @@ bool I_CheckResolution (int width, int height, int bits)
+ 			return true;
+ 	}
+ 	return false;
++#endif
+ }
+ 
+ void I_ClosestResolution (int *width, int *height, int bits)
+ {
++#ifdef __EMSCRIPTEN__
++	// The SDL canvas accepts odd and non-desktop dimensions. Respect the
++	// software renderer's fixed clipping arrays even on scaled 4K screens.
++	*width = clamp(*width, 320, MAXWIDTH);
++	*height = clamp(*height, 200, MAXHEIGHT);
++#else
+ 	int twidth, theight;
+ 	int cwidth = 0, cheight = 0;
+ 	int iteration;
+@@ -238,6 +249,7 @@ void I_ClosestResolution (int *width, int *height, int bits)
+ 			return;
+ 		}
+ 	}
++#endif
+ }
+ 
+ //==========================================================================
+@@ -255,7 +267,7 @@ void I_ClosestResolution (int *width, int *height, int bits)
  EXTERN_CVAR(Int, vid_maxfps);
  EXTERN_CVAR(Bool, cl_capfps);
  
@@ -805,10 +919,35 @@ index 5384a50e9..6b2287c65 100644
 +}
 +#endif
 diff --git a/src/sdl/i_system.cpp b/src/sdl/i_system.cpp
-index bca8189dd..25381a371 100644
+index bca8189dd..d7e1a9b93 100644
 --- a/src/sdl/i_system.cpp
 +++ b/src/sdl/i_system.cpp
-@@ -281,6 +281,12 @@ void I_HandleAlarm (int sig)
+@@ -38,6 +38,9 @@
+ #include <sys/stat.h>
+ #include <fcntl.h>
+ #include <signal.h>
++#ifdef __EMSCRIPTEN__
++#include <emscripten.h>
++#endif
+ #ifndef NO_GTK
+ #include <gtk/gtk.h>
+ #include <gdk/gdkkeysyms.h>
+@@ -211,7 +214,13 @@ int I_WaitForTicPolled (int prevtic)
+ 
+ 	assert (TicFrozen == 0);
+     while ((time = I_GetTimePolled(false)) <= prevtic)
+-		;
++	{
++#ifdef __EMSCRIPTEN__
++		// Keep keyboard, sound and network callbacks running when capped
++		// to 35 Hz in a menu or before the first interpolated frame.
++		emscripten_sleep(1);
++#endif
++	}
+ 
+     return time;
+ }
+@@ -281,6 +290,12 @@ void I_HandleAlarm (int sig)
  //
  void I_SelectTimer()
  {
@@ -821,7 +960,7 @@ index bca8189dd..25381a371 100644
  	SEMAPHORE_INIT(timerWait, 0, 0)
  #ifndef __sun
  	signal(SIGALRM, I_HandleAlarm);
-@@ -307,6 +313,7 @@ void I_SelectTimer()
+@@ -307,6 +322,7 @@ void I_SelectTimer()
  		I_FreezeTime = I_FreezeTimeSignaled;
  		I_WaitForTic = I_WaitForTicSignaled;
  	}

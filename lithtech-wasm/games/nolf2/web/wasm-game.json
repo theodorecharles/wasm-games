@@ -10,13 +10,26 @@
   "displayMode": "4:3",
   "menuCursor": "browser",
   "nativeManaged": false,
-  "syncBackbuffer": true,
+  "syncBackbuffer": false,
+  "pointerFit": "contain",
   "pointerLock": true,
   "fullscreen": true,
   "identity": false,
-  "graphics": false,
+  "graphics": true,
+  "profiles": [
+    {"value":"native","label":"Saved game settings"},
+    {"value":"low","label":"Low (640 × 480)"},
+    {"value":"medium","label":"Medium (800 × 600)"},
+    {"value":"high","label":"High (1024 × 768)"},
+    {"value":"hd","label":"HD (1280 × 720)"},
+    {"value":"fullhd","label":"Full HD (1920 × 1080)"}
+  ],
+  "defaultProfile": "fullhd",
+  "fpsTargets": [30,60,120],
+  "defaultFps": 60,
+  "dynamicQuality": false,
   "controller": {
-    "mode": "disabled"
+    "mode": "wasdMouse"
   },
   "persistence": {
     "root": "/save/{variant}",

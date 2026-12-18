@@ -163,10 +163,15 @@ async function launch(message) {
   }
 }
 
-self.onerror = event => {
+self.onerror = (eventOrMessage, source, line, column, error) => {
   failed = true;
-  const location = event.filename ? ` (${event.filename}:${event.lineno || 0}:${event.colno || 0})` : '';
-  post('error', `${event.message || 'Uncaught worker error'}${location}`);
+  // Dedicated worker globals get the five-argument form in Chrome.
+  const event = typeof eventOrMessage === 'object' && eventOrMessage || null;
+  const exception = error || event?.error;
+  const filename = event?.filename || source;
+  const location = filename ? ` (${filename}:${event?.lineno || line || 0}:${event?.colno || column || 0})` : '';
+  const message = exception?.stack || exception?.message || event?.message || String(eventOrMessage || 'Uncaught worker error');
+  post('error', exception?.stack ? message : `${message}${location}`);
   return true;
 };
 

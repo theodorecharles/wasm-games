@@ -14,7 +14,7 @@ static int fail(const char *msg) {
 
 int main(int argc, char **argv) {
   if (argc < 3) {
-    std::fprintf(stderr, "usage: lith_cli <data-dir> <scenario>\n");
+    std::fprintf(stderr, "usage: lith_cli <data-dir> <scenario> [save-file]\n");
     return 2;
   }
   const char *dir = argv[1];
@@ -107,7 +107,8 @@ int main(int argc, char **argv) {
     lith_host_tick(0.016f);
     if (!lith_host_mission_success() || lith_host_objectives_done() <= 0)
       return fail("objectives");
-    const char *save = "/tmp/grok-goal-41adbeadfe81/implementer/nolf-save.txt";
+    if (argc < 4) return fail("objective-save requires a save file path");
+    const char *save = argv[3];
     if (!lith_host_save(save)) return fail("save");
     const float hp = lith_host_player_health();
     const int done = lith_host_objectives_done();

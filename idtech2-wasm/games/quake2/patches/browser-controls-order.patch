@@ -1,0 +1,50 @@
+--- a/src/common/frame.c
++++ b/src/common/frame.c
+@@ -115,7 +115,6 @@
+ 
+ #ifdef __EMSCRIPTEN__
+ static long long web_oldtime;
+-static unsigned int web_control_guard_frames;
+ 
+ extern void Q2Web_ConfigureControls(void);
+ 
+@@ -137,17 +136,6 @@
+ 
+ 	curtime = (int)(newtime / 1000ll);
+ 	Qcommon_Frame((int)delta);
+-	/*
+-	 * quake2.cfg and default.cfg are executed during the first browser
+-	 * frames, after Qcommon_Init() returns.  Keep the browser defaults in
+-	 * force through that short bootstrap window so the native defaults
+-	 * cannot restore the legacy A/Z pitch bindings over WASD.
+-	 */
+-	if (web_control_guard_frames < 180)
+-	{
+-		Q2Web_ConfigureControls();
+-		web_control_guard_frames++;
+-	}
+ 	web_oldtime = newtime;
+ }
+ #endif
+@@ -271,6 +259,11 @@
+ {
+ 	Cbuf_AddText("exec default.cfg\n");
+ 	Cbuf_AddText("exec yq2.cfg\n");
++#ifdef __EMSCRIPTEN__
++	/* Queue browser defaults after the retail bindings but before restored
++	 * player settings. This preserves the order even when an exec waits. */
++	Cbuf_AddText("web_default_controls\n");
++#endif
+ 	Cbuf_AddText("exec config.cfg\n");
+ 	Cbuf_AddText("exec autoexec.cfg\n");
+ 
+@@ -378,6 +371,9 @@
+ 
+ #ifndef DEDICATED_ONLY
+ 	Key_Init();
++#ifdef __EMSCRIPTEN__
++	Cmd_AddCommand("web_default_controls", Q2Web_ConfigureControls);
++#endif
+ #endif
+ 
+ 	/* we need to add the early commands twice, because

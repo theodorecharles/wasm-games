@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the unmodified, pinned desktop-GL translator for the RTCW SP client.
+# Build the pinned desktop-GL translator with the RTCW WebGL texture fix.
 set -euo pipefail
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -36,6 +36,12 @@ fi
 git -C "$SOURCE" checkout --detach "$COMMIT" >&2
 test "$(git -C "$SOURCE" rev-parse HEAD)" = "$COMMIT"
 
+# Stage the pinned tree under ignored build output. Keep the checkout pristine
+# so subsequent runs still validate the exact upstream revision.
+mkdir -p "$SOURCE/build/rtcw-webgl"
+git -C "$SOURCE" archive --format=tar "$COMMIT" | tar -xf - -C "$SOURCE/build/rtcw-webgl"
+SOURCE="$SOURCE/build/rtcw-webgl"
+patch -s -d "$SOURCE" -p1 --fuzz=0 < "$ROOT/patches/gl4es/0001-Skip-parameters-for-unbound-WebGL-textures.patch"
 emcmake cmake -S "$SOURCE" -B "$SOURCE/build" \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNOX11=ON -DNOEGL=ON -DSTATICLIB=ON >&2
 cmake --build "$SOURCE/build" -j "${JOBS:-4}" >&2

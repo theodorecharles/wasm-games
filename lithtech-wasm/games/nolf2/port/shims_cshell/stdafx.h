@@ -19,7 +19,7 @@
 #undef _MAX_PATH
 #endif
 
-#include "../../vendor/lithtech/NOLF2/ClientShellDLL/TO2/Stdafx.h"
+#include "NOLF2/ClientShellDLL/TO2/Stdafx.h"
 #include "BaseFx.h"
 #include "GameClientShell.h"
 

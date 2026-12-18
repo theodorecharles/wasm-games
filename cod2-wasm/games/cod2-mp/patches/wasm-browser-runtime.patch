@@ -1,0 +1,753 @@
+diff --git a/build/native_gen/data32.c b/build/native_gen/data32.c
+index 7eb0d47..f55ccdf 100644
+--- a/build/native_gen/data32.c
++++ b/build/native_gen/data32.c
+@@ -1613,7 +1613,7 @@ struct _d32_g_decoder __attribute__((aligned(4))) g_decoder = {
+ /* g_frame_size: defined by typed C TU; skipped. */
+ /* g_current_bandwidth_setting: defined by typed C TU; skipped. */
+ struct _d32_g_encoder_samplerate __attribute__((aligned(4))) g_encoder_samplerate = {
+-    (void *)((char *)&__mh_execute_header + 4096)
++    (void *)0x2000
+ };
+ struct _d32_g_encoder_quality __attribute__((aligned(4))) g_encoder_quality = {
+     { 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+diff --git a/src/Mac/DirectX_9/CVAOPacket.c b/src/Mac/DirectX_9/CVAOPacket.c
+index de8b16c..fabacfd 100644
+--- a/src/Mac/DirectX_9/CVAOPacket.c
++++ b/src/Mac/DirectX_9/CVAOPacket.c
+@@ -224,7 +224,10 @@ void CVAOPacket_InitializeGenericVAO(void)
+                    1,
+                    1);
+     CVAOPacket_AdvanceCurrentPacket();
++#ifndef COD2_DOWNSTREAM_WASM
++    /* APPLE_vertex_array_range storage policy is a Mac driver hint. */
+     glVertexArrayParameteriAPPLE(0x851f, 0x85bf);
++#endif
+ }
+ 
+ static void CopyBaseVA(CBaseVAImpl *dst, const CBaseVAImpl *src)
+diff --git a/src/Mac/Main/mac_main.c b/src/Mac/Main/mac_main.c
+index 3eeb278..af89047 100644
+--- a/src/Mac/Main/mac_main.c
++++ b/src/Mac/Main/mac_main.c
+@@ -246,7 +246,12 @@ void Sys_Init(void)
+ void Sys_LoadingKeepAlive(void)
+ {
+ 
++#ifdef COD2_DOWNSTREAM_WASM
++    extern void Cod2_LoadProgress(void);
++    Cod2_LoadProgress();
++#else
+     UpdateSystemActivity(0);
++#endif
+ }
+ 
+ static HINSTANCE g_hInstance;
+diff --git a/src/Mac/Main/mac_splash.c b/src/Mac/Main/mac_splash.c
+index 2308fef..306358a 100644
+--- a/src/Mac/Main/mac_splash.c
++++ b/src/Mac/Main/mac_splash.c
+@@ -16,7 +16,12 @@ extern void CMacGameEngine_DrawSplashScreen(const char *inFileName);
+ void Sys_ShowSplashWindow(void)
+ {
+ 
++#ifdef COD2_DOWNSTREAM_WASM
++    extern void Cod2_LoadProgress(void);
++    Cod2_LoadProgress();
++#else
+     CMacGameEngine_DrawSplashScreen("cod.png");
++#endif
+ }
+ 
+ void Sys_HideSplashWindow(void)
+diff --git a/src/PC/cgame_mp/cg_draw_mp.c b/src/PC/cgame_mp/cg_draw_mp.c
+index da85e8b..cf736c8 100644
+--- a/src/PC/cgame_mp/cg_draw_mp.c
++++ b/src/PC/cgame_mp/cg_draw_mp.c
+@@ -113,7 +113,6 @@ extern void CG_PlayerSprites(centity_t *cent);
+ extern qboolean CL_PickMaterial(const vec_t *org, const vec_t *dir, char *pszName, char *pszSurfaceFlags, char *pszContents, int iMaxChars);
+ extern int CG_DrawSmallDevStringColor(float x, float y, const char *s, const vec_t *color, int align);
+ extern int CG_DrawBigDevStringColor(float x, float y, const char *s, const vec_t *color, int align);
+-extern int __mh_execute_header;
+ extern int SND_GetSoundOverlay(snd_overlay_type_t type, snd_overlay_info_t *info, int maxcount, int *cpu);
+ extern const char *Dvar_GetString(const char *dvarName);
+ extern int Dvar_GetInt(const char *dvarName);
+@@ -886,7 +885,7 @@ unsigned int CG_DrawMaterial(void)
+     char szContents[0x1000];
+     float y;
+ 
+-    if (!CL_PickMaterial((const vec_t *)cg->refdef.vieworg, (const vec_t *)cg->refdef.viewaxis, szName, szSurfaceFlags, szContents, (int)&__mh_execute_header)) {
++    if (!CL_PickMaterial((const vec_t *)cg->refdef.vieworg, (const vec_t *)cg->refdef.viewaxis, szName, szSurfaceFlags, szContents, 0x1000)) {
+         return 0;
+     }
+ 
+diff --git a/src/PC/client_mp/cl_parse_mp.c b/src/PC/client_mp/cl_parse_mp.c
+index 78247ca..46d5236 100644
+--- a/src/PC/client_mp/cl_parse_mp.c
++++ b/src/PC/client_mp/cl_parse_mp.c
+@@ -451,6 +451,15 @@ void CL_ParseWWWDownload(msg_t *msg)
+     I_strncpyz(cls.downloadName, MSG_ReadString(msg), sizeof(cls.downloadName));
+     cls.downloadSize = MSG_ReadLong(msg);
+     cls.downloadFlags = MSG_ReadLong(msg);
++#if defined(COD2_DOWNSTREAM_WASM) && !COD2_FEATURE_WWW_DOWNLOAD
++    /* A browser game loads only the data provided through its launcher.
++     * Consume the wire message and explicitly decline the server redirect. */
++    Com_Printf("Server requested a download. Install matching game data before joining.\n");
++    CL_AddReliableCommand("wwwdl fail");
++    DL_CancelDownload();
++    cls.wwwDlInProgress = 0;
++    return;
++#endif
+ 
+ #    if COD2_FEATURE_NET_HARDENING && COD2_FEATURE_WWW_DOWNLOAD
+ 
+diff --git a/src/PC/game_mp/g_combat_mp.c b/src/PC/game_mp/g_combat_mp.c
+index ed9dd3d..7a27000 100644
+--- a/src/PC/game_mp/g_combat_mp.c
++++ b/src/PC/game_mp/g_combat_mp.c
+@@ -84,7 +84,6 @@ extern entityHandler_t entityHandlers[20];
+ extern const dvar_t *g_debugDamage;
+ 
+ extern int g_sNextDmgTableId;
+-extern byte g_time_ptr[];
+ extern int g_phys_world;
+ 
+ static void G_HitLocStrcpy(byte *pMember, const char *pszKeyValue)
+@@ -590,7 +589,7 @@ void player_die(gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int
+     }
+ 
+     {
+-        **(int **)g_time_ptr = level_bgs.time;
++        *(int *)imp_bgs = level_bgs.time;
+     }
+ 
+     if (attacker->s.eType == 9) {
+diff --git a/src/PC/game_mp/g_items_mp.c b/src/PC/game_mp/g_items_mp.c
+index 4fa89cc..addb3a6 100644
+--- a/src/PC/game_mp/g_items_mp.c
++++ b/src/PC/game_mp/g_items_mp.c
+@@ -20,7 +20,6 @@ extern void *imp_g_scr_data;
+ extern int G_GetPlayerCorpseIndex(gentity_t *ent);
+ extern struct DObj_s *Com_GetServerDObj(int entNum);
+ extern int G_RunThink(gentity_t *ent);
+-extern int __mh_execute_header;
+ extern char *va(const char *format, ...);
+ extern void Scr_Error(const char *error);
+ extern int G_ModelIndex(const char *name);
+@@ -1304,7 +1303,7 @@ void G_SpawnItem(gentity_t *ent, const gitem_t *item)
+     G_DObjUpdate(ent);
+ 
+     ent->s.clientNum = 0x3fe;
+-    ent->flags |= (int)&__mh_execute_header;
++    ent->flags |= 0x1000;
+ 
+     if (level.initializing) {
+         G_SetAngle(ent, ent->r.currentAngles);
+diff --git a/src/PC/game_mp/player_use_mp.c b/src/PC/game_mp/player_use_mp.c
+index becfeb2..5270da5 100644
+--- a/src/PC/game_mp/player_use_mp.c
++++ b/src/PC/game_mp/player_use_mp.c
+@@ -23,7 +23,6 @@ extern void *BG_GetWeaponDef(int weapon);
+ 
+ extern byte g_entities_ptr[];
+ extern byte level_ptr[];
+-extern byte scr_const_ptr[];
+ extern entityHandler_t entityHandlers[20];
+ extern byte *vec3_origin_ptr;
+ extern byte *bg_itemlist_ptr;
+@@ -42,7 +41,7 @@ void Player_UpdateLookAtEntity(gentity_t *ent);
+ 
+ #define GENTITY_SIZE sizeof(gentity_s) /* was 0x230 = x86 sizeof(gentity_s); wrong on x64 */
+ 
+-#define SCR_CONST() ((const scr_const_t *)scr_const_ptr)
++#define SCR_CONST() ((const scr_const_t *)((byte *)imp_scr_const))
+ 
+ void Player_UpdateActivate(gentity_t *ent)
+ {
+diff --git a/src/PC/gfx_d3d/r_bsp_load_obj.c b/src/PC/gfx_d3d/r_bsp_load_obj.c
+index 476feae..ba8ea5c 100644
+--- a/src/PC/gfx_d3d/r_bsp_load_obj.c
++++ b/src/PC/gfx_d3d/r_bsp_load_obj.c
+@@ -18,7 +18,7 @@ COD2_ASSERT_FIELD(struct r_globals_load_t, portalVerts, 12);
+ COD2_ASSERT_FIELD(struct r_globals_load_t, aabbTrees, 16);
+ COD2_ASSERT_FIELD(struct r_globals_load_t, aabbTreeCount, 20);
+ 
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) || defined(COD2_DOWNSTREAM_WASM)
+ typedef struct daabbnode_ondisk_s {
+     float mins[3];
+     float maxs[3];
+@@ -42,7 +42,7 @@ static int R_FinishLoadingAabbTrees_r(byte *tree, int totalTreesUsed);
+ #endif
+ const char *R_ParseSunLight(SunLightParseParams *params, const char *text);
+ void R_InterpretSunLightParseParamsIntoLights(SunLightParseParams *sunParse, GfxLight *sunLight);
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) || defined(COD2_DOWNSTREAM_WASM)
+ static Bool R_IsValidStaticModel(char *spawnVars, int spawnVarCount, struct XModel **model, vec_t *origin);
+ #endif
+ #ifdef __EMSCRIPTEN__
+@@ -786,7 +786,7 @@ finish:
+     Hunk_ClearTempMemory();
+ }
+ 
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) || defined(COD2_DOWNSTREAM_WASM)
+ 
+ static void R_LoadNodesAndLeafs_impl(const byte *loadState)
+ {
+diff --git a/src/PC/gfx_d3d/r_debug.c b/src/PC/gfx_d3d/r_debug.c
+index 5b98e6d..8132fe2 100644
+--- a/src/PC/gfx_d3d/r_debug.c
++++ b/src/PC/gfx_d3d/r_debug.c
+@@ -12,7 +12,6 @@ static DebugGlobals debugGlobals;
+ extern refimport_t ri;
+ extern GfxBackEndData *frontEndDataOut;
+ #define frontEndDataOut frontEndDataOut
+-extern int __mh_execute_header;
+ 
+ extern float Vec3Normalize(vec_t *v);
+ 
+@@ -33,11 +32,11 @@ void R_AddScaledDebugString(DebugGlobals *debugGlobalsEntry, const GfxViewParms
+ static inline __attribute__((always_inline)) void R_InitDebugEntry_core(DebugGlobals *debugGlobalsEntry)
+ {
+     memset(debugGlobalsEntry, 0, sizeof(DebugGlobals));
+-    debugGlobalsEntry->vertLimit = (int)&__mh_execute_header;
++    debugGlobalsEntry->vertLimit = 0x1000;
+     debugGlobalsEntry->polyLimit = 512;
+-    debugGlobalsEntry->stringLimit = (int)&__mh_execute_header;
++    debugGlobalsEntry->stringLimit = 0x1000;
+     debugGlobalsEntry->lineLimit = 16384;
+-    debugGlobalsEntry->plumeLimit = (int)&__mh_execute_header;
++    debugGlobalsEntry->plumeLimit = 0x1000;
+ }
+ void R_InitDebugEntry(DebugGlobals *debugGlobalsEntry)
+ {
+diff --git a/src/PC/gfx_d3d/r_dpvs.c b/src/PC/gfx_d3d/r_dpvs.c
+index 59357a0..64b8398 100644
+--- a/src/PC/gfx_d3d/r_dpvs.c
++++ b/src/PC/gfx_d3d/r_dpvs.c
+@@ -1749,7 +1749,6 @@ static inline int R_CullBoundsAgainstFrustumAndOccluders(const float *bounds, co
+ }
+ 
+ extern void R_AddBModelSurfaces(void *sceneEnt, int entIndex);
+-extern int __mh_execute_header;
+ 
+ static void R_AddWorldSurfacesDpvs_impl(const GfxViewParms *viewParms, int cameraCellIndex)
+ {
+@@ -1759,7 +1758,7 @@ static void R_AddWorldSurfacesDpvs_impl(const GfxViewParms *viewParms, int camer
+     int frustumPlaneCount;
+     int i;
+ 
+-    LargeLocal_LargeLocal(&activeOccluderBuffer_large_local, (int)&__mh_execute_header);
++    LargeLocal_LargeLocal(&activeOccluderBuffer_large_local, 0x1000);
+     byte *activeOccluderBuf = (byte *)LargeLocal_GetBuf(&activeOccluderBuffer_large_local);
+     LargeLocal_LargeLocal(&occluderPlaneBuffer_large_local, 0x1e000);
+     byte *occluderPlaneBuf = (byte *)LargeLocal_GetBuf(&occluderPlaneBuffer_large_local);
+diff --git a/src/PC/gfx_d3d/r_jpeg.c b/src/PC/gfx_d3d/r_jpeg.c
+index 7202171..03f17c9 100644
+--- a/src/PC/gfx_d3d/r_jpeg.c
++++ b/src/PC/gfx_d3d/r_jpeg.c
+@@ -22,7 +22,6 @@ extern unsigned int jpeg_read_scanlines(void *cinfo, byte **scanlines, unsigned
+ extern int jpeg_finish_decompress(void *cinfo);
+ extern void jpeg_destroy_decompress(void *cinfo);
+ 
+-extern byte r_limits_ptr[];
+ extern refimport_t ri;
+ 
+ static int hackSize;
+@@ -230,7 +229,7 @@ void R_LoadJpg(const char *filepath, byte **file, byte **pic, int *width, int *h
+         return;
+     }
+ 
+-    vidConfig_t *vidCfg = (vidConfig_t *)r_limits_ptr;
++    vidConfig_t *vidCfg = (vidConfig_t *)((byte *)imp_vidConfig);
+     maxSize = vidCfg->maxTextureSize;
+     if (output_width > maxSize || output_height > maxSize) {
+         ((refimport_t *)sys)->Printf(2, "WARNING: image '%s' is larger than %i on at least one side\n", filepath, maxSize);
+diff --git a/src/PC/gfx_d3d/r_loadworld_new.c b/src/PC/gfx_d3d/r_loadworld_new.c
+index 1f8c918..7c8284e 100644
+--- a/src/PC/gfx_d3d/r_loadworld_new.c
++++ b/src/PC/gfx_d3d/r_loadworld_new.c
+@@ -31,13 +31,13 @@ extern void R_LoadSun(const char *name, sunflare_t *sun);
+ extern void R_RegisterOutdoorImage(GfxWorld *world);
+ 
+ extern void __attribute_regparm__(1) R_LoadSurfaces(GfxBspLoad *load);
+-extern void R_LoadCullGroups(void);
+-extern void R_LoadPortalVerts(void);
+-extern void R_LoadOccluders(void);
+-extern void R_LoadAabbTrees(void);
+-extern void R_LoadCells(GfxBspLoad *load);
+-extern void R_LoadPortals(void);
+-extern void R_LoadNodesAndLeafs(void);
++extern void __attribute_regparm__(1) R_LoadCullGroups(const int *load);
++extern void __attribute_regparm__(1) R_LoadPortalVerts(const int *load);
++extern void __attribute_regparm__(1) R_LoadOccluders(const byte *load);
++extern void __attribute_regparm__(1) R_LoadAabbTrees(const int *load);
++extern void __attribute_regparm__(1) R_LoadCells(const int *load);
++extern void __attribute_regparm__(1) R_LoadPortals(const int *load);
++extern void __attribute_regparm__(1) R_LoadNodesAndLeafs(const byte *load);
+ extern void __attribute_regparm__(1) R_LoadEntities(GfxBspLoad *load);
+ 
+ typedef void (*loader_regparm_fn)(void *) __attribute_regparm__(1);
+@@ -601,7 +601,7 @@ GfxWorld *R_LoadWorldInternal(const char *name)
+     CALL_LOADER_EAX(R_LoadSurfaces, &load);
+ 
+     R_PrintLoadProgress("cull groups");
+-    CALL_LOADER_EAX(R_LoadCullGroups, &load);
++    R_LoadCullGroups((const int *)&load);
+ 
+     R_PrintLoadProgress("cull group indices");
+     {
+@@ -620,14 +620,14 @@ GfxWorld *R_LoadWorldInternal(const char *name)
+     }
+ 
+     R_PrintLoadProgress("portal vertices");
+-    CALL_LOADER_EAX(R_LoadPortalVerts, &load);
++    R_LoadPortalVerts((const int *)&load);
+ 
+     R_PrintLoadProgress("occluders");
+     {
+ 
+         int occLumpSize = *(int *)(header + LUMP_OFS_OCCLUDERS);
+         if (occLumpSize > 0)
+-            CALL_LOADER_EAX(R_LoadOccluders, &load);
++            R_LoadOccluders((const byte *)&load);
+     }
+ 
+     R_PrintLoadProgress("occluder indices");
+@@ -650,16 +650,16 @@ GfxWorld *R_LoadWorldInternal(const char *name)
+     }
+ 
+     R_PrintLoadProgress("AABB trees");
+-    CALL_LOADER_EAX(R_LoadAabbTrees, &load);
++    R_LoadAabbTrees((const int *)&load);
+ 
+     R_PrintLoadProgress("cells");
+-    CALL_LOADER_EAX(R_LoadCells, &load);
++    R_LoadCells((const int *)&load);
+ 
+     R_PrintLoadProgress("portals");
+-    CALL_LOADER_EAX(R_LoadPortals, &load);
++    R_LoadPortals((const int *)&load);
+ 
+     R_PrintLoadProgress("nodes and leafs");
+-    CALL_LOADER_EAX(R_LoadNodesAndLeafs, &load);
++    R_LoadNodesAndLeafs((const byte *)&load);
+ 
+     R_PrintLoadProgress("submodels");
+     {
+diff --git a/src/PC/gfx_d3d/r_model.c b/src/PC/gfx_d3d/r_model.c
+index e3dacad..862b509 100644
+--- a/src/PC/gfx_d3d/r_model.c
++++ b/src/PC/gfx_d3d/r_model.c
+@@ -832,9 +832,8 @@ void R_SkinSceneDObj(GfxSceneEntity *sceneEnt, GfxEntity *ent)
+ 
+     {
+         int startIndex = InterlockedExchangeAdd((volatile int *)&scene.sceneEntMaterialCount, surfaceCount);
+-        extern int __mh_execute_header;
+-        if (startIndex + surfaceCount > (int)(unsigned int)&__mh_execute_header) {
+-            scene.sceneEntMaterialCount = (int)(unsigned int)&__mh_execute_header;
++        if (startIndex + surfaceCount > 0x1000) {
++            scene.sceneEntMaterialCount = 0x1000;
+             {
+                 GfxBackEndData *fed = frontEndDataOut;
+                 if (*(int *)fed != warnCount) {
+@@ -1140,9 +1139,8 @@ void R_SkinXModel(GfxSceneEntity *sceneEnt, GfxEntity *ent, int smodelIndex)
+ 
+     {
+         int startIdx = InterlockedExchangeAdd((volatile int *)&scene.sceneEntMaterialCount, surfaceCount);
+-        extern int __mh_execute_header;
+-        if (startIdx + surfaceCount > (int)(unsigned int)&__mh_execute_header) {
+-            scene.sceneEntMaterialCount = (int)(unsigned int)&__mh_execute_header;
++        if (startIdx + surfaceCount > 0x1000) {
++            scene.sceneEntMaterialCount = 0x1000;
+             GfxBackEndData *fed = frontEndDataOut;
+             if (*(int *)fed != warnCount) {
+                 warnCount = *(int *)fed;
+diff --git a/src/PC/qcommon/msg_mp.c b/src/PC/qcommon/msg_mp.c
+index 7cdfb7b..320c0d4 100644
+--- a/src/PC/qcommon/msg_mp.c
++++ b/src/PC/qcommon/msg_mp.c
+@@ -7,7 +7,6 @@ extern NetField objectiveFields[8];
+ 
+ int msg_hData[256] = { 0x3d1cb, 0xa0e9, 0x1894, 0x1bc2, 0xe92, 0xea6, 0x17de, 0x5af3, 0x8225, 0x1b26, 0x1e9e, 0x25f2, 0x2429, 0x436b, 0xf6d, 0x6f2, 0x2060, 0x644, 0x636, 0x67f, 0x44c, 0x4bd, 0x4d6, 0x46e, 0x6d5, 0x423, 0x4de, 0x47d, 0x4f9, 0x1186, 0xaf5, 0xd90, 0x553b, 0x487, 0x686, 0x42a, 0x413, 0x3f4, 0x41d, 0x42e, 0x6be, 0x378, 0x49c, 0x352, 0x3c0, 0x30c, 0x6d8, 0xce0, 0x2986, 0x11a2, 0x16f9, 0xa7d, 0x122a, 0xefd, 0x82d, 0x74b, 0xa18, 0x79d, 0x7b4, 0x3ac, 0x46e, 0x6fc, 0x686, 0x4b6, 0x1657, 0x17f0, 0x1c36, 0x19fe, 0xe7e, 0xed3, 0x5d4, 0x5f4, 0x8a7, 0x474, 0x54b, 0x3cb, 0x884, 0x4e0, 0x530, 0x4ab, 0x6ea, 0x436, 0x4f0, 0x4f2, 0x490, 0x3c5, 0x483, 0x4a2, 0x543, 0x4cc, 0x5f9, 0x640, 0xa39, 0x800, 0x9f2, 0xccb, 0x96a, 0xe01, 0x9c8, 0xaf0, 0xa73, 0x1802, 0xe4f, 0xb18, 0x37ad, 0xc5c, 0x8ad, 0x697, 0xc88, 0xab3, 0xdb8, 0x12bc, 0xffb, 0xdbb, 0x14a8, 0xfb0, 0x1f01, 0x178f, 0x14f0, 0xf54, 0x131c, 0xe9f, 0x11d6, 0x12c7, 0x16dc, 0x1900, 0x1851, 0x2063, 0x5acb, 0x1e9e, 0x1ba1, 0x22e7, 0x153d, 0x1183, 0xe39, 0x1488, 0x14c0, 0x14d0, 0x14fa, 0xda4, 0x99a, 0x69e, 0x71d, 0x849, 0x77c, 0x47d, 0x5ec, 0x557, 0x4d4, 0x405, 0x4ea, 0x450, 0x4dd, 0x3ee, 0x47d, 0x401, 0x4d9, 0x3b8, 0x507, 0x3e5, 0x6b1, 0x3f1, 0x4a3, 0x36f, 0x44b, 0x3a1, 0x436, 0x3b7, 0x678, 0x3a2, 0x481, 0x406, 0x4ee, 0x426, 0x4be, 0x424, 0x655, 0x3a2, 0x452, 0x390, 0x40a, 0x37c, 0x486, 0x3de, 0x497, 0x352, 0x461, 0x387, 0x43f, 0x398, 0x478, 0x420, 0xd86, 0x8c0, 0x112d, 0x2f68, 0x1e4e, 0x541, 0x51b, 0xcce, 0x79e, 0x376, 0x3ff, 0x458, 0x435, 0x412, 0x425, 0x42f, 0x5cc, 0x3e9, 0x448, 0x393, 0x41c, 0x3e3, 0x42e, 0x36c, 0x457, 0x353, 0x423, 0x325, 0x458, 0x39b, 0x44f, 0x331, 0x76b, 0x750, 0x3d0, 0x349, 0x467, 0x3bc, 0x487, 0x3b6, 0x1e6f, 0x3ba, 0x509, 0x3a5, 0x467, 0xc87, 0x3fc, 0x39f, 0x54b, 0x300, 0x410, 0x2e9, 0x3b8, 0x325, 0x431, 0x2e4, 0x3f5, 0x325, 0x3f0, 0x31c, 0x3e4, 0x421, 0x2cc1, 0x34c0 };
+ 
+-extern int __mh_execute_header;
+ 
+ extern int msg_hData[256];
+ static char string_00f0e860[1024];
+@@ -723,7 +722,7 @@ void MSG_SetDefaultUserCmd(playerState_t *ps, usercmd_t *cmd)
+         }
+ 
+         if (ps->fWeaponPosFrac != 0.0f) {
+-            cmd->buttons |= (int)&__mh_execute_header;
++            cmd->buttons |= 0x1000;
+         }
+     }
+ }
+diff --git a/src/PC/script/scr_compiler.c b/src/PC/script/scr_compiler.c
+index 1b6e468..2ff8733 100644
+--- a/src/PC/script/scr_compiler.c
++++ b/src/PC/script/scr_compiler.c
+@@ -83,7 +83,7 @@ static const char str_dbg_before_lt[] = "before-LinkThread";
+ #define SCRCOMP_VAR_INCLUDE_CODEPOS 13
+ #define SCRCOMP_MAX_VARIABLES 65534
+ 
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) || defined(COD2_DOWNSTREAM_WASM)
+ static unsigned int LinkThread(unsigned int threadId, VariableValue *pos, int allowFarCall) __attribute_regparm__(3);
+ #else
+ static unsigned int LinkThread(unsigned int threadId, VariableUnion (*pos)[16]);
+@@ -127,7 +127,7 @@ static void Scr_EmitLocalVarsRemove(scr_block_t *block, int count);
+ static void Scr_MergeBranchChildBlocks(scr_block_t *block, scr_block_t **childBlocks, int childCount);
+ static intptr_t *ScriptStatementListFirstExecNode(sval_t val);
+ 
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) || defined(COD2_DOWNSTREAM_WASM)
+ static unsigned int __attribute_regparm__(3)
+     LinkThread(unsigned int threadId, VariableValue *pos, int allowFarCall)
+ {
+diff --git a/src/PC/server_mp/sv_init_mp.c b/src/PC/server_mp/sv_init_mp.c
+index 851f9de..803c2ef 100644
+--- a/src/PC/server_mp/sv_init_mp.c
++++ b/src/PC/server_mp/sv_init_mp.c
+@@ -149,7 +149,6 @@ extern void NET_Sleep(int msec);
+ extern Bool NET_OutOfBandPrint(int sock, netadr_t adr, const char *data);
+ extern int *G_GetSavePersist(void);
+ extern const char *ClientConnect(int clientNum, unsigned short scriptId);
+-extern int __mh_execute_header;
+ 
+ #define SV_STATE_OFF 0x0
+ #define SV_CHECKSUM_OFF 0x8
+@@ -368,7 +367,7 @@ void SV_Init(void)
+     *(dvar_t **)imp_sv_maxPing = Dvar_RegisterInt("sv_maxPing", 0, 0, 999, 0x1005);
+     *(dvar_t **)imp_sv_floodProtect = Dvar_RegisterBool("sv_floodProtect", 1, 0x1005);
+     *(dvar_t **)imp_sv_allowAnonymous = Dvar_RegisterBool("sv_allowAnonymous", 0, 0x1004);
+-    *(dvar_t **)imp_sv_showCommands = Dvar_RegisterBool("sv_showCommands", 0, (int)&__mh_execute_header);
++    *(dvar_t **)imp_sv_showCommands = Dvar_RegisterBool("sv_showCommands", 0, 0x1000);
+     *(dvar_t **)imp_sv_disableClientConsole = Dvar_RegisterBool("sv_disableClientConsole", 0, 0x1008);
+     *(dvar_t **)imp_sv_voice = Dvar_RegisterBool("sv_voice", 0, 0x100d);
+     *(dvar_t **)imp_sv_voiceQuality = Dvar_RegisterInt("sv_voiceQuality", 1, 0, 9, 0x1008);
+@@ -379,35 +378,35 @@ void SV_Init(void)
+     *(dvar_t **)imp_sv_iwdNames = Dvar_RegisterString("sv_iwdNames", "", 0x1048);
+     *(dvar_t **)imp_sv_referencedIwds = Dvar_RegisterString("sv_referencedIwds", "", 0x1048);
+     *(dvar_t **)imp_sv_referencedIwdNames = Dvar_RegisterString("sv_referencedIwdNames", "", 0x1048);
+-    *(dvar_t **)imp_rcon_password = Dvar_RegisterString("rcon_password", "", (int)&__mh_execute_header);
+-    *(dvar_t **)imp_sv_privatePassword = Dvar_RegisterString("sv_privatePassword", "", (int)&__mh_execute_header);
+-    *(dvar_t **)imp_sv_fps = Dvar_RegisterInt("sv_fps", 20, 10, 1000, (int)&__mh_execute_header);
+-    *(dvar_t **)imp_sv_timeout = Dvar_RegisterInt("sv_timeout", 240, 0, 1800, (int)&__mh_execute_header);
+-    *(dvar_t **)imp_sv_zombietime = Dvar_RegisterInt("sv_zombietime", 2, 0, 1800, (int)&__mh_execute_header);
++    *(dvar_t **)imp_rcon_password = Dvar_RegisterString("rcon_password", "", 0x1000);
++    *(dvar_t **)imp_sv_privatePassword = Dvar_RegisterString("sv_privatePassword", "", 0x1000);
++    *(dvar_t **)imp_sv_fps = Dvar_RegisterInt("sv_fps", 20, 10, 1000, 0x1000);
++    *(dvar_t **)imp_sv_timeout = Dvar_RegisterInt("sv_timeout", 240, 0, 1800, 0x1000);
++    *(dvar_t **)imp_sv_zombietime = Dvar_RegisterInt("sv_zombietime", 2, 0, 1800, 0x1000);
+     *(dvar_t **)imp_sv_allowDownload = Dvar_RegisterBool("sv_allowDownload", 1, 0x1001);
+     *(dvar_t **)imp_sv_reconnectlimit = Dvar_RegisterInt("sv_reconnectlimit", 3, 0, 1800, 0x1001);
+-    *(dvar_t **)imp_sv_padPackets = Dvar_RegisterInt("sv_padPackets", 0, 0, 0x7fffffff, (int)&__mh_execute_header);
++    *(dvar_t **)imp_sv_padPackets = Dvar_RegisterInt("sv_padPackets", 0, 0, 0x7fffffff, 0x1000);
+ 
+     {
+ 
+         (*(LegacyHacks **)imp_legacyHacks)->sv_killserver = 0;
+     }
+ 
+-    *(dvar_t **)imp_sv_allowedClan1 = Dvar_RegisterString("sv_allowedClan1", "", (int)&__mh_execute_header);
+-    *(dvar_t **)imp_sv_allowedClan2 = Dvar_RegisterString("sv_allowedClan2", "", (int)&__mh_execute_header);
+-    *(dvar_t **)imp_sv_packet_info = Dvar_RegisterBool("sv_packet_info", 0, (int)&__mh_execute_header);
+-    *(dvar_t **)imp_sv_showAverageBPS = Dvar_RegisterBool("sv_showAverageBPS", 0, (int)&__mh_execute_header);
+-    *(dvar_t **)imp_sv_kickBanTime = Dvar_RegisterFloat("sv_kickBanTime", 300.0f, 0.0f, 3600.0f, (int)&__mh_execute_header);
+-    *(dvar_t **)imp_sv_mapRotation = Dvar_RegisterString("sv_mapRotation", "", (int)&__mh_execute_header);
+-    *(dvar_t **)imp_sv_mapRotationCurrent = Dvar_RegisterString("sv_mapRotationCurrent", "", (int)&__mh_execute_header);
+-    *(dvar_t **)imp_sv_debugRate = Dvar_RegisterBool("sv_debugRate", 0, (int)&__mh_execute_header);
+-    *(dvar_t **)imp_sv_debugReliableCmds = Dvar_RegisterBool("sv_debugReliableCmds", 0, (int)&__mh_execute_header);
++    *(dvar_t **)imp_sv_allowedClan1 = Dvar_RegisterString("sv_allowedClan1", "", 0x1000);
++    *(dvar_t **)imp_sv_allowedClan2 = Dvar_RegisterString("sv_allowedClan2", "", 0x1000);
++    *(dvar_t **)imp_sv_packet_info = Dvar_RegisterBool("sv_packet_info", 0, 0x1000);
++    *(dvar_t **)imp_sv_showAverageBPS = Dvar_RegisterBool("sv_showAverageBPS", 0, 0x1000);
++    *(dvar_t **)imp_sv_kickBanTime = Dvar_RegisterFloat("sv_kickBanTime", 300.0f, 0.0f, 3600.0f, 0x1000);
++    *(dvar_t **)imp_sv_mapRotation = Dvar_RegisterString("sv_mapRotation", "", 0x1000);
++    *(dvar_t **)imp_sv_mapRotationCurrent = Dvar_RegisterString("sv_mapRotationCurrent", "", 0x1000);
++    *(dvar_t **)imp_sv_debugRate = Dvar_RegisterBool("sv_debugRate", 0, 0x1000);
++    *(dvar_t **)imp_sv_debugReliableCmds = Dvar_RegisterBool("sv_debugReliableCmds", 0, 0x1000);
+ #if COD2_IS_PATCH_13
+     sv_wwwDownload = Dvar_RegisterBool("sv_wwwDownload", 0, 0x1001);
+     sv_wwwBaseURL = Dvar_RegisterString("sv_wwwBaseURL", "", 0x1001);
+     sv_wwwDlDisconnected = Dvar_RegisterBool("sv_wwwDlDisconnected", 0, 0x1001);
+ #endif
+-    *(dvar_t **)&nextmap = Dvar_RegisterString("nextmap", "", (int)&__mh_execute_header);
++    *(dvar_t **)&nextmap = Dvar_RegisterString("nextmap", "", 0x1000);
+     *(dvar_t **)imp_com_expectedHunkUsage = Dvar_RegisterInt("com_expectedHunkUsage", 0, 0, 0x7fffffff, 0x1040);
+ }
+ 
+diff --git a/src/PC/server_mp/sv_net_chan_mp.c b/src/PC/server_mp/sv_net_chan_mp.c
+index 562f5bb..ec96215 100644
+--- a/src/PC/server_mp/sv_net_chan_mp.c
++++ b/src/PC/server_mp/sv_net_chan_mp.c
+@@ -23,8 +23,6 @@ COD2_ASSERT_FIELD(client_t, state,                   0x0);
+ #define CLIENT_STRIDE ((int)sizeof(client_t))
+ #define SVSCMD_SIZE 1032
+ 
+-extern byte svs_ptr[];
+-extern byte sv_ptr[];
+ extern byte *net_profile_dvar;
+ 
+ #define SVS_CLIENTS_OFF 0xc
+@@ -176,17 +174,17 @@ void SV_Netchan_PrintProfileStats(qboolean bPrintToConsole)
+     char szClientName[17];
+     int i;
+ 
+-    clientBase = *(byte **)(svs_ptr + SVS_CLIENTS_OFF);
++    clientBase = *(byte **)(((byte *)imp_svs) + SVS_CLIENTS_OFF);
+     if (clientBase == NULL)
+         return;
+ 
+-    pOOBProf = *(netProfileInfo_t **)(svs_ptr + SVS_POOBPROF_OFF);
++    pOOBProf = *(netProfileInfo_t **)(((byte *)imp_svs) + SVS_POOBPROF_OFF);
+     if (pOOBProf != NULL) {
+         NetProf_UpdateStatistics(&pOOBProf->send);
+         NetProf_UpdateStatistics(&pOOBProf->recieve);
+     }
+ 
+-    numClients = *(int *)((byte *)sv_ptr + 8);
++    numClients = *(int *)((byte *)((byte *)imp_sv) + 8);
+     for (i = 0; i < numClients; i++) {
+         byte *cl = clientBase + (long)i * CLIENT_STRIDE;
+         if (*(int *)(cl + CLIENT_STATE_OFF) == 0)
+@@ -237,7 +235,7 @@ void SV_Netchan_PrintProfileStats(qboolean bPrintToConsole)
+         iYPos += 0xa;
+     }
+ 
+-    pOOBProf = *(netProfileInfo_t **)(svs_ptr + SVS_POOBPROF_OFF);
++    pOOBProf = *(netProfileInfo_t **)(((byte *)imp_svs) + SVS_POOBPROF_OFF);
+     if (pOOBProf != NULL) {
+         iTotalBPSSent = pOOBProf->send.iBytesPerSecond;
+         iTotalPacketsSent = pOOBProf->send.iCountedPackets;
+@@ -274,7 +272,7 @@ void SV_Netchan_PrintProfileStats(qboolean bPrintToConsole)
+         iTotalMinRecieved = 9999;
+     }
+ 
+-    numClients = *(int *)((byte *)sv_ptr + 8);
++    numClients = *(int *)((byte *)((byte *)imp_sv) + 8);
+     for (i = 0; i < numClients; i++) {
+         byte *cl = clientBase + (long)i * CLIENT_STRIDE;
+         if (*(int *)(cl + CLIENT_STATE_OFF) == 0)
+@@ -322,7 +320,7 @@ void SV_Netchan_PrintProfileStats(qboolean bPrintToConsole)
+         iYPos += 0xa;
+     }
+ 
+-    pOOBProf = *(netProfileInfo_t **)(svs_ptr + SVS_POOBPROF_OFF);
++    pOOBProf = *(netProfileInfo_t **)(((byte *)imp_svs) + SVS_POOBPROF_OFF);
+     if (pOOBProf != NULL) {
+         int oobTotalPackets;
+         int oobFragPerc;
+@@ -359,7 +357,7 @@ void SV_Netchan_PrintProfileStats(qboolean bPrintToConsole)
+         iYPos += 0xa;
+     }
+ 
+-    numClients = *(int *)((byte *)sv_ptr + 8);
++    numClients = *(int *)((byte *)((byte *)imp_sv) + 8);
+     for (i = 0; i < numClients; i++) {
+         byte *cl = clientBase + (long)i * CLIENT_STRIDE;
+ 
+diff --git a/src/PC/server_mp/sv_snapshot_mp.c b/src/PC/server_mp/sv_snapshot_mp.c
+index e7b1265..9e30deb 100644
+--- a/src/PC/server_mp/sv_snapshot_mp.c
++++ b/src/PC/server_mp/sv_snapshot_mp.c
+@@ -20,7 +20,6 @@ extern byte *sv_showAverageBPS_dvar;
+ extern byte *showpackets_dvar;
+ extern byte *sv_maxRate_dvar;
+ extern byte *sv_fps_dvar;
+-extern int __mh_execute_header;
+ 
+ #define CLIENT_RELIABLESEQUENCE 0x2080c
+ #define CLIENT_RELIABLEACK 0x20810
+@@ -193,7 +192,7 @@ static __attribute_regparm__(1)
+                     cachedFrame = cf;
+                     svs = (serverStatic_t *)imp_svs;
+                     if (cf->first_entity >= svs->nextCachedSnapshotEntities - 0x4000) {
+-                        if (cf->first_client >= svs->nextCachedSnapshotClients - (int)&__mh_execute_header) {
++                        if (cf->first_client >= svs->nextCachedSnapshotClients - 0x1000) {
+                             goto cleanup;
+                         }
+                     }
+@@ -500,7 +499,7 @@ void SV_ArchiveSnapshot(void)
+                         serverStatic_t *svs2 = (serverStatic_t *)imp_svs;
+                         if (((cachedSnapshot_t *)cf)->first_entity < svs2->nextCachedSnapshotEntities - 0x4000)
+                             break;
+-                        if (((cachedSnapshot_t *)cf)->first_client < svs2->nextCachedSnapshotClients - (int)&__mh_execute_header)
++                        if (((cachedSnapshot_t *)cf)->first_client < svs2->nextCachedSnapshotClients - 0x1000)
+                             break;
+ 
+                         MSG_WriteBit0((msg_t *)msg);
+@@ -2071,7 +2070,7 @@ void SV_ArchiveSnapshot(void)
+                         serverStatic_t *svs2 = (serverStatic_t *)imp_svs;
+                         if (((cachedSnapshot_t *)cf)->first_entity < svs2->nextCachedSnapshotEntities - 0x4000)
+                             break;
+-                        if (((cachedSnapshot_t *)cf)->first_client < svs2->nextCachedSnapshotClients - (int)&__mh_execute_header)
++                        if (((cachedSnapshot_t *)cf)->first_client < svs2->nextCachedSnapshotClients - 0x1000)
+                             break;
+ 
+                         MSG_WriteBit0((msg_t *)msg);
+diff --git a/src/PC/stringed/stringed_hooks.c b/src/PC/stringed/stringed_hooks.c
+index 502a298..b488ab7 100644
+--- a/src/PC/stringed/stringed_hooks.c
++++ b/src/PC/stringed/stringed_hooks.c
+@@ -34,7 +34,6 @@ languageInfo_t g_languages[] = {
+ static qboolean g_currentAsian;
+ 
+ extern const dvar_t *com_developer;
+-extern int __mh_execute_header;
+ extern byte *__DefaultRuneLocale;
+ 
+ extern void SE_Init(void);
+@@ -146,8 +145,8 @@ void SEH_InitLanguage(void)
+     loc_language = Dvar_RegisterInt("loc_language", 0, 0, 13, 0x1021);
+     loc_forceEnglish = Dvar_RegisterBool("loc_forceEnglish", 0, 0x1021);
+     loc_translate = Dvar_RegisterBool("loc_translate", 1, 0x1020);
+-    loc_warnings = Dvar_RegisterBool("loc_warnings", 0, (int)&__mh_execute_header);
+-    loc_warningsAsErrors = Dvar_RegisterBool("loc_warningsAsErrors", 0, (int)&__mh_execute_header);
++    loc_warnings = Dvar_RegisterBool("loc_warnings", 0, 0x1000);
++    loc_warningsAsErrors = Dvar_RegisterBool("loc_warningsAsErrors", 0, 0x1000);
+ 
+     g_currentAsian = ((unsigned int)(loc_language->current.integer - 8) <= 4);
+ }
+diff --git a/src/PC/ui_mp/ui_main_mp.c b/src/PC/ui_mp/ui_main_mp.c
+index 7dfb709..67ba41e 100644
+--- a/src/PC/ui_mp/ui_main_mp.c
++++ b/src/PC/ui_mp/ui_main_mp.c
+@@ -3773,9 +3773,8 @@ void UI_RunMenuScript(const char **args)
+     if (I_stricmp(name, "LoadMovies") == 0) {
+         int numMovies, i;
+         char *filePtr;
+-        extern int __mh_execute_header;
+ 
+-        numMovies = FS_GetFileList("video", "roq", 0, addr, (int)&__mh_execute_header);
++        numMovies = FS_GetFileList("video", "roq", 0, addr, 0x1000);
+         sharedUiInfo.movieCount = numMovies;
+         if (numMovies == 0)
+             return;
+diff --git a/src/PC/universal/surfaceflags.c b/src/PC/universal/surfaceflags.c
+index db2f248..e553a89 100644
+--- a/src/PC/universal/surfaceflags.c
++++ b/src/PC/universal/surfaceflags.c
+@@ -1,12 +1,6 @@
+ #include "common_types.h"
+ #include "imports.h"
+ 
+-extern void CDirect3DDevice_CreateAndSetFixedFunctionVAO();
+-extern void CDirect3DVertexDeclaration_GetShaderDeclaration();
+-extern void MacBuilder_SetControlFontStyle();
+-extern void XAnimSetCompleteGoalWeightKnobAll();
+-extern char __mh_execute_header[];
+-extern char s_debugFrameGlob[];
+ extern infoParm_t infoParms[54];
+ 
+ extern int stricmp(const char *, const char *);
+@@ -35,6 +29,7 @@ const char *Com_SurfaceTypeToName(int iTypeIndex)
+     return infoParms[iTypeIndex - 1].name;
+ }
+ 
++/* Surface and contents flags are numeric masks, never code addresses. */
+ infoParm_t infoParms[54] = {
+     { (char *)&str_0022009c, 0x0, 0x100000, 0x0, 0x0 },
+     { (char *)&str_002200a4, 0x0, 0x200000, 0x0, 0x0 },
+@@ -58,24 +53,24 @@ infoParm_t infoParms[54] = {
+     { (char *)&str_00220130, 0x1, 0x1400000, 0x20, 0x0 },
+     { (char *)&str_00220138, 0x0, 0x1500000, 0x0, 0x0 },
+     { (char *)&str_00220140, 0x0, 0x1600000, 0x0, 0x0 },
+-    { (char *)&str_00220148, 0x0, (int)((char *)&s_debugFrameGlob + 1106304), 0x0, 0x0 },
++    { (char *)&str_00220148, 0x0, 0x900000, 0x0, 0x0 },
+     { (char *)&str_00220154, 0x1, 0x0, 0x80, 0x0 },
+-    { (char *)&str_00220160, 0x1, 0x0, (int)&__mh_execute_header, 0x0 },
+-    { (char *)&str_0022016c, 0x1, 0x0, (int)((char *)&__mh_execute_header + 4096), 0x0 },
+-    { (char *)&str_00220178, 0x1, 0x0, (void *)((char *)&CDirect3DDevice_CreateAndSetFixedFunctionVAO + 1116), 0x0 },
+-    { (char *)&str_00220184, 0x1, 0x0, (void *)((char *)&CDirect3DVertexDeclaration_GetShaderDeclaration + 82), 0x0 },
++    { (char *)&str_00220160, 0x1, 0x0, 0x1000, 0x0 },
++    { (char *)&str_0022016c, 0x1, 0x0, 0x2000, 0x0 },
++    { (char *)&str_00220178, 0x1, 0x0, 0x10000, 0x0 },
++    { (char *)&str_00220184, 0x1, 0x0, 0x20000, 0x0 },
+     { (char *)&str_00220190, 0x1, 0x0, 0x200, 0x0 },
+     { (char *)&str_0022019c, 0x1, 0x0, 0x400, 0x0 },
+     { (char *)&str_002201a8, 0x1, 0x0, 0x80000000, 0x0 },
+-    { (char *)&str_002201b0, 0x1, (void *)((char *)&MacBuilder_SetControlFontStyle + 64), 0x0, 0x0 },
++    { (char *)&str_002201b0, 0x1, 0x4000, 0x0, 0x0 },
+     { (char *)&str_002201bc, 0x0, 0x0, 0x8000000, 0x0 },
+     { (char *)&str_002201c4, 0x0, 0x0, 0x10000000, 0x0 },
+     { (char *)&str_002201d0, 0x1, 0x80000000, 0x0, 0x0 },
+     { (char *)&str_002201d8, 0x0, 0x0, 0x40, 0x0 },
+     { (char *)&str_0021a570, 0x1, 0x0, 0x0, 0x4 },
+     { (char *)&str_002201e8, 0x0, 0x4, 0x800, 0x0 },
+-    { (char *)&str_002201ec, 0x0, (void *)((char *)&CDirect3DDevice_CreateAndSetFixedFunctionVAO + 1116), 0x0, 0x0 },
+-    { (char *)&str_002201f8, 0x0, (void *)((char *)&XAnimSetCompleteGoalWeightKnobAll + 1744), 0x0, 0x0 },
++    { (char *)&str_002201ec, 0x0, 0x10000, 0x0, 0x0 },
++    { (char *)&str_002201f8, 0x0, 0x40000, 0x0, 0x0 },
+     { (char *)&str_00220208, 0x0, 0x2, 0x0, 0x0 },
+     { (char *)&str_00220210, 0x0, 0x10, 0x0, 0x0 },
+     { (char *)&str_0022021c, 0x0, 0x20, 0x0, 0x0 },
+@@ -83,11 +78,11 @@ infoParm_t infoParms[54] = {
+     { (char *)&str_0022022c, 0x0, 0x1, 0x0, 0x0 },
+     { (char *)&str_00220238, 0x0, 0x2000000, 0x1000000, 0x0 },
+     { (char *)&str_00220244, 0x0, 0x4000000, 0x1000000, 0x0 },
+-    { (char *)&str_00220250, 0x0, (int)((char *)&__mh_execute_header + 4096), 0x0, 0x0 },
++    { (char *)&str_00220250, 0x0, 0x2000, 0x0, 0x0 },
+     { (char *)&str_00220258, 0x0, 0x80, 0x0, 0x0 },
+     { (char *)&str_00220260, 0x0, 0x800, 0x0, 0x0 },
+     { (char *)&str_0022026c, 0x0, 0x400, 0x0, 0x0 },
+-    { (char *)&str_00220278, 0x0, (void *)((char *)&CDirect3DVertexDeclaration_GetShaderDeclaration + 82), 0x0, 0x0 },
++    { (char *)&str_00220278, 0x0, 0x20000, 0x0, 0x0 },
+     { 0, 0x0, 0x0, 0x0, 0x0 },
+     { 0, 0x0, 0x0, 0x0, 0x0 }
+ };
+diff --git a/src/imports/opengl.h b/src/imports/opengl.h
+index df5e1b3..fc0823b 100644
+--- a/src/imports/opengl.h
++++ b/src/imports/opengl.h
+@@ -1,13 +1,10 @@
+ #ifndef IMPORTS_OPENGL_H
+ #define IMPORTS_OPENGL_H
+ 
+-#if defined(__EMSCRIPTEN__)
+-
+ #if defined(COD2_DOWNSTREAM_WASM)
+ #include "downstream/wasm/web_gl_compat.h"
+-#else
++#elif defined(__EMSCRIPTEN__)
+ #include "web/webgl2_compat.h"
+-#endif
+ 
+ void glBegin(unsigned int mode);
+ void glBindTexture(unsigned int target, unsigned int texture);
+diff --git a/src/stubs/carbon_stubs.c b/src/stubs/carbon_stubs.c
+index fb5c634..522992a 100644
+--- a/src/stubs/carbon_stubs.c
++++ b/src/stubs/carbon_stubs.c
+@@ -1,6 +1,10 @@
+ #include "carbon_stubs.h"
+ 
++#ifdef COD2_DOWNSTREAM_WASM
++#include "downstream/wasm/web_gl_compat.h"
++#else
+ extern void glOrtho(double left, double right, double bottom, double top, double zNear, double zFar);
++#endif
+ 
+ void RunApplicationEventLoop(void)
+ {
+diff --git a/src/stubs/macos_compat.c b/src/stubs/macos_compat.c
+index 7dddf89..b608c2d 100644
+--- a/src/stubs/macos_compat.c
++++ b/src/stubs/macos_compat.c
+@@ -650,6 +650,13 @@ ContextRef MacDisplay_CreateScreenContext(int inDepthSize, int inUseStencil,
+     sdl_gl_context = SDL_GL_CreateContext(sdl_gl_window);
+     if (!sdl_gl_context)
+         return (ContextRef)0;
++#ifdef COD2_DOWNSTREAM_WASM
++    /* GL4ES probes the GLES implementation, so it needs the current context. */
++    {
++        extern void initialize_gl4es(void);
++        initialize_gl4es();
++    }
++#endif
+ 
+     {
+         int got_depth = -1, got_stencil = -1, got_db = -1;

@@ -9,7 +9,7 @@ workspace_dir="$(cd "$engine_dir/../.." && pwd)"
 framework_dir="${WASM_FRAMEWORK_DIR:-$workspace_dir/wasm-game-framework}"
 jobs="${BUILD_WASM_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf '2')}"
 required_framework_version="0.9.6"
-required_framework_commit="ebb1ebe"
+required_framework_commit="5284c74"
 
 if ! command -v emcc >/dev/null 2>&1; then
     emsdk_dir="${EMSDK_DIR:-${EMSDK:-}}"

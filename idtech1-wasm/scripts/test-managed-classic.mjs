@@ -21,6 +21,7 @@ try {
   container = await docker(['run', '--rm', '-d', '-p', '127.0.0.1::8088',
     '-v', `${process.env.IDTECH1_DATA_DIR || '/home/ted/wasm-game-data/crispy'}:/data:ro`,
     ...(!fromImage ? ['-v', `${repo}/server/supervisor.js:/opt/idtech1-server/supervisor.js:ro`,
+      '-v', `${repo}/server/admission.js:/opt/idtech1-server/admission.js:ro`,
       '-v', `${repo}/server/classic-match.js:/opt/idtech1-server/classic-match.js:ro`,
       '-v', `${binaries}:/opt/classic-bots:ro`] : []),
     '-e', 'IDLE_TIMEOUT=2s', '-e', 'IDTECH1_LAUNCH_LEASE_MS=1000',
@@ -114,7 +115,8 @@ try {
       await rejectRelay(selected.status.wsPath);
       assert.equal((await status()).humans, 1, 'rejected late socket must not count as a human');
       const report = JSON.parse((await run).stdout);
-      await waitFor(value => value.state === 'sleeping');
+      // Abrupt client exit can take Chocolate's 30-second native timeout.
+      await waitFor(value => value.state === 'sleeping', 40000);
       await rejectRelay(selected.status.wsPath);
       results.push({ game, profile, playing, runtime: report, idleCleanup: true,
         lateRelayRejected: true, staleRelayRejected: true });
@@ -139,7 +141,7 @@ try {
     assert.equal(fourPlayers.bots, 2);
     const peers = (await Promise.all([firstPeer, secondPeer])).map(result => JSON.parse(result.stdout));
     assert.deepEqual(peers.map(p => p.consolePlayer), [2, 3]);
-    await waitFor(value => value.state === 'sleeping');
+    await waitFor(value => value.state === 'sleeping', 40000);
     assert.deepEqual(await nativeProcesses(), []);
     results.push({ twoHumanAdmission: true, countdown, playing: fourPlayers, peers, idleCleanup: true });
     console.error('PASS two human clients admitted during countdown: Original + Smooth, slots 2/3, four players');

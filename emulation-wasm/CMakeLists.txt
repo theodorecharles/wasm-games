@@ -41,7 +41,9 @@ set_target_properties(emulator PROPERTIES
 )
 
 target_link_options(emulator PRIVATE
-  "SHELL:-sASSERTIONS=1"
+  # Avoid per-import and per-fiber JS checks in the release SNES hot path.
+  "$<IF:$<AND:$<CONFIG:Release>,$<STREQUAL:${EMULATION_VARIANT},snes>>,-sASSERTIONS=0,-sASSERTIONS=1>"
+  "SHELL:-sSTACK_OVERFLOW_CHECK=1"
   "SHELL:-sDISABLE_EXCEPTION_CATCHING=0"
   "SHELL:-sMODULARIZE=1"
   "SHELL:-sEXPORT_ES6=0"

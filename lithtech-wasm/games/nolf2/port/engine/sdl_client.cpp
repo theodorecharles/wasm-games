@@ -7,6 +7,7 @@
 #include "input.h"
 #include "render.h"
 #include "sysdebugging.h"
+#include "browser_display.h"
 
 #include <SDL.h>
 #ifdef __APPLE__
@@ -20,6 +21,9 @@
 #include <string.h>
 #include <unistd.h>
 #include <vector>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 static ICommandLineArgs *command_line_args;
 define_holder(ICommandLineArgs, command_line_args);
@@ -42,6 +46,30 @@ uint32 g_CurRunIteration = 0;
 
 static SDL_Window *g_pSdlWindow = NULL;
 static SDL_GLContext g_pSdlGl = NULL;
+
+// rs_Init calls this before allocating the CPU buffer or changing projection.
+bool sdl_client_SetDrawableSize(int w,int h)
+{
+	if (!g_pSdlWindow) return false;
+	int actualW=0, actualH=0;
+	SDL_GL_GetDrawableSize(g_pSdlWindow,&actualW,&actualH);
+	if (actualW != w || actualH != h) {
+		SDL_SetWindowSize(g_pSdlWindow,w,h);
+		SDL_GL_GetDrawableSize(g_pSdlWindow,&actualW,&actualH);
+	}
+	return w == actualW && h == actualH;
+}
+
+extern "C" int ShowCursor(BOOL show)
+{
+    static __thread int displayCount = 0;
+    const bool wasVisible = displayCount >= 0;
+    displayCount += show ? 1 : -1;
+    if (wasVisible != (displayCount >= 0)) {
+        SDL_ShowCursor(displayCount >= 0 ? SDL_ENABLE : SDL_DISABLE);
+    }
+    return displayCount;
+}
 static int g_bQuitRequested = 0;
 
 extern void sdl_input_OnMouseMotion(int dx, int dy);
@@ -49,6 +77,7 @@ extern void sdl_input_OnMouseButton(int button, int down);
 extern void sdl_input_OnKey(int sdlKey, int down);
 extern unsigned int sdl_input_MapSDLKey(int sdlKey);
 
+extern int sdl_render_UIOffset();
 extern "C" {
 void lithtech_OnMouseMove(int x, int y);
 void lithtech_OnLButtonDown(int x, int y);
@@ -63,7 +92,11 @@ static const char *DefaultDataDir()
 	const char *env = getenv("NOLF2_DATA");
 	if (env && env[0])
 		return env;
+#ifdef __EMSCRIPTEN__
+	return "/game";
+#else
 	return "/home/ted/wasm-game-data/nolf2/game";
+#endif
 }
 
 static void PushKeyDown(unsigned int vk, int rep)
@@ -80,6 +113,64 @@ static void PushKeyUp(unsigned int vk)
 	if (g_ClientGlob.m_nKeyUps < MAX_KEYBUFFER)
 		g_ClientGlob.m_KeyUps[g_ClientGlob.m_nKeyUps++] = vk;
 }
+
+#ifdef __EMSCRIPTEN__
+extern "C" int nolf2_browser_capture_intent();
+
+static bool canvasOwnsPointer()
+{
+    return EM_ASM_INT({
+        return typeof document !== 'undefined' && !!Module['canvas'] &&
+               document.pointerLockElement === Module['canvas'];
+    }) != 0;
+}
+
+// SDL queues absolute browser movement with synthetic relative deltas. Discard
+// free cursor events before a capture gesture can turn them into gameplay input.
+// Always admit releases, including a release outside the canvas after focus loss.
+static int SDLCALL browserPointerFilter(void *, SDL_Event *ev)
+{
+    if (ev->type != SDL_MOUSEMOTION && ev->type != SDL_MOUSEBUTTONDOWN) return 1;
+    return !nolf2_browser_capture_intent() || canvasOwnsPointer();
+}
+
+extern "C" void nolf2_browser_save_text(const char *text, unsigned capacity);
+static unsigned int uiClickMask;
+static Uint32 uiClickTime;
+extern "C" EMSCRIPTEN_KEEPALIVE void nolf2_browser_menu_click(int down,int x,int y)
+{
+	// Route the menu decision during the trusted pointer gesture. Compatibility
+	// SDL mouse events for this gesture must not select a second item.
+	uiClickMask |= down ? 1u : 2u;
+	uiClickTime = SDL_GetTicks();
+	sdl_input_OnMouseButton(SDL_BUTTON_LEFT,down);
+	x -= sdl_render_UIOffset();
+	lithtech_OnMouseMove(x,y);
+	if (down) lithtech_OnLButtonDown(x,y);
+	else lithtech_OnLButtonUp(x,y);
+}
+static bool alreadyHandled(const SDL_Event *ev,unsigned int bit)
+{
+	if (ev->button.button!=SDL_BUTTON_LEFT || !(uiClickMask & bit)) return false;
+	uiClickMask &= ~bit;
+	return Uint32(SDL_GetTicks()-uiClickTime) <= 250;
+}
+
+// UI navigation goes through the same VK queue as SDL. Only send edges so
+// holding a button while a submenu opens cannot repeatedly accept it.
+extern "C" EMSCRIPTEN_KEEPALIVE void nolf2_browser_menu_keys(unsigned int keys)
+{
+	static unsigned int previous = 0;
+	static const unsigned int vk[] = { VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE };
+	for (unsigned int i = 0; i < sizeof(vk)/sizeof(*vk); ++i) {
+		const unsigned int bit = 1u << i;
+		if (!((previous ^ keys) & bit)) continue;
+		if (keys & bit) PushKeyDown(vk[i], 0);
+		else PushKeyUp(vk[i]);
+	}
+	previous = keys;
+}
+#endif
 
 static void HandleSDLEvent(const SDL_Event *ev)
 {
@@ -101,11 +192,20 @@ static void HandleSDLEvent(const SDL_Event *ev)
 				g_pClientMgr->ClearInput();
 		} else if (ev->window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
 			g_ClientGlob.m_bLostFocus = 1;
+			if (g_pClientMgr)
+				g_pClientMgr->ClearInput();
 			/* Keep the sim running so splash/menu timers don't freeze. */
 			if (i_client_shell)
 				i_client_shell->OnEvent(LTEVENT_LOSTFOCUS, 0);
 		}
 		break;
+#ifdef __EMSCRIPTEN__
+	case SDL_TEXTINPUT:
+		if (g_ClientGlob.m_bClientActive && !g_ClientGlob.m_bLostFocus && !g_ClientGlob.m_bIsConsoleUp &&
+		    !(SDL_GetModState() & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)))
+			nolf2_browser_save_text(ev->text.text, sizeof(ev->text.text));
+		break;
+#endif
 	case SDL_KEYDOWN: {
 		int sdlKey = ev->key.keysym.sym;
 		unsigned int vk = sdl_input_MapSDLKey(sdlKey);
@@ -133,22 +233,37 @@ static void HandleSDLEvent(const SDL_Event *ev)
 		break;
 	}
 	case SDL_MOUSEMOTION:
+#ifdef __EMSCRIPTEN__
+		// A state change or Escape may occur between enqueue and polling.
+		if (!nolf2_browser_capture_intent()) {
+			lithtech_OnMouseMove(ev->motion.x - sdl_render_UIOffset(), ev->motion.y);
+			break;
+		}
+		if (!canvasOwnsPointer()) break;
+#endif
 		sdl_input_OnMouseMotion(ev->motion.xrel, ev->motion.yrel);
-		lithtech_OnMouseMove(ev->motion.x, ev->motion.y);
+		lithtech_OnMouseMove(ev->motion.x - sdl_render_UIOffset(), ev->motion.y);
 		break;
 	case SDL_MOUSEBUTTONDOWN:
+#ifdef __EMSCRIPTEN__
+		if (alreadyHandled(ev,1)) break;
+		if (nolf2_browser_capture_intent() && !canvasOwnsPointer()) break;
+#endif
 		sdl_input_OnMouseButton(ev->button.button, 1);
 		if (ev->button.button == SDL_BUTTON_LEFT)
-			lithtech_OnLButtonDown(ev->button.x, ev->button.y);
+			lithtech_OnLButtonDown(ev->button.x - sdl_render_UIOffset(), ev->button.y);
 		else if (ev->button.button == SDL_BUTTON_RIGHT)
-			lithtech_OnRButtonDown(ev->button.x, ev->button.y);
+			lithtech_OnRButtonDown(ev->button.x - sdl_render_UIOffset(), ev->button.y);
 		break;
 	case SDL_MOUSEBUTTONUP:
+#ifdef __EMSCRIPTEN__
+		if (alreadyHandled(ev,2)) break;
+#endif
 		sdl_input_OnMouseButton(ev->button.button, 0);
 		if (ev->button.button == SDL_BUTTON_LEFT)
-			lithtech_OnLButtonUp(ev->button.x, ev->button.y);
+			lithtech_OnLButtonUp(ev->button.x - sdl_render_UIOffset(), ev->button.y);
 		else if (ev->button.button == SDL_BUTTON_RIGHT)
-			lithtech_OnRButtonUp(ev->button.x, ev->button.y);
+			lithtech_OnRButtonUp(ev->button.x - sdl_render_UIOffset(), ev->button.y);
 		break;
 	default:
 		break;
@@ -163,7 +278,7 @@ static bool SetupArgs(int argc, char **argv)
 		"-rez", "GAMEDLL.REZ",
 		"-rez", "SOUND.REZ",
 		"-rez", "Engine.REZ",
-		"+skiptitle", "1",
+		"+skiptitle", "0",
 		"+NoMovies", "1"
 	};
 	const int kDefaultCount = (int)(sizeof(kDefault) / sizeof(kDefault[0]));
@@ -266,6 +381,49 @@ static bool StartClient(ClientGlob *pGlob)
 	return true;
 }
 
+#ifdef __EMSCRIPTEN__
+static int browserStopCode;
+extern void UpdateBrowserMusic();
+extern void StopBrowserMusic();
+static BrowserPacer browserPacer;
+extern "C" EMSCRIPTEN_KEEPALIVE void nolf2_browser_fps(int fps)
+{
+	browserPacer.set(fps);
+}
+extern "C" EMSCRIPTEN_KEEPALIVE void nolf2_browser_halt()
+{
+	browserStopCode=1;
+	StopBrowserMusic();
+	emscripten_cancel_main_loop();
+}
+extern "C" EMSCRIPTEN_KEEPALIVE int nolf2_browser_stop_code()
+{
+	return browserStopCode;
+}
+static void RunBrowserFrame()
+{
+	if (browserStopCode) return;
+	SDL_Event ev;
+	while (SDL_PollEvent(&ev))
+		HandleSDLEvent(&ev);
+	if (g_bQuitRequested || g_ClientGlob.m_bAppClosing || !g_pClientMgr) {
+		browserStopCode = (g_bQuitRequested || g_ClientGlob.m_bAppClosing) ? -1 : 1;
+		StopBrowserMusic();
+		emscripten_cancel_main_loop();
+		return;
+	}
+	if (!browserPacer.due(emscripten_get_now())) return;
+	UpdateBrowserMusic();
+	LTRESULT result = g_pClientMgr->Update();
+	if (result != LT_OK) {
+		browserStopCode = result > 0 ? result : 1;
+		fprintf(stderr, "NOLF2 client update stopped: %u\n", (unsigned)result);
+		StopBrowserMusic();
+		emscripten_cancel_main_loop();
+	}
+}
+#endif
+
 static int RunClientApp()
 {
 	ClientGlob *pGlob = &g_ClientGlob;
@@ -304,7 +462,7 @@ static int RunClientApp()
 
 	g_pSdlWindow = SDL_CreateWindow(pGlob->m_WndCaption,
 		SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-		640, 480, SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN);
+		browserModes[0].width, browserModes[0].height, SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN);
 	if (!g_pSdlWindow) {
 		fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
 		SDL_Quit();
@@ -323,6 +481,9 @@ static int RunClientApp()
 	SDL_GL_MakeCurrent(g_pSdlWindow, g_pSdlGl);
 	SDL_GL_SetSwapInterval(0);
 	SDL_SetRelativeMouseMode(SDL_FALSE);
+#ifdef __EMSCRIPTEN__
+	SDL_SetEventFilter(browserPointerFilter, NULL);
+#endif
 	SDL_ShowCursor(SDL_ENABLE);
 
 	pGlob->m_hMainWnd = g_pSdlWindow;
@@ -330,6 +491,9 @@ static int RunClientApp()
 	int nExitValue = 0;
 	if (StartClient(pGlob)) {
 		pGlob->m_bProcessWindowMessages = 1;
+#ifdef __EMSCRIPTEN__
+		emscripten_set_main_loop(RunBrowserFrame, 0, 1);
+#else
 		int nFrames = 0;
 		int nDumped = 0;
 		int nAuto = 0;
@@ -379,6 +543,7 @@ static int RunClientApp()
 					(float)(timeGetTime() - g_EngineStartMS) / 1000.0f);
 			}
 		}
+#endif
 	} else {
 		fprintf(stderr, "StartClient / CClientMgr::Init failed: %s\n",
 			pGlob->m_ExitMessage[0] ? pGlob->m_ExitMessage : "(see stderr)");

@@ -8,7 +8,7 @@
       "repository": "https://github.com/theodorecharles/idtech2-wasm.git",
       "commit": "0023db327bc1db00068284b70e1db45857aeee35",
       "upstream": "https://github.com/id-Software/Quake.git",
-      "patches": ["patches/browser.patch"]
+      "patches": ["patches/browser.patch", "patches/browser-runtime.patch", "patches/browser-music.patch", "patches/browser-socket-lifetime.patch"]
     }
   ],
   "runtimeDependencies": [
@@ -16,6 +16,7 @@
       "name": "FrikBotNex",
       "repository": "https://github.com/0xBrsm/FrikBotNex.git",
       "commit": "deeae8b7eaa5d63572d1065eddddce7ea299d7ac",
+      "patches": ["patches/frikbot-hostname.patch", "patches/frikbot-roster.patch"],
       "purpose": "Native NetQuake dedicated server and two server-side deathmatch bots"
     }
   ]

@@ -16,8 +16,19 @@ case "${variant}" in
     source_dir="${IDTECH2_Q2_SOURCE_DIR:-${engine_root}/.work/source/quake2}"
     series_file="${engine_root}/games/quake2/patches/series"
     ;;
+  quake2-xatrix|quake2-rogue)
+    pack="${variant#quake2-}"
+    repository="https://github.com/yquake2/${pack}.git"
+    if [[ "$pack" == "xatrix" ]]; then
+      commit="6b73e1c8d26342cdc64b321afb1b4c17a5bf0cb0"
+    else
+      commit="f40f35697f177ac7726807898e9d7df32e2d0e3e"
+    fi
+    source_dir="${IDTECH2_SERVER_SOURCE_DIR:-$engine_root/.work/mods}/${pack}"
+    series_file="${engine_root}/games/${variant}/patches/series"
+    ;;
   *)
-    printf 'Usage: %s quake|quake2\n' "${0##*/}" >&2
+    printf 'Usage: %s quake|quake2|quake2-xatrix|quake2-rogue\n' "${0##*/}" >&2
     exit 2
     ;;
 esac
@@ -35,15 +46,33 @@ if [[ "${actual_origin}" != "${repository}" || "${actual_commit}" != "${commit}"
   exit 1
 fi
 
+# The static campaign targets compile the supplied module sources directly.
+if [[ "$variant" == quake2-* ]] && [[ -n "$(git -C "$source_dir" status --porcelain --untracked-files=all --ignored -- src)" ]]; then
+  printf 'Local changes in the pinned %s module sources.\n' "$variant" >&2
+  exit 1
+fi
+
 patch_root="$(dirname "${series_file}")"
+patches=()
 while IFS= read -r patch_name; do
   [[ -z "${patch_name}" || "${patch_name}" == \#* ]] && continue
-  patch_file="${patch_root}/${patch_name}"
+  patches+=("${patch_root}/${patch_name}")
+done < "${series_file}"
+
+# A later patch can revise a hunk introduced by the first. Reverse-check
+# the longest installed prefix as a unit to support incremental upgrades.
+for ((count=${#patches[@]}; count>0; count--)); do
+  if cat "${patches[@]:0:count}" | git -C "${source_dir}" apply --reverse --check 2>/dev/null; then
+    patches=("${patches[@]:count}")
+    break
+  fi
+done
+for patch_file in "${patches[@]}"; do
   if git -C "${source_dir}" apply --reverse --check "${patch_file}" 2>/dev/null; then
     continue
   fi
   git -C "${source_dir}" apply --check "${patch_file}"
   git -C "${source_dir}" apply "${patch_file}"
-done < "${series_file}"
+done
 
 printf '%s\n' "${source_dir}"

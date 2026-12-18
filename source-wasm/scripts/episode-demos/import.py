@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare trusted Episode One or Lost Coast recordings for the local Source harness."""
+"""Prepare trusted Episode One, Lost Coast or Portal recordings for the local Source harness."""
 
 import argparse
 import hashlib
@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import zipfile
 import zlib
 
 HERE = Path(__file__).resolve().parent
@@ -33,7 +34,7 @@ def replace(path, before, after):
     path.write_text(text.replace(before, after))
 
 
-def prepare_parser(dependency, scratch, *, coast=False):
+def prepare_parser(dependency, scratch, *, coast=False, converter_source="convert.cpp"):
     """Patch a throwaway copy. There are no parser or protocol changes in the game."""
     check_file(dependency, TARBALL)
     with tarfile.open(dependency, "r:gz") as tar:
@@ -86,7 +87,7 @@ def prepare_parser(dependency, scratch, *, coast=False):
                     "-DDEMOGOBBLER_BENCH=OFF", "-S", root, "-B", build], check=True)
     subprocess.run(["cmake", "--build", build, "--target", "demogobbler", "-j", "4"], check=True)
     converter = scratch / "convert"
-    subprocess.run(["c++", "-std=c++17", "-O2", "-I", root / "include", HERE / "convert.cpp",
+    subprocess.run(["c++", "-std=c++17", "-O2", "-I", root / "include", HERE / converter_source,
                     build / "src/libdemogobbler.a", "-o", converter], check=True)
     return converter
 
@@ -146,7 +147,48 @@ def import_coast(argv):
         stage.rename(output)
 
 
+# Original inbounds run, archived as 25 recordings. A save/load starts a
+# second recording on the same map. The escape maps belong at the end.
+PORTAL_ARCHIVE = "5fcd660ffb8f089c3c566949bb3f2bbfe570acaf3f920175f86fbeeb39504a6f"
+
+
+def portal_route():
+    maps = [f"testchmb_a_{i:02}" for i in range(16) if i != 12] + [f"escape_{i:02}" for i in range(3)]
+    parts = {"testchmb_a_02": 2, "testchmb_a_10": 2, "testchmb_a_11": 2, "escape_01": 2, "escape_02": 4}
+    return [name + (f"_{i}" if i else "") + ".dem" for name in maps for i in range(parts.get(name, 1))]
+
+
+def import_portal(argv):
+    parser = argparse.ArgumentParser(prog="import.py --portal", description="Prepare the Portal inbounds run.")
+    parser.add_argument("archive", type=Path, help="original 19.59.94.zip")
+    parser.add_argument("dependency", type=Path, help="pinned demogobbler .tar.gz")
+    parser.add_argument("output", type=Path, help="new private folder outside the checkout")
+    args = parser.parse_args(argv)
+    output = args.output.resolve()
+    if output.exists() or output.is_relative_to(HERE.parents[2]):
+        parser.error("Choose an unused output path outside the worktree")
+    os.umask(0o077)
+    check_file(args.archive, PORTAL_ARCHIVE)
+    with tempfile.TemporaryDirectory(dir=output.parent) as temp, zipfile.ZipFile(args.archive) as archive:
+        scratch = Path(temp)
+        tool = prepare_parser(args.dependency, scratch, converter_source="portal.cpp")
+        stage = scratch / "prepared"
+        stage.mkdir()
+        original = scratch / "original.dem"
+        rows = []
+        for name in portal_route():
+            original.write_bytes(archive.read("Demos/" + name))
+            dest = stage / name
+            subprocess.run([tool, original, dest], check=True, timeout=30, preexec_fn=limit_import)
+            rows.append({"name": name, "sha256": hashlib.sha256(dest.read_bytes()).hexdigest()})
+        (stage / "recordings.json").write_text(json.dumps(rows, indent=2) + "\n")
+        subprocess.run(["node", HERE / "portal.mjs", stage], check=True)
+        stage.rename(output)
+
+
 def main():
+    if sys.argv[1:2] == ["--portal"]:
+        return import_portal(sys.argv[2:])
     if sys.argv[1:2] == ["--lostcoast"]:
         return import_coast(sys.argv[2:])
     parser = argparse.ArgumentParser(description=__doc__)

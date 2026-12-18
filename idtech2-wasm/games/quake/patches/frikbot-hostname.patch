@@ -1,0 +1,17 @@
+--- a/net_udp.c
++++ b/net_udp.c
+@@ -66,5 +66,12 @@
+ 	// determine my name & address
+-	gethostname(buff, MAXHOSTNAMELEN);
++	if (gethostname(buff, sizeof(buff)) != 0)
++		Q_strcpy (buff, "localhost");
++	buff[sizeof(buff) - 1] = 0;
+ 	local = gethostbyname(buff);
+-	myAddr = *(int *)local->h_addr_list[0];
++	// The local datagram relay works even without a DNS entry for this host.
++	if (local && local->h_addrtype == AF_INET && local->h_addr_list &&
++		local->h_addr_list[0] && local->h_length == sizeof(struct in_addr))
++		myAddr = ((struct in_addr *)local->h_addr_list[0])->s_addr;
++	else
++		myAddr = htonl(INADDR_LOOPBACK);
+ 

@@ -7,8 +7,9 @@ const { execFileSync, spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { attachClassicWebSocketProxy } = require('./classic-ws-proxy');
 const { attachZandronumWebSocketProxy } = require('./zandronum-ws-proxy');
-const { GAMES: ZANDRONUM_GAMES, startClassicMatch,
-  waitUntilClassicReady: waitForClassicBots, stopClassicMatch, classicMatchStatus } = require('./classic-match');
+const { admissionOptions, watchAdmission } = require('./admission');
+const { GAMES, matchGame, classicClosed, startClassicMatch,
+  waitUntilClassicReady: waitForClassicBots, stopClassicMatch, classicMatchStatus, stopNativeClient } = require('./classic-match');
 
 const FRAMEWORK_ROOT = path.resolve(process.env.WASM_GAME_FRAMEWORK_ROOT || '/opt/wasm-game-framework');
 const { IdleServiceSupervisor, environmentOptions } = require(path.join(FRAMEWORK_ROOT, 'server/lifecycle.js'));
@@ -39,10 +40,15 @@ function classicEngineVersion() {
 const CLASSIC_ENGINE = classicEngineVersion();
 
 let classicProxy = null;
-let classicHandle = null;
+let activeHandle = null;
 let zandronumProxy = null;
 let activeEngine = 'classic';
 let activeVariant = DEPLOYMENT_VARIANT === 'suite' ? 'doom2' : DEPLOYMENT_VARIANT;
+let rotation = GAMES[activeVariant]?.maps;
+// Keep two opponents for the first admitted player, then make room for
+// additional players. The local relay puts every client on one host address.
+const STARTING_BOTS = ['Chubbs', 'Crash', 'Deimos'];
+const MODERN_SLOTS = 8;
 let activeMatchId = '';
 let selectionPending = Promise.resolve();
 let launchLeaseUntil = 0;
@@ -61,60 +67,134 @@ function json(response, statusCode, value) {
   response.end(body);
 }
 
+function publishPopulation(handle) {
+  if (handle !== activeHandle || handle.stopping || handle.failure || !handle.population) return;
+  const { humans } = handle.population;
+  if (humans > 0) launchLeaseUntil = 0;
+  if (lifecycle.status().humans !== humans) lifecycle.observeHumans(humans);
+  if (handle.engine === 'zandronum') balanceBots(handle);
+}
+
+function cancelAdjustment(handle) {
+  if (!handle.adjustment) return;
+  clearTimeout(handle.adjustment.timer);
+  handle.adjustment = null;
+}
+
+// Zandronum reads stdin one buffer at a time. Keep only one fixed command
+// outstanding, wait for its native bot count change and re-evaluate the
+// latest human count. Console output and browser text never select a command.
+function balanceBots(handle) {
+  if (handle !== activeHandle || !handle.ready || handle.stopping || handle.failure ||
+      handle.child.exitCode !== null || handle.child.signalCode !== null) return;
+  if (handle.controlFailed) {
+    // Intermission can temporarily reject addbot. Only a fresh native
+    // population sample can start another bounded attempt. Pipe errors
+    // permanently disable adjustments for this particular child.
+    if (!handle.retryAfter || handle.retryAfter === handle.population) return;
+    handle.controlFailed = false;
+    handle.retryAfter = null;
+    handle.attempts = 0;
+  }
+  const { humans, bots } = handle.population;
+  if (handle.adjustment?.before === bots) return;
+  if (handle.adjustment) {
+    cancelAdjustment(handle);
+    handle.attempts = 0;
+  }
+  const desired = Math.max(0, STARTING_BOTS.length - humans);
+  if (desired === bots) {
+    handle.attempts = 0;
+    return;
+  }
+  if (++handle.attempts > 3) {
+    failControl(handle, true);
+    return;
+  }
+  const pending = { before: bots };
+  handle.adjustment = pending;
+  pending.timer = setTimeout(() => {
+    if (handle.adjustment !== pending) return;
+    handle.adjustment = null;
+    balanceBots(handle);
+  }, 2000);
+  pending.timer.unref?.();
+  try {
+    handle.child.stdin.write(desired < bots ? 'removebot\n' : 'addbot\n');
+  } catch {
+    failControl(handle);
+  }
+}
+
+function failControl(handle, retry = false) {
+  cancelAdjustment(handle);
+  handle.retryAfter = retry ? handle.population : null;
+  if (handle.stopping || handle.controlFailed) return;
+  handle.controlFailed = true;
+  process.stderr.write('Zandronum bot adjustment unavailable. Keeping the active match.\n');
+}
+
+function nativeFailure(error, handle) {
+  if (handle !== activeHandle || handle.stopping) return;
+  process.stderr.write(`${activeEngine} match failed: ${error.message}\n`);
+  if (lifecycle.status().state === 'running') lifecycle.sleep('native process failed')
+    .catch(failure => process.stderr.write(`Match cleanup failed: ${failure.message}\n`));
+}
+
 async function startClassic(context) {
-  classicHandle = await startClassicMatch({
-    variant: context.variant, server: CLASSIC_SERVER, port: CLASSIC_PORT,
+  return startClassicMatch({
+    variant: context.variant, map: context.map, server: CLASSIC_SERVER, port: CLASSIC_PORT,
     botRoot: CLASSIC_BOT_ROOT, dataRoot: DATA_ROOT, siteRoot: SITE_ROOT,
     graceMs: Number(process.env.IDTECH1_CLASSIC_LOBBY_GRACE_MS || 8000),
     netlog: /^(1|true|yes|on)$/i.test(String(process.env.IDTECH1_CLASSIC_NETLOG || '')),
     log: message => process.stdout.write(message),
-    onFailure: error => {
-      process.stderr.write(`Classic match failed: ${error.message}\n`);
-      if (lifecycle.status().state === 'running') lifecycle.sleep('classic process failed')
-        .catch(failure => process.stderr.write(`Classic cleanup failed: ${failure.message}\n`));
-    }
+    onPopulation: publishPopulation,
+    onFailure: nativeFailure
   });
-  return classicHandle;
-}
-
-async function waitUntilClassicReady(handle) {
-  try { await waitForClassicBots(handle); }
-  catch (error) { if (classicHandle === handle) classicHandle = null; throw error; }
 }
 
 async function stopClassic(handle) {
   classicProxy?.closeAll(1012, 'classic server sleeping');
   await stopClassicMatch(handle);
-  if (classicHandle === handle) classicHandle = null;
 }
 
 async function startZandronum(context) {
   const variant = String(context.variant || 'doom2');
-  const game = ZANDRONUM_GAMES[variant];
-  if (!Object.hasOwn(ZANDRONUM_GAMES, variant)) throw new Error(`Unsupported Zandronum game: ${variant}`);
+  const game = matchGame(variant, context.map);
   const args = [
     '-iwad', path.join(DATA_ROOT, game.iwad), '-port', String(ZANDRONUM_PORT),
     '-skill', '3', '+sv_updatemaster', 'false', '+deathmatch', '1',
-    '+map', game.map, '+addbot', 'Chubbs', '+addbot', 'Crash'
+    '+sv_maxclients', String(MODERN_SLOTS), '+sv_maxplayers', String(MODERN_SLOTS),
+    '+sv_maxclientsperip', String(MODERN_SLOTS), '+map', game.map,
+    ...STARTING_BOTS.flatMap(name => ['+addbot', name])
   ];
+  const options = admissionOptions();
+  options.stdio[0] = 'pipe';
   const child = spawn(ZANDRONUM_SERVER, args, {
     cwd: ZANDRONUM_ROOT,
-    stdio: ['ignore', 'pipe', 'pipe']
+    ...options
   });
-  const handle = { child, output: '', stopping: false, engine: 'zandronum', variant };
+  const handle = { child, output: '', stopping: false, engine: 'zandronum', variant,
+    map: game.map, attempts: 0, ready: false };
+  child.stdin?.on('error', () => failControl(handle));
   const capture = chunk => {
     handle.output = `${handle.output}${String(chunk)}`.slice(-32000);
+    if (!handle.ready) {
+      // The native banner can arrive in pieces or before bot creation.
+      // Keep the last map even when the bounded log rolls past it.
+      for (const banner of handle.output.matchAll(/\*\*\*\s+(MAP\d\d|E\dM\d):/gi))
+        handle.loadedMap = banner[1].toUpperCase();
+    }
     process.stdout.write(`[zandronum-server] ${chunk}`);
   };
   child.stdout.on('data', capture);
   child.stderr.on('data', capture);
+  watchAdmission(handle, child, publishPopulation, nativeFailure);
+  // Failed spawns emit error with neither a PID nor an exit event.
+  child.once('error', error => { handle.failure = error; nativeFailure(error, handle); });
   child.once('exit', (code, signal) => {
     process.stdout.write(`zandronum-server exited code=${code} signal=${signal || 'none'}\n`);
-    if (!handle.stopping && lifecycle.status().state === 'running') {
-      lifecycle.sleep('Zandronum server exited').catch(error => {
-        process.stderr.write(`Zandronum lifecycle recovery failed: ${error.message || error}\n`);
-      });
-    }
+    nativeFailure(new Error('Zandronum server exited'), handle);
   });
   return handle;
 }
@@ -122,50 +202,57 @@ async function startZandronum(context) {
 async function waitUntilZandronumReady(handle) {
   const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
-    if (handle.child.exitCode !== null) {
-      throw new Error(`zandronum-server exited with code ${handle.child.exitCode}: ${handle.output}`);
+    if (handle.stopping) throw new Error('Zandronum stopped during startup');
+    if (handle.failure) throw handle.failure;
+    if (handle.child.exitCode !== null || handle.child.signalCode !== null) {
+      throw new Error(`zandronum-server exited (${handle.child.signalCode || handle.child.exitCode}): ${handle.output}`);
     }
-    if (/\*\*\*\s+(?:MAP\d\d|E\dM\d):/i.test(handle.output)) return;
+    if (handle.population?.bots === STARTING_BOTS.length && handle.loadedMap === handle.map) {
+      handle.ready = true;
+      balanceBots(handle);
+      return;
+    }
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  throw new Error(`zandronum-server did not load its map: ${handle.output}`);
+  if (!handle.population) throw new Error('Zandronum did not report native admission');
+  throw new Error(`zandronum-server did not load ${handle.map} and its native bots: ${handle.output}`);
 }
 
 async function stopZandronum(handle) {
   zandronumProxy?.closeAll(1012, 'Zandronum server sleeping');
   handle.stopping = true;
-  if (handle.child.exitCode !== null) return;
-  await new Promise(resolve => {
-    const timer = setTimeout(() => handle.child.kill('SIGKILL'), 3000);
-    handle.child.once('exit', () => { clearTimeout(timer); resolve(); });
-    handle.child.kill('SIGTERM');
-  });
+  cancelAdjustment(handle);
+  await stopNativeClient(handle);
 }
 
 async function startGame(context) {
   activeEngine = context.engine === 'zandronum' ? 'zandronum' : 'classic';
   activeVariant = String(context.variant || 'doom2');
   activeMatchId = randomUUID();
+  launchLeaseUntil = 0;
   const handle = activeEngine === 'zandronum'
     ? await startZandronum(context)
     : await startClassic(context);
   handle.engine = activeEngine;
+  activeHandle = handle;
+  publishPopulation(handle);
   return handle;
 }
 
 async function waitUntilGameReady(handle) {
   return handle.engine === 'zandronum'
     ? waitUntilZandronumReady(handle)
-    : waitUntilClassicReady(handle);
+    : waitForClassicBots(handle);
 }
 
 async function stopGame(handle) {
+  if (activeHandle === handle) activeHandle = null;
   return handle.engine === 'zandronum' ? stopZandronum(handle) : stopClassic(handle);
 }
 
 const lifecycle = new IdleServiceSupervisor({
   ...environmentOptions(process.env),
-  maps: [],
+  get maps() { return rotation; },
   start: startGame,
   waitUntilReady: waitUntilGameReady,
   stop: stopGame,
@@ -182,7 +269,7 @@ function ensureEngine(engine, context) {
       error.statusCode = 409;
       throw error;
     }
-    if (!Object.hasOwn(ZANDRONUM_GAMES, variant)) {
+    if (!Object.hasOwn(GAMES, variant)) {
       const error = new Error(`Unsupported deathmatch game: ${variant}`);
       error.statusCode = 409;
       throw error;
@@ -197,16 +284,25 @@ function ensureEngine(engine, context) {
       }
       await lifecycle.sleep(`switching to ${variant} (${requested})`);
     }
-    if (!incompatible && requested === 'classic' && classicHandle?.phase === 'playing') {
-      if (status.humans > 0) {
-        const error = new Error('This Classic match has already started. Join before its countdown ends, or wait until the current players leave.');
+    if (!incompatible && requested === 'classic' && classicClosed(activeHandle)) {
+      if (status.humans > 0 || activeHandle.phase !== 'playing') {
+        const error = new Error('This Classic roster is full or closed. Join before the countdown ends, or wait for the next match.');
         error.statusCode = 409;
         throw error;
       }
       await lifecycle.sleep('new Classic match after all humans left');
     }
+    if (!incompatible && requested === 'zandronum' && status.state === 'running' && status.humans >= MODERN_SLOTS) {
+      const error = new Error('This deathmatch is full. Wait for a player to leave.');
+      error.statusCode = 409;
+      throw error;
+    }
+    // All selections go through this queue. The lifecycle samples the
+    // allowlist only on a cold wake and overrides any browser map metadata.
+    rotation = GAMES[variant].maps;
     await lifecycle.wake({ ...(context || {}), variant, engine: requested });
-    if (context?.reason === 'browser launch') launchLeaseUntil = Date.now() + LAUNCH_LEASE_MS;
+    if (context?.reason === 'browser launch' && lifecycle.status().humans === 0)
+      launchLeaseUntil = Date.now() + LAUNCH_LEASE_MS;
     return publicStatus();
   });
   selectionPending = operation.catch(() => undefined);
@@ -223,7 +319,9 @@ function publicStatus() {
     connect: modern ? `127.0.0.1:${ZANDRONUM_PORT}` : '1',
     wsPath: `${modern ? '/ws/zandronum' : '/ws/classic'}?match=${encodeURIComponent(activeMatchId)}`,
     peers: modern ? (zandronumProxy?.peerCount() || 0) : (classicProxy?.peerCount() || 0),
-    ...(modern ? { bots: 2 } : classicMatchStatus(classicHandle))
+    ...(modern ? { bots: activeHandle?.population?.bots || 0, playerTarget: STARTING_BOTS.length,
+      playerCapacity: MODERN_SLOTS, botControlFailed: Boolean(activeHandle?.controlFailed)
+    } : classicMatchStatus(activeHandle))
   });
 }
 
@@ -298,7 +396,7 @@ const server = http.createServer(async (request, response) => {
 function authorizeMatch(request, engine) {
   const url = new URL(request.url, 'http://localhost');
   return lifecycle.status().state === 'running' && activeEngine === engine &&
-    (engine !== 'classic' || classicHandle?.phase !== 'playing') &&
+    (engine !== 'classic' || !classicClosed(activeHandle)) &&
     Boolean(activeMatchId) && url.searchParams.get('match') === activeMatchId;
 }
 
@@ -311,12 +409,7 @@ classicProxy = attachClassicWebSocketProxy(server, {
   destinationHost: '127.0.0.1',
   destinationPort: CLASSIC_PORT,
   authorize: request => authorizeMatch(request, 'classic'),
-  reject: rejectMatch,
-  ensureDedicated: reason => ensureEngine('classic', { reason }),
-  onPeers: humans => {
-    if (humans > 0) launchLeaseUntil = 0;
-    if (activeEngine === 'classic') lifecycle.observeHumans(humans);
-  }
+  reject: rejectMatch
 });
 
 zandronumProxy = attachZandronumWebSocketProxy(server, {
@@ -324,12 +417,7 @@ zandronumProxy = attachZandronumWebSocketProxy(server, {
   destinationHost: '127.0.0.1',
   destinationPort: ZANDRONUM_PORT,
   authorize: request => authorizeMatch(request, 'zandronum'),
-  reject: rejectMatch,
-  ensureDedicated: reason => ensureEngine('zandronum', { reason, variant: activeVariant }),
-  onPeers: humans => {
-    if (humans > 0) launchLeaseUntil = 0;
-    if (activeEngine === 'zandronum') lifecycle.observeHumans(humans);
-  }
+  reject: rejectMatch
 });
 
 let shuttingDown = false;

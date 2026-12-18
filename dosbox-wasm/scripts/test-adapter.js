@@ -7,6 +7,9 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const web = path.resolve(process.argv[2] || path.join(__dirname, '../web'));
+const { bindBrowserAudio } = require('./bind-sdl');
+const framework = require(path.join(process.env.WASM_FRAMEWORK_DIR || path.resolve(__dirname, '../../..', 'wasm-game-framework'),
+  'dist/wasm-game-framework.js'));
 const source = fs.readFileSync(path.join(web, 'game-adapter.js'), 'utf8');
 const config = JSON.parse(fs.readFileSync(path.join(web, 'wasm-game.json'), 'utf8'));
 const dataManifest = JSON.parse(fs.readFileSync(path.join(web, 'wasm-game-data.json'), 'utf8'));
@@ -22,20 +25,24 @@ const expectedFiles = {
   simcity2000: 30
 };
 const expectedControllerKeys = {
-  jill1: [304, 308, 13, 27],
-  jill2: [304, 308, 13, 27],
-  jill3: [304, 308, 13, 27],
-  jazz: [308, 32, 306, 304, 27],
-  duke1: [306, 308, 13, 27],
-  duke2: [306, 308, 13, 27],
-  gta: [32, 306, 13, 122, 120, 9, 287],
-  nfs: [32, 13, 9, 27],
-  simcity2000: [13, 27]
+  jill1: [304, 308, 13, 27, 110, 121, 118],
+  jill2: [304, 308, 13, 27, 110, 121, 118],
+  jill3: [304, 308, 13, 27, 110, 121, 118],
+  jazz: [308, 32, 306, 304, 27, 13, 112, 110, 121],
+  duke1: [306, 308, 13, 27, 114, 115],
+  duke2: [306, 308, 13, 27, 110, 121],
+  gta: [32, 306, 13, 122, 120, 9, 287, 286],
+  nfs: [32, 13, 9, 27, 97, 122],
+  simcity2000: [13, 27, 278, 279, 304, 306]
 };
 const forbiddenNormalCopy = /files?|data|cache|container|browser|mount|verif|director(?:y|ies)|folders?|paths?|legal|licen[cs]|copyright|warrant/i;
 
 assert.equal(config.identity, false);
-assert.equal(config.graphics, false);
+assert.equal(config.graphics, true);
+assert.deepEqual(config.profiles.map(entry => entry.value), ['sharp', 'smooth']);
+assert.equal(config.defaultProfile, 'sharp');
+assert.equal(config.fps, false, 'the guest video clock is native');
+assert.equal(config.dynamicQuality, false);
 assert.equal(config.pointerLock, false);
 assert.equal(config.menuCursor, 'none');
 assert.equal(config.variants.simcity2000.menuCursor, 'native');
@@ -45,7 +52,7 @@ assert.ok(Object.entries(config.variants).every(([variant, value]) =>
   variant === 'nfs' || value.pointerLock !== true), 'only NFS requests relative pointer capture');
 assert.equal(config.fullscreen, true);
 assert.equal(config.displayMode, '4:3');
-assert.equal(config.controller.mode, 'disabled');
+assert.equal(config.controller.mode, 'wasdMouse');
 assert.equal(config.persistence.root, '/persistent/dosbox/{variant}');
 assert.doesNotMatch(config.description, forbiddenNormalCopy,
   'suite ready copy must stay game-focused');
@@ -54,6 +61,7 @@ for (const [variant, value] of Object.entries(config.variants)) {
   assert.doesNotMatch(value.description, forbiddenNormalCopy,
     `${variant} ready copy must stay game-focused`);
   assert.ok(value.icon);
+  assert.equal((value.controller || config.controller).mode, 'wasdMouse', variant);
   assert.ok(value.pwa?.icons?.length);
   const persistenceRoot = config.persistence.root.replace('{variant}', variant);
   assert.match(persistenceRoot, new RegExp(`/persistent/dosbox/${variant}$`));
@@ -77,7 +85,7 @@ assert.deepEqual(Object.keys(config.variants), Object.keys(expectedFiles));
 assert.deepEqual(Object.keys(dataManifest.variants), Object.keys(expectedFiles));
 assert.equal(persistenceRoots.size, 9);
 
-async function exercise(variant, { existingSound, soundStatus = 200, sourceOverride = source, keyboardProbe, basePath = '/' } = {}) {
+async function exercise(variant, { existingSound, soundStatus = 200, sourceOverride = source, keyboardProbe, terminal, basePath = '/' } = {}) {
   const publicUrl = value => value.startsWith(basePath) && basePath !== '/'
     ? value : basePath + value.replace(/^\//, '');
   const transitions = [];
@@ -88,14 +96,23 @@ async function exercise(variant, { existingSound, soundStatus = 200, sourceOverr
   let loadedPolicy;
   let moduleOptions;
   let dirtyCount = 0;
+  let saveCount = 0;
+  let discarded = false;
+  let resumed = 0;
+  const audio = {
+    state: 'suspended',
+    resume() { resumed++; this.state = 'running'; return Promise.resolve(); }
+  };
+  const profiles = [];
   const canvasListeners = new Map();
   const documentListeners = new Map();
   const windowListeners = new Map();
   const persistenceRoot = `/persistent/dosbox/${variant}`;
-  const gameRoot = `${persistenceRoot}/game`;
+  const home = '/dosbox-session';
+  const gameRoot = `${home}/game`;
   const soundPath = `${gameRoot}/GTADOS/DIG.INI`;
   const files = new Map(existingSound === undefined ? [] : [[soundPath, existingSound]]);
-  const configRoot = `${persistenceRoot}/.dosbox`;
+  const configRoot = `${home}/.dosbox`;
   function element(type) {
     const listeners = new Map(), attributes = new Map();
     return {
@@ -111,12 +128,14 @@ async function exercise(variant, { existingSound, soundStatus = 200, sourceOverr
     };
   }
   const canvas = {
+    setAttribute(name, value) { this[name] = value; },
     width: 640,
     height: 400,
     addEventListener(type, listener) { canvasListeners.set(type, listener); },
     focus() { document.activeElement = canvas; launches.push(['focus']); }
   };
   const nativeWrite = (stream, buffer) => {
+    files.set(stream.path, buffer);
     launches.push(['write', stream.path, buffer.length]);
     return buffer.length;
   };
@@ -125,18 +144,34 @@ async function exercise(variant, { existingSound, soundStatus = 200, sourceOverr
       chdir(directory) { launches.push(['chdir', directory]); },
       chmod(file, mode) { launches.push(['chmod', file, mode]); },
       writeFile(file, contents) { files.set(file, contents); launches.push(['writeFile', file, contents]); },
-      analyzePath(file) { return { exists: files.has(file) }; },
+      analyzePath(file) { return { exists: files.has(file), path: file }; },
+      stat(file) { return { size: files.get(file).byteLength, mtime: 0 }; },
+      mkdirTree() {}, utime() {},
+      open(path) { return { path }; },
+      readdir() { return ['.', '..']; },
+      readFile(file) { return files.get(file); },
+      rename(from, to) { files.set(to, files.get(from)); files.delete(from); },
+      unlink(file) { files.delete(file); },
       getPath(node) { return node.path; },
+      close(stream) { if (stream.failed) throw new Error('close failed'); },
       write: nativeWrite
     },
     ccall(name, returnType, argumentTypes, arguments_) {
       launches.push(['ccall', name, returnType, Array.from(argumentTypes), Array.from(arguments_)]);
     },
-    callMain(arguments_) { launches.push(['callMain', Array.from(arguments_)]); throw 'unwind'; },
+    callMain(arguments_) {
+      launches.push(['callMain', Array.from(arguments_)]);
+      if (terminal === 'abort') {
+        moduleOptions.onAbort('diagnostic');
+        throw new Error('startup unwound after abort');
+      }
+      if (terminal === 'trap') throw new WebAssembly.RuntimeError('trap in main');
+      throw 'unwind';
+    },
     _DOSBox_WasmControllerKey(code, pressed) { nativeInput.push(['key', code, pressed]); },
     _DOSBox_WasmControllerMouse(x, y) { nativeInput.push(['mouse', x, y]); },
     _DOSBox_WasmControllerButton(button, pressed) { nativeInput.push(['button', button, pressed]); },
-    _DOSBox_WasmCanvasWidth() { return 640; },
+    _DOSBox_WasmCanvasWidth() { return terminal === 'empty' ? 0 : 640; },
     _DOSBox_WasmCanvasHeight() { return 400; }
   };
   const document = {
@@ -146,13 +181,20 @@ async function exercise(variant, { existingSound, soundStatus = 200, sourceOverr
     head: {
       appendChild(script) {
         assert.equal(script.src, basePath + 'dosbox.js');
-        sandbox.createDosBoxModule = async options => { moduleOptions = options; return module; };
+        sandbox.createDosBoxModule = async options => {
+          moduleOptions = options;
+          assert.equal(options.dosboxAudioContext, audio);
+          assert.equal(options.noInitialRun, true);
+          Object.assign(module, options);
+          bindBrowserAudio(module, {});
+          return module;
+        };
         queueMicrotask(script.onload);
       }
     }
   };
   const sandbox = {
-    console, document, WasmGameFramework: { publicUrl },
+    console, document, AudioContext: function () { return audio; }, WasmGameFramework: { publicUrl },
     addEventListener(type, listener) { windowListeners.set(type, listener); },
     setTimeout(callback) { callback(); return 1; },
     crypto: { subtle: { digest: async () => new ArrayBuffer(32) } },
@@ -183,6 +225,7 @@ async function exercise(variant, { existingSound, soundStatus = 200, sourceOverr
         assert.equal(currentModule, module);
         assert.equal(data.policy, createdPolicy);
         assert.equal(options.root, gameRoot);
+        assert.equal(options.reuseExisting, false, 'every retry uses freshly verified media');
         assert.equal(options.preservePaths, dataManifest.variants[variant].preservePaths === true);
         launches.push(['mount', options.root]);
       }
@@ -194,7 +237,9 @@ async function exercise(variant, { existingSound, soundStatus = 200, sourceOverr
         assert.equal(options.root, persistenceRoot);
         launches.push(['attach', options.root]);
       },
-      markDirty() { dirtyCount++; }
+      markDirty() { dirtyCount++; },
+      discard() { discarded = true; },
+      async save() { saveCount++; }
     },
     dataClient: {
       async load(policy, options) {
@@ -209,7 +254,11 @@ async function exercise(variant, { existingSound, soundStatus = 200, sourceOverr
         return { policy, entries: policy.files.map(file => ({ policy: file })) };
       }
     },
-    shell: { async resumeAudio() {} },
+    preferences: { values: () => ({ qualityProfile: 'smooth' }) },
+    shell: {
+      async resumeAudio() {},
+      setDisplay(options) { profiles.push(options.pixelated); }
+    },
     setLoading(...detail) { loading.push(detail); }, log() {},
     setEngineState(state) { transitions.push(state); },
     showRuntime(state) { transitions.push(state); }
@@ -217,7 +266,14 @@ async function exercise(variant, { existingSound, soundStatus = 200, sourceOverr
 
   assert.equal(adapter.readEngineState(), 'launcher');
   await adapter.init(context);
-  const modeButton = context.elements.runtime.children[0]?.children[0];
+  const controls = context.elements.runtime.children[0].children;
+  const modeButton = controls.find(control => control.getAttribute('aria-pressed') != null);
+  const saveStatus = controls.find(control => control.getAttribute('role') === 'status');
+  assert.ok(saveStatus.hidden);
+  if (variant === 'nfs') {
+    assert.match(context.config.description, /Showcase is unavailable/);
+    assert.equal(controls[0].textContent, 'Return to launcher');
+  }
   const hasMode = ['jill1', 'jill2', 'jill3', 'jazz', 'duke1', 'duke2'].includes(variant);
   assert.equal(Boolean(modeButton), hasMode, `${variant}: scope movement controls to six platformers`);
   if (hasMode) {
@@ -229,14 +285,41 @@ async function exercise(variant, { existingSound, soundStatus = 200, sourceOverr
     assert.match(config.variants[variant].description, /Turn it off for menus and save names/);
   }
   const pending = adapter.start(context);
+  assert.equal(resumed, 1, 'unlock audio synchronously in Play');
   assert.equal(adapter.readEngineState(), 'loading');
+  adapter.controllerFrame({ actions: { forward: 1 } }, context);
+  assert.equal(nativeInput.length, 0, 'discovery input must not reach the DOS guest during startup');
   if (variant === 'gta' && existingSound === undefined && soundStatus !== 200) {
     await assert.rejects(pending, /GTA sound configuration failed with HTTP 503/);
     assert.equal(adapter.readEngineState(), 'launcher');
     assert.ok(!launches.some(call => call[0] === 'callMain'));
+    soundStatus = 200;
+    await adapter.start(context);
+    assert.equal(adapter.readEngineState(), 'menu');
+    assert.equal(launches.filter(call => call[0] === 'attach').length, 1, 'retry must reuse the existing IDBFS mount');
+    assert.equal(launches.filter(call => call[0] === 'callMain').length, 1);
     return;
   }
+  // Bootstrap keeps Reload only if a terminal start resolves after the
+  // crash state, rather than rejecting into the retryable Play path.
   await pending;
+  if (terminal) {
+    assert.deepEqual(transitions, ['loading', 'crashed']);
+    assert.equal(adapter.readEngineState(), 'crashed');
+    assert.ok(discarded);
+    await assert.rejects(adapter.start(context), /Reload this game/);
+    return;
+  }
+  assert.equal(canvas['data-dosbox-state'], 'guest-running');
+  for (const type of ['keydown', 'pointerdown', 'wasm-game-framework-user-gesture']) {
+    windowListeners.get('blur')();
+    audio.state = 'suspended';
+    windowListeners.get(type)({ isTrusted: true });
+    assert.equal(audio.state, 'running', `${variant} must resume SDL audio on ${type}`);
+  }
+  assert.deepEqual(profiles, [false], 'apply the initial smooth scaling preference');
+  adapter.preferencesChanged({ qualityProfile: 'sharp' }, context);
+  assert.deepEqual(profiles, [false, true], 'apply display changes through the framework');
   assert.equal(createdPolicy.namespace, dataManifest.variants[variant].namespace);
   assert.deepEqual(createdPolicy.files.map(file => file.mountName),
     dataManifest.variants[variant].files.map(file => file.mountName || file.name));
@@ -244,11 +327,11 @@ async function exercise(variant, { existingSound, soundStatus = 200, sourceOverr
   moduleOptions.setStatus('Mounting owner data from cache');
   assert.doesNotMatch(loading.flat().join('\n'), forbiddenNormalCopy,
     'normal loading copy must remain title-focused');
-  assert.equal(adapter.readEngineState(), 'gameplay');
+  assert.equal(adapter.readEngineState(), 'menu');
   assert.equal(moduleOptions.keyboardListeningElement, canvas,
     'SDL must not capture keys used on HTML controls');
   if (hasMode) assert.equal(modeButton.disabled, false);
-  if (keyboardProbe) await keyboardProbe({ canvasListeners, modeButton, module });
+  if (keyboardProbe) await keyboardProbe({ canvasListeners, modeButton, module, adapter, context });
   const enterEvent = {
     code: 'Enter', repeat: false,
     stopImmediatePropagation() {}, preventDefault() {}
@@ -273,7 +356,14 @@ async function exercise(variant, { existingSound, soundStatus = 200, sourceOverr
     let suppressed = 0;
     canvasListeners.get('mousemove')({ stopImmediatePropagation() { suppressed++; } });
     assert.equal(suppressed, 1, 'NFS must suppress the duplicate SDL DOM mouse path');
-    canvasListeners.get('pointerdown')();
+    const click = { isTrusted: true, button: 0, type: 'pointerup' };
+    canvasListeners.get('pointerdown')(click);
+    adapter.pointerButton(click, { ...click, isTrusted: false }, context);
+    assert.equal(adapter.readCaptureIntent(), false, 'untrusted mouse input cannot request pointer lock');
+    adapter.pointerButton(click, click, context);
+    assert.equal(adapter.readCaptureIntent(), true, 'an NFS menu click grants one capture request');
+    await Promise.resolve();
+    assert.equal(adapter.readCaptureIntent(), false, 'capture intent expires with the event');
     document.pointerLockElement = canvas;
     adapter.inputCaptureChanged(true, context);
     canvasListeners.get('mousedown')(mouseEvent);
@@ -285,18 +375,23 @@ async function exercise(variant, { existingSound, soundStatus = 200, sourceOverr
     adapter.pointerMove({ captured: true, movementX: 0.1, movementY: -0.4 }, null, context);
     assert.deepEqual(nativeInput.slice(pointerStart), [['mouse', 1, 0], ['mouse', 0, -1]],
       'captured NFS motion must be queued once, retaining fractional deltas');
-    canvasListeners.get('pointerdown')();
+    canvasListeners.get('pointerdown')(click);
     canvasListeners.get('mousedown')(mouseEvent);
     canvasListeners.get('mousedown')(mouseEvent);
     canvasListeners.get('mouseup')(mouseEvent);
     assert.deepEqual(nativeInput.slice(-2), [['button', 0, 1], ['button', 0, 0]],
       'captured NFS button changes must be delivered exactly once');
+    canvasListeners.get('mousedown')({ ...mouseEvent, button: 2 });
+    adapter.controllerChanged({ connected: false });
+    assert.deepEqual(nativeInput.at(-1), ['button', 1, 1], 'unplugging a pad cannot release the physical right button');
+    canvasListeners.get('mouseup')({ ...mouseEvent, button: 2 });
+    assert.deepEqual(nativeInput.at(-1), ['button', 1, 0]);
 
     canvasListeners.get('mousedown')(mouseEvent);
     canvasListeners.get('keydown')({ ...enterEvent, code: 'ArrowUp' });
     document.pointerLockElement = null;
     adapter.inputCaptureChanged(false, context);
-    assert.deepEqual(nativeInput.slice(-2), [['key', 273, 0], ['button', 0, 0]],
+    assert.deepEqual(nativeInput.slice(-4, -2), [['key', 273, 0], ['button', 0, 0]],
       'capture loss must release held NFS keys and buttons');
     adapter.captureLost({}, context);
     assert.deepEqual(nativeInput.slice(-2), [['key', 27, 1], ['key', 27, 0]],
@@ -321,9 +416,27 @@ async function exercise(variant, { existingSound, soundStatus = 200, sourceOverr
     adapter.pointerMove({ captured: true, movementX: 20, movementY: 30 }, null, context);
     adapter.inputCaptureChanged(false, context);
     assert.equal(nativeInput.length, pointerStart, `${variant}: NFS relative mouse policy must not leak`);
-    assert.ok(!canvasListeners.has('mousedown'), `${variant}: native SDL mouse input must remain installed`);
+    if (variant === 'simcity2000') {
+      const physical = { button: 0, stopImmediatePropagation() { assert.fail('normal mouse input must reach SDL'); } };
+      canvasListeners.get('mousedown')(physical);
+      adapter.controllerFrame({ actions: { jump: 1 } }, context);
+      adapter.controllerChanged({ connected: false });
+      assert.equal(nativeInput.length, pointerStart, 'a pad must not interrupt a real mouse drag');
+      canvasListeners.get('mouseup')(physical);
+      adapter.controllerFrame({ actions: { jump: 1 } }, context);
+      let suppressed = 0;
+      const overlapping = { button: 0, stopImmediatePropagation() { suppressed++; }, preventDefault() {} };
+      canvasListeners.get('mousedown')(overlapping);
+      canvasListeners.get('mouseup')(overlapping);
+      assert.equal(suppressed, 2, 'a mouse click must not interrupt a gamepad drag');
+      adapter.controllerChanged({ connected: false });
+      assert.deepEqual(nativeInput.slice(pointerStart), [['button', 0, 1], ['button', 0, 0]]);
+      canvasListeners.get('mousedown')(physical);
+      windowListeners.get('mouseup')({ button: 0, target: document });
+      assert.deepEqual(nativeInput.at(-1), ['button', 0, 0], 'release a drag ending outside the canvas');
+    } else assert.ok(!canvasListeners.has('mousedown'), `${variant}: native SDL mouse input must remain installed`);
   }
-  assert.deepEqual(transitions, ['loading', 'gameplay']);
+  assert.deepEqual(transitions, ['loading', 'menu']);
   const invocation = launches.find(call => call[0] === 'callMain');
   assert.ok(invocation);
   const absolutePointer = variant === 'nfs' || variant === 'simcity2000';
@@ -331,6 +444,7 @@ async function exercise(variant, { existingSound, soundStatus = 200, sourceOverr
     ...dataManifest.variants[variant].dosboxArguments,
     '-userconf',
     ...(absolutePointer ? ['-conf', '/browser-pointer.conf'] : []),
+    '-conf', '/controller.conf',
     ...dataManifest.variants[variant].commands.flatMap(command => [
       '-c', command.replaceAll('/game', gameRoot)
     ])
@@ -339,6 +453,8 @@ async function exercise(variant, { existingSound, soundStatus = 200, sourceOverr
   assert.ok(operations.indexOf('attach') < operations.indexOf('mount'));
   assert.ok(operations.indexOf('mount') < operations.indexOf('callMain'));
   const configWrites = launches.filter(call => call[0] === 'writeFile');
+  assert.deepEqual(configWrites.splice(configWrites.findIndex(call => call[1] === '/controller.conf'), 1)[0], ['writeFile', '/controller.conf', '[joystick]\njoysticktype=none\n'],
+    'the final DOSBox override disables parallel SDL joystick polling');
   const seedSound = variant === 'gta' && existingSound === undefined;
   assert.deepEqual(configWrites, absolutePointer ? [[
     'writeFile', '/browser-pointer.conf', fs.readFileSync(path.join(web, 'browser-pointer.conf'), 'utf8')
@@ -358,7 +474,7 @@ async function exercise(variant, { existingSound, soundStatus = 200, sourceOverr
     assert.ok(operations.indexOf('writeFile') < operations.indexOf('callMain'));
   }
   assert.deepEqual(launches.find(call => call[0] === 'ccall'), [
-    'ccall', 'DOSBox_WasmSetHome', null, ['string'], [persistenceRoot]
+    'ccall', 'DOSBox_WasmSetHome', null, ['string'], [home]
   ]);
   assert.ok(launches.some(call => call[0] === 'chdir' && call[1] === gameRoot));
   assert.equal(launches.filter(call => call[0] === 'chmod').length,
@@ -370,39 +486,130 @@ async function exercise(variant, { existingSound, soundStatus = 200, sourceOverr
   assert.equal(moduleOptions.locateFile('/dosbox.wasm'), basePath + 'dosbox.wasm');
   assert.equal(moduleOptions.locateFile(basePath + 'dosbox.wasm'), basePath + 'dosbox.wasm');
 
-  module.FS.write({ path: `${configRoot}/dosbox-0.74-3.conf` }, new Uint8Array(4));
-  module.FS.write({ node: { path: `${gameRoot}/SAVE.DAT` } }, new Uint8Array(8));
-  module.FS.write({ path: '/tmp/not-persistent' }, new Uint8Array(2));
-  assert.equal(dirtyCount, 2 + Number(seedSound), `${variant} config and save writes mark IDBFS dirty`);
+  const configStream = { path: `${configRoot}/dosbox-0.74-3.conf` };
+  const saveStream = { path: `${gameRoot}/SAVE.DAT` };
+  const tempStream = { path: '/tmp/not-persistent' };
+  module.FS.write(configStream, new Uint8Array(4));
+  module.FS.write(saveStream, new Uint8Array(8));
+  module.FS.write(tempStream, new Uint8Array(2));
+  assert.equal(dirtyCount, 0, 'open writes cannot change IDBFS');
+  assert.match(saveStatus.textContent, /Saving/);
+  module.FS.close(tempStream);
+  module.FS.close({ path: `${gameRoot}/READONLY.DAT` });
+  saveStream.failed = true;
+  assert.throws(() => module.FS.close(saveStream), /close failed/);
+  await Promise.resolve();
+  assert.match(saveStatus.textContent, /failed/);
+  assert.equal(saveCount, 0, 'unmodified, temporary or failed closes must not commit a save');
+  saveStream.failed = false;
+  module.FS.write(saveStream, new Uint8Array(4));
+  module.FS.close(saveStream);
+  module.FS.close(configStream);
+  await Promise.resolve();
+  assert.equal(dirtyCount, 2, 'successful config and save closes mark IDBFS dirty');
+  assert.ok(saveStatus.hidden);
+  adapter.persistenceChanged({ dirty: true, lastError: 'quota' });
+  assert.match(saveStatus.textContent, /sync failed/);
+  adapter.persistenceChanged({ dirty: false });
+  assert.ok(saveStatus.hidden);
+  assert.equal(saveCount, 1, 'commit the final header and config in one sync after close');
 
-  const actions = {
-    forward: 1, backward: 1, left: 1, right: 1,
-    jump: 1, attack: 1, altAttack: 1, weapon: 1,
-    previousWeapon: 1, nextWeapon: 1, scoreboard: 1,
-    menu: 1, sprint: 1, lookX: 0.8, lookY: -0.6
-  };
-  adapter.controllerFrame({ actions, deltaMs: 20 }, context);
-  for (const code of [273, 274, 275, 276, ...expectedControllerKeys[variant]]) {
-    assert.ok(nativeInput.some(call => call[0] === 'key' && call[1] === code && call[2] === 1),
-      `${variant} controller must press SDL key ${code}`);
-  }
-  if (variant === 'simcity2000') {
-    assert.ok(nativeInput.some(call => call[0] === 'mouse' && call[1] && call[2]));
-    assert.ok(nativeInput.some(call => call[0] === 'button' && call[1] === 0 && call[2] === 1));
-    assert.ok(nativeInput.some(call => call[0] === 'button' && call[1] === 1 && call[2] === 1));
-  }
-  adapter.controllerChanged({ connected: false });
-  assert.ok(nativeInput.some(call => call[0] === 'key' && call[2] === 0),
-    `${variant} disconnect must release native held keys`);
-  if (variant === 'simcity2000') {
-    assert.ok(nativeInput.some(call => call[0] === 'button' && call[2] === 0),
-      'SimCity 2000 disconnect must release native mouse buttons');
-  }
+  checkControllerPolicy({ variant, adapter, context, nativeInput, document, documentListeners });
 
   moduleOptions.onAbort('diagnostic stop');
   if (hasMode) assert.equal(modeButton.disabled, true);
   assert.equal(adapter.readEngineState(), 'crashed');
   assert.equal(transitions.at(-1), 'crashed');
+  assert.ok(discarded, 'do not flush an aborted runtime over the last good save');
+  await assert.rejects(adapter.start(context), /Reload this game/, 'a crashed runtime cannot be reused');
+  const afterAbort = nativeInput.length;
+  adapter.controllerFrame({ actions: { forward: 1, lookX: 1, jump: 1 }, deltaMs: 16 }, context);
+  assert.equal(nativeInput.length, afterAbort, 'a crashed module cannot accept input');
+}
+
+function checkControllerPolicy({ variant, adapter, context, nativeInput, document, documentListeners }) {
+  const pad = { index: 0, id: 'DOS fixture', mapping: 'standard', axes: [0, 0, 1, -1],
+    buttons: Array.from({ length: 16 }, () => ({ value: 1, pressed: true })) };
+  let next;
+  const events = new EventTarget();
+  const pads = [pad];
+  const manager = framework.createControllerManager({
+    ...config.controller, navigatorTarget: { getGamepads: () => pads }, eventTarget: events,
+    requestAnimationFrame(callback) { next = callback; return 1; },
+    cancelAnimationFrame() { next = null; },
+    onFrame: frame => adapter.controllerFrame(frame, context),
+    onChange: change => adapter.controllerChanged(change, context),
+    now: () => 0
+  });
+  const expected = [273, 274, 275, 276, ...expectedControllerKeys[variant]].sort((a, b) => a - b);
+  const checkKeys = (start, edge) => {
+    const events = nativeInput.slice(start).filter(event => event[0] === 'key');
+    assert.ok(events.every(event => event[2] === edge));
+    assert.deepEqual(events.map(event => event[1]).sort((a, b) => a - b), expected,
+      `${variant}: exactly one native key ${edge ? 'press' : 'release'} for every mapped action`);
+    const buttons = nativeInput.slice(start).filter(event => event[0] === 'button');
+    assert.deepEqual(buttons, variant === 'simcity2000' ? [['button', 0, edge], ['button', 1, edge]] : []);
+  };
+  let start = nativeInput.length;
+  manager.start();
+  checkKeys(start, 1);
+  assert.ok(!nativeInput.slice(start).some(event => event[0] === 'mouse'), 'the initial zero-time frame must not move the cursor');
+  start = nativeInput.length;
+  next(20);
+  assert.deepEqual(nativeInput.slice(start), variant === 'simcity2000' ? [['mouse', 10, -10]] : [],
+    'a held pad must not repeat key edges');
+  start = nativeInput.length;
+  manager.select('disabled');
+  checkKeys(start, 0);
+  manager.select('auto');
+  next(40);
+  start = nativeInput.length;
+  pad.connected = false;
+  manager.refresh();
+  checkKeys(start, 0);
+  const second = { ...pad, index: 1, buttons: [{}, {}, { pressed: true, value: 1 }], axes: [], connected: true };
+  pads.push(second);
+  pad.connected = true;
+  manager.select('disabled');
+  start = nativeInput.length;
+  next(60);
+  assert.equal(nativeInput.length, start, 'both pads stay silent when disabled');
+  manager.select(manager.state().controllers.find(p => p.index === 1).key);
+  next(80);
+  events.dispatchEvent(new Event('blur'));
+  next(100);
+  assert.deepEqual(nativeInput.slice(start), [['key', 13, 1], ['key', 13, 0]],
+    'only the selected same-model pad reaches DOS and blur releases it');
+  events.dispatchEvent(new Event('focus'));
+  next(120);
+  second.connected = false;
+  next(140);
+  next(160);
+  assert.deepEqual(nativeInput.slice(start + 2), [['key', 13, 1], ['key', 13, 0]],
+    'disconnecting a selected pad must not hand control to another held device');
+  manager.stop();
+  pad.connected = true;
+  const button = index => framework.normalizeWasdMouseController({ buttons: { [index]: { value: 1 } } });
+  const frame = actions => adapter.controllerFrame({ actions, deltaMs: 20 }, context);
+  start = nativeInput.length;
+  frame(button(2));
+  frame({});
+  assert.deepEqual(nativeInput.slice(start), [['key', 13, 1], ['key', 13, 0]], `${variant}: X must accept a native menu choice`);
+  if (variant === 'nfs') {
+    start = nativeInput.length;
+    frame(button(5)); frame({}); frame(button(4)); frame({});
+    frame(button(7)); frame({ forward: 0.5 }); frame({ forward: 0.3 });
+    frame(button(6)); frame({});
+    assert.deepEqual(nativeInput.slice(start), [97, 122, 273, 274].flatMap(code =>
+      [['key', code, 1], ['key', code, 0]]), 'shift in both directions, throttle, brake and release hysteresis');
+  }
+  start = nativeInput.length;
+  frame({ right: 1 });
+  document.visibilityState = 'hidden';
+  documentListeners.get('visibilitychange')();
+  frame({ right: 1 });
+  assert.deepEqual(nativeInput.slice(start), [['key', 275, 1], ['key', 275, 0]], 'hiding a game must release held inputs');
+  document.visibilityState = 'visible';
 }
 
 function checkKeyboardPolicy({ variant, adapter, context, canvasListeners, documentListeners, windowListeners,
@@ -520,11 +727,29 @@ function checkKeyboardPolicy({ variant, adapter, context, canvasListeners, docum
 }
 
 if (require.main === module) (async () => {
-  for (const variant of Object.keys(config.variants)) await exercise(variant);
+  const { adapterForImage } = require('./adapter-for-image');
+  const suite = fs.readFileSync(path.join(__dirname, '../web/game-adapter.js'), 'utf8');
+  const common = adapterForImage(suite, 'jill1');
+  assert.notEqual(common, suite);
+  assert.ok(source === common || source === suite, 'tested adapter must match the source or a standalone package');
+  assert.doesNotMatch(common, /watchNfsSurface|stopSurfaceWatch|surfaceUnlockUntil/);
+  assert.equal(adapterForImage(suite, 'suite'), suite);
+  assert.throws(() => adapterForImage(suite, 'typo'), /Unknown DOSBox variant/);
+  assert.throws(() => adapterForImage(common, 'nfs'), /Unexpected DOSBox adapter/);
+  assert.throws(() => adapterForImage(suite.replace('function watchNfsSurface', 'function changed'), 'jazz'),
+    /Review changes/);
+  for (const variant of Object.keys(config.variants)) {
+    const packaged = adapterForImage(suite, variant);
+    assert.equal(packaged, variant === 'nfs' ? suite : common, variant);
+    await exercise(variant, { sourceOverride: packaged });
+  }
   for (const variant of Object.keys(config.variants)) await exercise(variant, { basePath: `/${variant}/` });
   await exercise('gta', { existingSound: 'DEVICE None\nDRIVER NULL\n' });
   await exercise('gta', { existingSound: '' });
   await exercise('gta', { soundStatus: 503 });
+  for (const variant of Object.keys(config.variants)) {
+    for (const terminal of ['abort', 'trap', 'empty']) await exercise(variant, { terminal });
+  }
   for (const [name, original, replacement, expected] of [
     ['missing movement translation', 'runtime.wasd ? (wasdKeys[event.code] || original) : original',
       'original', /WASD mode must send native arrow keys/],
@@ -539,11 +764,11 @@ if (require.main === module) (async () => {
     assert.notEqual(changed, source, `${name}: negative control must alter the real adapter`);
     await assert.rejects(exercise('jill1', { sourceOverride: changed }), expected, name);
   }
-  const oldRepeat = source.replace('if (!original || !runtime.started) return;',
-    'if (!original || !runtime.started || (pressed && event.repeat)) return;');
+  const oldRepeat = source.replace("if (!original || runtime.state !== 'guest-running') return;",
+    "if (!original || runtime.state !== 'guest-running' || (pressed && event.repeat)) return;");
   assert.notEqual(oldRepeat, source);
   await assert.rejects(exercise('jill1', { sourceOverride: oldRepeat }), /must not fall through to SDL/);
-  console.log('DOSBox adapter persistence, controller, loading, gameplay, abort, display, and PWA contracts passed for 9 variants');
+  console.log('DOSBox adapter persistence, controller, loading, guest state, audio, abort, display, and PWA contracts passed for 9 variants');
   console.log('WASD/typing policy, physical/controller ownership, focus/repeat cleanup and 5 negative controls passed');
 })().catch(error => {
   console.error(error);

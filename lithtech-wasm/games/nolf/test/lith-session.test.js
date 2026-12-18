@@ -2,11 +2,12 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
-const data = path.join(root, '..', 'data', 'nolf', 'game');
+const data = process.env.WASM_GAME_DATA_ROOT || path.join(root, '..', 'data', 'nolf', 'game');
 const build = path.join(root, 'build-host');
 const cli = path.join(build, 'nolf_lith_cli');
 
@@ -18,8 +19,8 @@ function run(cmd, args) {
   return result;
 }
 
-function scenario(name) {
-  const result = spawnSync(cli, [data, name], { encoding: 'utf8' });
+function scenario(name, ...extra) {
+  const result = spawnSync(cli, [data, name, ...extra], { encoding: 'utf8' });
   process.stdout.write(result.stdout || '');
   process.stderr.write(result.stderr || '');
   assert.equal(result.status, 0, `${name}: ${result.stderr}`);
@@ -27,12 +28,13 @@ function scenario(name) {
 }
 
 if (!fs.existsSync(data)) {
+  assert.ok(!process.env.WASM_GAME_DATA_ROOT, 'Missing NOLF data directory: ' + data);
   process.stdout.write('lith session skipped (no owner data)\n');
   process.exit(0);
 }
 
 run('cmake', ['-S', path.join(root, 'native'), '-B', build]);
-run('cmake', ['--build', build, '--target', 'nolf_lith_cli', '-j']);
+run('cmake', ['--build', build, '--target', 'nolf_lith_cli', '--parallel', '1']);
 
 scenario('render');
 const menu = scenario('menu');
@@ -44,4 +46,11 @@ assert.doesNotMatch(menu, /level=\s*$/);
 scenario('main');
 scenario('single');
 scenario('play');
+assert.match(scenario('worlds'), /worlds loaded=102 nonuniform=102 movable=102/);
+const dir = fs.mkdtempSync(path.join(os.tmpdir(),'nolf-'));
+try {
+  scenario('traverse', path.join(dir,'session.view'));
+} finally {
+  fs.rmSync(dir,{recursive:true, force:true});
+}
 process.stdout.write('lith session ok\n');

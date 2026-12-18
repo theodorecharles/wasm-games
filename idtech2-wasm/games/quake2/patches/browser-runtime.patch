@@ -1,0 +1,141 @@
+--- a/src/client/input/sdl2.c
++++ b/src/client/input/sdl2.c
+@@ -96,10 +96,18 @@
+ // IN_Update() called at the beginning of a frame to the
+ // actual movement functions called at a later time.
+ static float mouse_x, mouse_y;
++static float old_mouse_x, old_mouse_y;
+ static int joystick_left_x, joystick_left_y, joystick_right_x, joystick_right_y;
+ static qboolean mlooking;
+ 
+ #ifdef YQ2_WEB
++extern qboolean q2web_input_captured;
++void Q2Web_ClearMouse(void)
++{
++	mouse_x = mouse_y = old_mouse_x = old_mouse_y = 0;
++	SDL_FlushEvent(SDL_MOUSEMOTION);
++}
++
+ EMSCRIPTEN_KEEPALIVE void
+ Q2Web_ControllerLook(float x, float y)
+ {
+@@ -904,6 +912,10 @@
+ 				break;
+ 
+ 			case SDL_MOUSEMOTION:
++#ifdef YQ2_WEB
++				if (!q2web_input_captured)
++					break;
++#endif
+ 				if (cls.key_dest == key_game && (int) cl_paused->value == 0)
+ 				{
+ 					mouse_x += event.motion.xrel;
+@@ -1771,9 +1783,6 @@
+ void
+ IN_Move(usercmd_t *cmd)
+ {
+-	static float old_mouse_x;
+-	static float old_mouse_y;
+-
+ 	if (m_filter->value)
+ 	{
+ 		if ((mouse_x > 1) || (mouse_x < -1))
+--- a/src/client/refresh/gl3/gl3_sdl.c
++++ b/src/client/refresh/gl3/gl3_sdl.c
+@@ -115,6 +115,10 @@
+ void GL3_SwapWindow(void)
+ {
+ 	SDL_GL_SwapWindow(window);
++#ifdef __EMSCRIPTEN__
++	extern unsigned int q2web_presented_frames;
++	q2web_presented_frames++;
++#endif
+ }
+ 
+ /*
+--- a/src/backends/web/main.c
++++ b/src/backends/web/main.c
+@@ -139,6 +139,9 @@
+ EMSCRIPTEN_KEEPALIVE void
+ Q2Web_SetInputCaptured(int captured)
+ {
++	extern void Q2Web_ClearMouse(void);
++	if (q2web_input_captured != !!captured)
++		Q2Web_ClearMouse();
+ 	q2web_input_captured = captured ? true : false;
+ 	if (!q2web_input_captured)
+ 	{
+@@ -305,6 +308,21 @@
+ 	return (int)(cl.refdef.viewangles[YAW] * 100.0f);
+ }
+ 
++unsigned int q2web_presented_frames;
++
++EMSCRIPTEN_KEEPALIVE unsigned int
++Q2Web_PresentedFrames(void)
++{
++	return q2web_presented_frames;
++}
++
++EMSCRIPTEN_KEEPALIVE void
++Q2Web_SetFrameRate(int fps)
++{
++	if (fps == 30 || fps == 60 || fps == 120)
++		Cvar_SetValue("vid_maxfps", fps);
++}
++
+ EMSCRIPTEN_KEEPALIVE void
+ Q2Web_ApplyQuality(int level)
+ {
+@@ -323,27 +341,27 @@
+ 	Cvar_SetValue("r_anisotropic", level == 0 ? 2 : (level == 1 ? 8 : 16));
+ }
+ 
+-EMSCRIPTEN_KEEPALIVE void
++EMSCRIPTEN_KEEPALIVE int
+ Q2Web_ResizeViewport(int width, int height)
+ {
+ 	if (!q2web_started || width < 320 || height < 200 || width > 8192 || height > 8192)
+ 	{
+-		return;
+-	}
+-	if ((int)Cvar_VariableValue("r_customwidth") == width &&
+-		(int)Cvar_VariableValue("r_customheight") == height)
+-	{
+-		return;
++		return 0;
++	}
++	if (viddef.width == width && viddef.height == height)
++	{
++		return 1;
++	}
++	if (!GLimp_ResizeWebViewport(width, height))
++	{
++		return 0;
+ 	}
+ 	Cvar_SetValue("r_mode", -1);
+ 	Cvar_SetValue("r_customwidth", width);
+ 	Cvar_SetValue("r_customheight", height);
+-	if (!GLimp_ResizeWebViewport(width, height))
+-	{
+-		return;
+-	}
+ 	cl.force_refdef = true;
+ 	Com_Printf("[quake2-wasm] browser viewport: %dx%d\n", width, height);
++	return 1;
+ }
+ 
+ int
+--- a/src/client/vid/glimp_sdl2.c
++++ b/src/client/vid/glimp_sdl2.c
+@@ -749,6 +749,10 @@
+ 	}
+ 
+ 	SDL_SetWindowSize(window, width, height);
++	int w, h;
++	SDL_GetWindowSize(window, &w, &h);
++	if (w != width || h != height)
++		return false;
+ 	viddef.width = width;
+ 	viddef.height = height;
+ 	vid.width = width;

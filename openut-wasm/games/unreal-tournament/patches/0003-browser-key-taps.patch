@@ -1,0 +1,39 @@
+diff --git a/SurrealWidgets/src/window/sdl2/sdl2_display_window.cpp b/SurrealWidgets/src/window/sdl2/sdl2_display_window.cpp
+index d5dde18..d52f6ba 100644
+--- a/SurrealWidgets/src/window/sdl2/sdl2_display_window.cpp
++++ b/SurrealWidgets/src/window/sdl2/sdl2_display_window.cpp
+@@ -444,9 +444,34 @@ void SDL2DisplayWindow::SetClipboardText(const std::string& text)
+ 
+ void SDL2DisplayWindow::ProcessEvents()
+ {
++#ifdef __EMSCRIPTEN__
++	// Both edges of a short browser key tap can arrive between game frames.
++	// Let gameplay consume its press once before dispatching the release.
++	static std::unordered_map<Uint64, SDL_Event> pendingReleases;
++	auto releases = std::move(pendingReleases);
++	pendingReleases.clear();
++	for (const auto& release : releases) DispatchEvent(release.second);
++	std::unordered_map<Uint64, bool> pressedThisPoll;
++#endif
+ 	SDL_Event event;
+ 	while (SDL_PollEvent(&event) != 0)
+ 	{
++#ifdef __EMSCRIPTEN__
++		if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP)
++		{
++			Uint64 key = (Uint64(event.key.windowID) << 32) | Uint32(event.key.keysym.scancode);
++			if (event.type == SDL_KEYDOWN)
++			{
++				pressedThisPoll[key] = true;
++				pendingReleases.erase(key); // A new press supersedes an earlier tap.
++			}
++			else if (pressedThisPoll.count(key))
++			{
++				pendingReleases[key] = event;
++				continue;
++			}
++		}
++#endif
+ 		DispatchEvent(event);
+ 	}
+ }

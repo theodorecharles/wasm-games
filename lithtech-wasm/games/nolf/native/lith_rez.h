@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -27,6 +28,7 @@ class LithRez {
       close();
       archives_ = std::move(other.archives_);
       items_ = std::move(other.items_);
+      index_ = std::move(other.index_);
       other.archives_.clear();
     }
     return *this;
@@ -55,4 +57,5 @@ class LithRez {
 
   std::vector<Archive> archives_;
   std::vector<Item> items_;
+  std::unordered_map<std::string, size_t> index_;
 };

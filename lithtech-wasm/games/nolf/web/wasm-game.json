@@ -2,7 +2,7 @@
   "id": "nolf-wasm",
   "title": "No One Lives Forever",
   "kicker": "LithTech 2.1",
-  "description": "The Operative: No One Lives Forever, built from the official 1.003 game source.",
+  "description": "Development build for exploring the original GOTY level data. Campaign scripting and characters require the LithTech 2.1 runtime.",
   "provisioningText": "Provide the GOTY disc archives NOLF.REZ, NOLF2.REZ, NOLFGOTY.REZ, nolfu003.rez, and NOLFCRES003.REZ.",
   "icon": "/icon.svg",
   "background": "/icon.svg",
@@ -10,13 +10,24 @@
   "displayMode": "4:3",
   "menuCursor": "browser",
   "nativeManaged": false,
-  "syncBackbuffer": true,
+  "syncBackbuffer": false,
+  "pointerWidth": 640,
+  "pointerHeight": 480,
+  "pointerFit": "contain",
   "pointerLock": true,
   "fullscreen": true,
   "identity": false,
-  "graphics": false,
+  "graphics": true,
+  "profiles": [
+    {"value":"full","label":"Full (640 × 480)"},
+    {"value":"fast","label":"Fast (320 × 240)"}
+  ],
+  "defaultProfile": "full",
+  "fpsTargets": [30,60,120],
+  "defaultFps": 60,
+  "dynamicQuality": false,
   "controller": {
-    "mode": "disabled"
+    "mode": "wasdMouse"
   },
   "persistence": {
     "root": "/save/{variant}",

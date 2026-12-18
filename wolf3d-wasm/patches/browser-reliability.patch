@@ -1,0 +1,712 @@
+diff --git a/id_in.cpp b/id_in.cpp
+--- a/id_in.cpp
++++ b/id_in.cpp
+@@ -107,12 +107,39 @@
+ 
+ extern "C" EMSCRIPTEN_KEEPALIVE void WolfWasm_BrowserOpenMenu()
+ {
+-    if (WolfWasmRuntimeState == 2)
+-    {
+-        WolfWasmRuntimeState = 4;
+-        LastScan = sc_Escape;
+-        Keyboard[sc_Escape] = true;
+-    }
++    int state = 2;
++    if (WolfWasmRuntimeState.compare_exchange_strong(state, 4))
++        WolfWebOpenMenu = true;
++}
++
++// Only the game worker mutates Keyboard and LastScan. Keep independent held
++// state for SDL and the browser pad so releasing one cannot clear the other.
++static bool WebPhysical[SDLK_LAST] = {}, WebPadHeld[SDLK_LAST] = {};
++static std::atomic<unsigned char> WebMenuEvents[SDLK_LAST] = {};
++static std::atomic<bool> WebKeysChanged(false);
++
++static void WolfWebPumpKeys()
++{
++    if (!WebKeysChanged.exchange(false)) return;
++    for (int key = 1; key < SDLK_LAST; ++key)
++    {
++        unsigned flags = WebMenuEvents[key].load();
++        if (!flags && !WebPadHeld[key]) continue;
++        flags = WebMenuEvents[key].fetch_and(1);
++        WebPadHeld[key] = flags != 0;
++        Keyboard[key] = WebPadHeld[key] || WebPhysical[key];
++        if (flags & 2) LastScan = key;
++        if (flags == 2) WebKeysChanged = true; // tap fully between polls
++        if (!Keyboard[key] && LastScan == key) LastScan = sc_None;
++    }
++}
++
++static void WolfWebResetKeys()
++{
++    memset(WebPhysical, 0, sizeof(WebPhysical));
++    memset(WebPadHeld, 0, sizeof(WebPadHeld));
++    WebKeysChanged = false;
++    for (int key = 1; key < SDLK_LAST; ++key) WebMenuEvents[key] = 0;
+ }
+ 
+ extern "C" EMSCRIPTEN_KEEPALIVE void WolfWasm_BrowserControllerKey(int keycode, int pressed)
+@@ -132,11 +159,10 @@
+     }
+     if (keycode <= sc_None || keycode >= SDLK_LAST)
+         return;
+-    Keyboard[keycode] = pressed != 0;
+-    if (pressed)
+-        LastScan = keycode;
+-    else if (LastScan == keycode)
+-        LastScan = sc_None;
++    if (pressed > 0) WebMenuEvents[keycode].fetch_or(3);
++    else if (pressed < 0) WebMenuEvents[keycode] = 0; // disconnect
++    else WebMenuEvents[keycode].fetch_and(2);
++    WebKeysChanged = true;
+ }
+ 
+ extern "C" EMSCRIPTEN_KEEPALIVE void WolfWasm_BrowserControllerMouse(int dx, int dy)
+@@ -398,6 +424,7 @@
+             {
+                 Keyboard[LastScan] = 1;
+ #ifdef WOLF4SDL_WEB
++                WebPhysical[LastScan] = true;
+                 if (WolfWasmRuntimeState == 2)
+                 {
+                     WebGameplayKeyPressed[LastScan] = true;
+@@ -432,7 +459,14 @@
+             }
+ 
+             if(key >= 0 && key<SDLK_LAST)
++#ifdef WOLF4SDL_WEB
++            {
++                WebPhysical[key] = false;
++                Keyboard[key] = WebPadHeld[key];
++            }
++#else
+                 Keyboard[key] = 0;
++#endif
+             break;
+         }
+ 
+@@ -509,6 +543,7 @@
+ {
+     SDL_Event event;
+ #ifdef WOLF4SDL_WEB
++    WolfWebPumpKeys();
+     if(!SDL_PollEvent(&event)) return;
+ #else
+     if(!SDL_WaitEvent(&event)) return;
+@@ -523,6 +558,9 @@
+ void IN_ProcessEvents()
+ {
+     SDL_Event event;
++#ifdef WOLF4SDL_WEB
++    WolfWebPumpKeys();
++#endif
+ 
+     while (SDL_PollEvent(&event))
+     {
+@@ -615,6 +653,7 @@
+ 	LastASCII = key_None;
+ 	memset ((void *) Keyboard,0,sizeof(Keyboard));
+ #ifdef WOLF4SDL_WEB
++    WolfWebResetKeys();
+     memset(WebGameplayKeyPressed, 0, sizeof(WebGameplayKeyPressed));
+     WebGameplayMousePressed = 0;
+ #endif
+diff --git a/id_vl.cpp b/id_vl.cpp
+--- a/id_vl.cpp
++++ b/id_vl.cpp
+@@ -136,6 +136,9 @@
+     {
+         printf("Unable to set %ix%ix%i video mode: %s\n", screenWidth,
+             screenHeight, screenBits, SDL_GetError());
++#ifdef WOLF4SDL_WEB
++        WolfWasmRuntimeState = 7;
++#endif
+         exit(1);
+     }
+     if((screen->flags & SDL_DOUBLEBUF) != SDL_DOUBLEBUF)
+@@ -154,6 +157,9 @@
+     if(!screenBuffer)
+     {
+         printf("Unable to create screen buffer surface: %s\n", SDL_GetError());
++#ifdef WOLF4SDL_WEB
++        WolfWasmRuntimeState = 7;
++#endif
+         exit(1);
+     }
+     SDL_SetColors(screenBuffer, gamepal, 0, 256);
+diff --git a/wl_def.h b/wl_def.h
+--- a/wl_def.h
++++ b/wl_def.h
+@@ -920,6 +920,9 @@
+ extern  boolean  startgame;
+ #ifdef WOLF4SDL_WEB
+ extern std::atomic<int> WolfWasmRuntimeState;
++extern std::atomic<bool> WolfWebOpenMenu;
++bool WolfWebCommit(const char *temp, const char *path);
++bool WolfWebCheckSlot(FILE *file, char *name);
+ #endif
+ extern  char     str[80];
+ extern  char     configdir[256];
+diff --git a/wl_draw.cpp b/wl_draw.cpp
+--- a/wl_draw.cpp
++++ b/wl_draw.cpp
+@@ -6,6 +6,44 @@
+ #include "wl_cloudsky.h"
+ #include "wl_atmos.h"
+ #include "wl_shade.h"
++
++#ifdef WOLF4SDL_WEB
++#include <emscripten/emscripten.h>
++// Keep all simulation, visibility and AI updates on Wolf's 70 Hz clock.
++// Only throttle the final software surface copy to the browser.
++static std::atomic<int> WolfWebFps(70);
++static std::atomic<uint32_t> WolfWebPresents(0);
++
++extern "C" EMSCRIPTEN_KEEPALIVE int WolfWasm_BrowserFrameRate(int value)
++{
++    if (value == 30 || value == 35 || value == 60 || value == 70) WolfWebFps = value;
++    return WolfWebFps;
++}
++
++extern "C" EMSCRIPTEN_KEEPALIVE uint32_t WolfWasm_BrowserPresentedFrames()
++{
++    return WolfWebPresents;
++}
++
++static bool WolfWebPresentDue(uint32_t now, bool gameplay)
++{
++    static uint32_t last = 0, phase = 0;
++    static int previous = 0;
++    const int rate = WolfWebFps;
++    const uint32_t elapsed = now - last;
++    last = now;
++    if (!gameplay || rate == 70 || previous != rate || elapsed > 250)
++    {
++        previous = gameplay ? rate : 0;
++        phase = 0;
++        return true;
++    }
++    phase += elapsed * rate;
++    if (phase < 1000) return false;
++    phase %= 1000;
++    return true;
++}
++#endif
+ 
+ /*
+ =============================================================================
+@@ -1628,8 +1666,16 @@
+             US_Print(" fps");
+         }
+ #endif
++#ifdef WOLF4SDL_WEB
++        if (WolfWebPresentDue(SDL_GetTicks(), WolfWasmRuntimeState == 2 && !screenfaded))
++        {
++            if (!SDL_BlitSurface(screenBuffer, NULL, screen, NULL) && !SDL_Flip(screen))
++                ++WolfWebPresents;
++        }
++#else
+         SDL_BlitSurface(screenBuffer, NULL, screen, NULL);
+         SDL_Flip(screen);
++#endif
+     }
+ 
+ #ifndef REMDEBUG
+diff --git a/wl_game.cpp b/wl_game.cpp
+--- a/wl_game.cpp
++++ b/wl_game.cpp
+@@ -1386,6 +1386,9 @@
+         if(!died || viewsize != 21) DrawScore();
+ 
+         startgame = false;
++#ifdef WOLF4SDL_WEB
++        WolfWasmRuntimeState = 5;
++#endif
+         if (!loadedgame)
+             SetupGameLevel ();
+ 
+@@ -1423,6 +1426,9 @@
+ #ifdef SPEAR
+         if (spearflag)
+         {
++#ifdef WOLF4SDL_WEB
++            WolfWasmRuntimeState = 5;
++#endif
+             SD_StopSound();
+             SD_PlaySound(GETSPEARSND);
+             if (DigiMode != sds_Off)
+diff --git a/wl_inter.cpp b/wl_inter.cpp
+--- a/wl_inter.cpp
++++ b/wl_inter.cpp
+@@ -893,8 +893,16 @@
+ 
+     lastBreathTime = GetTimeCount();
+     IN_StartAck ();
++#ifdef WOLF4SDL_WEB
++    // Only the final level summary accepts a click or Enter to continue.
++    WolfWasmRuntimeState = 9;
++    while (WolfWasmRuntimeState == 9 && !IN_CheckAck ())
++        BJ_Breathe ();
++    WolfWasmRuntimeState = 5;
++#else
+     while (!IN_CheckAck ())
+         BJ_Breathe ();
++#endif
+ 
+ //
+ // done
+diff --git a/wl_main.cpp b/wl_main.cpp
+--- a/wl_main.cpp
++++ b/wl_main.cpp
+@@ -75,7 +75,16 @@
+ #ifdef WOLF4SDL_WEB
+ #include <emscripten/emscripten.h>
+ std::atomic<int> WolfWasmRuntimeState(0);
++std::atomic<bool> WolfWebOpenMenu(false);
+ extern bool WolfWebMenuLaunching();
++
++// The UI only requests capture for a confirmed continuation. Ordinary pause
++// menus and intermediate statistics screens must keep their cursor.
++extern "C" EMSCRIPTEN_KEEPALIVE int WolfWasm_BrowserContinue()
++{
++    int state = WolfWasmRuntimeState.load();
++    return (state == 8 || state == 9) && WolfWasmRuntimeState.compare_exchange_strong(state, 5);
++}
+ 
+ extern "C" EMSCRIPTEN_KEEPALIVE int WolfWasm_BrowserRuntimeState()
+ {
+@@ -320,6 +329,26 @@
+ ====================
+ */
+ 
++#ifdef WOLF4SDL_WEB
++// The engine runs on the proxy worker. The main thread owns the filesystem
++// and the framework mount. Keep the worker here until the IDBFS transaction
++// completes, without blocking browser input or the storage event loop.
++bool WolfWebCommit(const char *temp, const char *path)
++{
++    int result = MAIN_THREAD_EM_ASM_INT({
++        return Module['wolfCommit'](UTF8ToString($0), UTF8ToString($1));
++    }, temp, path);
++    while (!result)
++    {
++        SDL_Delay(10);
++        result = MAIN_THREAD_EM_ASM_INT({ return Module['wolfCommitResult']; });
++    }
++    return result == 1;
++}
++
++bool WolfWebConfigFailed = false;
++#endif
++
+ void WriteConfig(void)
+ {
+     char configpath[300];
+@@ -333,11 +362,14 @@
+     else
+         strcpy(configpath, configname);
+ 
+-    const int file = open(configpath, O_CREAT | O_WRONLY | O_BINARY
+-#ifdef WOLF4SDL_WEB
+-        | O_TRUNC
+-#endif
+-        , 0644);
++#ifdef WOLF4SDL_WEB
++    char temp[320];
++    snprintf(temp, sizeof(temp), "%s.pending", configpath);
++    WolfWebConfigFailed = true;
++    const int file = open(temp, O_CREAT | O_WRONLY | O_BINARY | O_TRUNC, 0644);
++#else
++    const int file = open(configpath, O_CREAT | O_WRONLY | O_BINARY, 0644);
++#endif
+     if (file != -1)
+     {
+         word tmp=0xfefa;
+@@ -366,9 +398,17 @@
+         write(file,&mouseadjustment,sizeof(mouseadjustment));
+ #ifdef WOLF4SDL_WEB
+         write(file,&WolfWebConfigVersion,sizeof(WolfWebConfigVersion));
+-#endif
+-
++        const off_t expected = sizeof(tmp) + sizeof(HighScore)*MaxScores +
++            sizeof(SoundMode) + sizeof(MusicMode) + sizeof(DigiMode) + 4*sizeof(boolean) +
++            sizeof(int) + sizeof(dirscan) + sizeof(buttonscan) + sizeof(buttonmouse) +
++            sizeof(buttonjoy) + sizeof(viewsize) + sizeof(mouseadjustment) + sizeof(WolfWebConfigVersion);
++        const bool complete = lseek(file, 0, SEEK_END) == expected;
++        if (close(file) == 0 && complete && WolfWebCommit(temp, configpath))
++            WolfWebConfigFailed = false;
++        else unlink(temp);
++#else
+         close(file);
++#endif
+     }
+ #ifdef _arch_dreamcast
+     DC_SaveToVMU(configname, NULL);
+@@ -426,6 +466,61 @@
+     return checksum;
+ }
+ 
++#ifdef WOLF4SDL_WEB
++// Validate the original on-disk record before LoadTheGame mutates live state.
++// Object lists are variable length and end with an explicit sentinel. Match
++// the writer's checksum boundaries, including the fields it excludes.
++bool WolfWebCheckSlot(FILE *file, char *name)
++{
++    char title[32];
++    if (!file || fseek(file, 0, SEEK_SET) || fread(title, 1, sizeof(title), file) != sizeof(title) ||
++        !memchr(title, 0, sizeof(title))) return false;
++    int32_t sum = 0;
++    auto record = [&](size_t length) -> bool {
++        byte buf[512], last = 0;
++        bool first = true;
++        while (length)
++        {
++            size_t n = length > sizeof(buf) ? sizeof(buf) : length;
++            if (fread(buf, 1, n, file) != n) return false;
++            if (!first) sum += last ^ buf[0];
++            sum = DoChecksum(buf, n, sum);
++            last = buf[n-1];
++            first = false;
++            length -= n;
++        }
++        return true;
++    };
++    if (!record(sizeof(gamestate)) || !record(sizeof(LRstruct)*LRpack) ||
++        !record(sizeof(tilemap))) return false;
++    for (int n=0; n<MAPSIZE*MAPSIZE; ++n)
++        if (!record(sizeof(word))) return false;
++    if (fseek(file, sizeof(areaconnect)+sizeof(areabyplayer)+sizeof(objtype), SEEK_CUR))
++        return false;
++    objtype object, marker = {};
++    marker.active = ac_badobject;
++    for (int count=0; ; ++count)
++    {
++        if (count >= MAXACTORS || fread(&object, sizeof(object), 1, file) != 1) return false;
++        if (!memcmp(&object.active, &marker.active, sizeof(marker.active))) break;
++    }
++    word stats;
++    if (fread(&stats, sizeof(stats), 1, file) != 1 || stats > MAXSTATS) return false;
++    sum = DoChecksum((byte *)&stats, sizeof(stats), sum);
++    for (int n=0; n<MAXSTATS; ++n)
++        if (!record(sizeof(statobj_t))) return false;
++    int32_t saved;
++    int offset;
++    if (!record(sizeof(doorposition)) || !record(sizeof(doorobjlist)) ||
++        !record(sizeof(pwallstate)) || !record(sizeof(pwalltile)) ||
++        !record(sizeof(pwallx)) || !record(sizeof(pwally)) ||
++        !record(sizeof(pwalldir)) || !record(sizeof(pwallpos)) ||
++        fread(&saved, sizeof(saved), 1, file) != 1 || saved != sum ||
++        fread(&offset, sizeof(offset), 1, file) != 1 || fseek(file, 32, SEEK_SET)) return false;
++    if (name) memcpy(name, title, sizeof(title));
++    return true;
++}
++#endif
+ 
+ /*
+ ==================
+@@ -1631,7 +1726,7 @@
+ #ifdef WOLF4SDL_WEB
+     // EXIT_RUNTIME=0 keeps the page alive after the proxied game thread
+     // exits. Report a finished config write separately from an engine error.
+-    WolfWasmRuntimeState = *error ? 7 : 6;
++    WolfWasmRuntimeState = *error || WolfWebConfigFailed ? 7 : 6;
+ #endif
+     if (error && *error)
+     {
+@@ -2098,6 +2193,9 @@
+ #endif
+             , defaultSampleRate
+         );
++#ifdef WOLF4SDL_WEB
++        WolfWasmRuntimeState = 7;
++#endif
+         exit(1);
+     }
+ 
+@@ -2128,6 +2226,9 @@
+     if(datadir[0] && chdir(datadir) != 0)
+     {
+         printf("Could not change to data directory %s\n", datadir);
++#ifdef WOLF4SDL_WEB
++        WolfWasmRuntimeState = 7;
++#endif
+         return 1;
+     }
+ 
+diff --git a/wl_menu.cpp b/wl_menu.cpp
+--- a/wl_menu.cpp
++++ b/wl_menu.cpp
+@@ -52,7 +52,13 @@
+     // A tab reload need not pass through native Quit. Write at accepted menu
+     // changes so the framework's tracked FS writes can reach IndexedDB early.
+     extern void WriteConfig(void);
++    extern bool WolfWebConfigFailed;
+     WriteConfig();
++    if (WolfWebConfigFailed)
++    {
++        Message("Could not save settings.\nCheck browser storage.");
++        IN_Ack();
++    }
+ #endif
+ }
+ 
+@@ -306,6 +312,9 @@
+ 
+ 
+ static int SaveGamesAvail[10];
++#ifdef WOLF4SDL_WEB
++static bool WebInvalidSlot[10];
++#endif
+ static int StartGame;
+ static int SoundStatus = 1;
+ static int pickquick;
+@@ -1565,7 +1574,17 @@
+                 strcpy(loadpath, name);
+ 
+             file = fopen (loadpath, "rb");
++#ifdef WOLF4SDL_WEB
++            if (!WolfWebCheckSlot(file, NULL))
++            {
++                if (file) fclose(file);
++                SaveGamesAvail[which] = 0;
++                WebInvalidSlot[which] = true;
++                return 0;
++            }
++#else
+             fseek (file, 32, SEEK_SET);
++#endif
+             loadedgame = true;
+             LoadTheGame (file, 0, 0);
+             loadedgame = false;
+@@ -1616,7 +1635,18 @@
+                 strcpy(loadpath, name);
+ 
+             file = fopen (loadpath, "rb");
++#ifdef WOLF4SDL_WEB
++            if (!WolfWebCheckSlot(file, NULL))
++            {
++                if (file) fclose(file);
++                SaveGamesAvail[which] = 0;
++                WebInvalidSlot[which] = true;
++                DrawLoadSaveScreen(0);
++                continue;
++            }
++#else
+             fseek (file, 32, SEEK_SET);
++#endif
+ 
+             DrawLSAction (0);
+             loadedgame = true;
+@@ -1720,12 +1750,36 @@
+ 
+     if (SaveGamesAvail[w])
+         US_Print (SaveGameNames[w]);
++#ifdef WOLF4SDL_WEB
++    else if (WebInvalidSlot[w])
++        US_Print ("Unavailable");
++#endif
+     else
+         US_Print ("      - " STR_EMPTY " -");
+ 
+     fontnumber = 1;
+ }
+ 
++#ifdef WOLF4SDL_WEB
++static bool WolfWebSaveSlot(const char *path, const char *title, int x, int y)
++{
++    char temp[320], header[32] = {};
++    snprintf(temp, sizeof(temp), "%s.pending", path);
++    snprintf(header, sizeof(header), "%s", title);
++    FILE *file = fopen(temp, "w+b");
++    if (file)
++    {
++        const bool complete = fwrite(header, 1, sizeof(header), file) == sizeof(header) &&
++            SaveTheGame(file, x, y) && !ferror(file) && fflush(file) == 0 &&
++            WolfWebCheckSlot(file, NULL);
++        if (fclose(file) == 0 && complete && WolfWebCommit(temp, path)) return true;
++        unlink(temp);
++    }
++    Message("Could not save game.\nCheck browser storage.");
++    IN_Ack();
++    return false;
++}
++#endif
+ 
+ ////////////////////////////////////////////////////////////////////
+ //
+@@ -1759,6 +1813,9 @@
+             else
+                 strcpy(savepath, name);
+ 
++#ifdef WOLF4SDL_WEB
++            return WolfWebSaveSlot(savepath, SaveGameNames[which], 0, 0);
++#else
+             unlink (savepath);
+             file = fopen (savepath, "wb");
+ 
+@@ -1774,6 +1831,7 @@
+ #endif
+ 
+             return 1;
++#endif
+         }
+     }
+ 
+@@ -1793,6 +1851,15 @@
+             //
+             // OVERWRITE EXISTING SAVEGAME?
+             //
++#ifdef WOLF4SDL_WEB
++            if (WebInvalidSlot[which])
++            {
++                Message("Cannot read this save.\nChoose another slot.");
++                IN_Ack();
++                DrawLoadSaveScreen(1);
++                continue;
++            }
++#endif
+             if (SaveGamesAvail[which])
+             {
+ #ifdef JAPAN
+@@ -1827,14 +1894,19 @@
+                 (LSM_X + LSItems.indent + 2, LSM_Y + which * 13 + 1, input, input, true, 31,
+                  LSM_W - LSItems.indent - 30))
+             {
+-                SaveGamesAvail[which] = 1;
+-                strcpy (&SaveGameNames[which][0], input);
+-
+                 if(configdir[0])
+                     snprintf(savepath, sizeof(savepath), "%s/%s", configdir, name);
+                 else
+                     strcpy(savepath, name);
+ 
++#ifdef WOLF4SDL_WEB
++                DrawLSAction (1);
++                if (!WolfWebSaveSlot(savepath, input, LSA_X + 8, LSA_Y + 5))
++                {
++                    DrawLoadSaveScreen(1);
++                    continue;
++                }
++#else
+                 unlink (savepath);
+                 file = fopen (savepath, "wb");
+                 fwrite (input, 32, 1, file);
+@@ -1848,7 +1920,9 @@
+ #ifdef _arch_dreamcast
+                 DC_SaveToVMU(name, input);
+ #endif
+-
++#endif
++                SaveGamesAvail[which] = 1;
++                strcpy (&SaveGameNames[which][0], input);
+                 ShootSnd ();
+                 exit = 1;
+             }
+@@ -3241,6 +3315,17 @@
+             else
+                 strcpy(savepath, name);
+ 
++#ifdef WOLF4SDL_WEB
++            FILE *slot = fopen(savepath, "rb");
++            SaveGamesAvail[i] = 0;
++            WebInvalidSlot[i] = false;
++            if (slot)
++            {
++                SaveGamesAvail[i] = WolfWebCheckSlot(slot, SaveGameNames[i]);
++                WebInvalidSlot[i] = !SaveGamesAvail[i];
++                fclose(slot);
++            }
++#else
+             const int handle = open(savepath, O_RDONLY | O_BINARY);
+             if(handle >= 0)
+             {
+@@ -3251,6 +3336,7 @@
+                 close(handle);
+                 strcpy(&SaveGameNames[i][0], temp);
+             }
++#endif
+ #ifdef _arch_dreamcast
+             // Remove unpacked version of file
+             fs_unlink(name);
+diff --git a/wl_play.cpp b/wl_play.cpp
+--- a/wl_play.cpp
++++ b/wl_play.cpp
+@@ -87,7 +87,7 @@
+ #ifdef WOLF4SDL_WEB
+ // The game worker consumes one coherent pad frame per native tick. A gamepad
+ // does not own SDL keyboard state and does not need browser mouse capture.
+-static std::atomic<uint32_t> WebPadFrame(0x646464u); // Three centered axes.
++static std::atomic<uint64_t> WebPadFrame(0x646464u); // Three centered axes.
+ int WolfWebStrafe = 0;
+ 
+ static uint32_t WolfWebAxis(int value)
+@@ -98,14 +98,21 @@
+ extern "C" EMSCRIPTEN_KEEPALIVE void WolfWasm_BrowserControllerFrame(
+     int strafe, int move, int turn, int buttons)
+ {
+-    WebPadFrame.store(WolfWebAxis(strafe) | (WolfWebAxis(move) << 8) |
+-        (WolfWebAxis(turn) << 16) | (uint32_t(buttons) << 24));
++    // Upper byte latches short presses until one simulation poll. A negative
++    // buttons value means disconnect or input change, discarding pending edges.
++    if (buttons < 0) { WebPadFrame.store(0x646464u); return; }
++    uint64_t held = WolfWebAxis(strafe) | (WolfWebAxis(move) << 8) |
++        (WolfWebAxis(turn) << 16) | (uint32_t(buttons) << 24);
++    uint64_t prev = WebPadFrame.load(), next;
++    do {
++        next = held | (prev & 0xff00000000ull) | (((held & ~prev) >> 24) << 32);
++    } while (!WebPadFrame.compare_exchange_weak(prev, next));
+ }
+ 
+ static void PollBrowserController()
+ {
+-    const uint32_t frame = WebPadFrame.load();
+-    const int buttons = frame >> 24;
++    const uint64_t frame = WebPadFrame.fetch_and(0xffffffffu);
++    const int buttons = int((frame >> 24) | (frame >> 32)) & 255;
+     const int actions[] = {bt_attack, bt_use, bt_run, bt_prevweapon,
+         bt_nextweapon, bt_readyknife, bt_esc, bt_strafe};
+     for (int i = 0; i < 8; ++i)
+@@ -636,6 +643,9 @@
+         return;
+ 
+     scan = LastScan;
++#ifdef WOLF4SDL_WEB
++    if (WolfWebOpenMenu.exchange(false)) scan = sc_Escape;
++#endif
+ 
+ 
+ #ifdef SPEAR
+@@ -747,7 +757,14 @@
+         int lastoffs = StopMusic();
+         LatchDrawPic (20 - 4, 80 - 2 * 8, PAUSEDPIC);
+         VH_UpdateScreen();
++#ifdef WOLF4SDL_WEB
++        IN_StartAck();
++        WolfWasmRuntimeState = 8;
++        while (WolfWasmRuntimeState == 8 && !IN_CheckAck()) SDL_Delay(5);
++        WolfWasmRuntimeState = 2;
++#else
+         IN_Ack ();
++#endif
+         Paused = false;
+         ContinueMusic(lastoffs);
+         if (MousePresent && IN_IsInputGrabbed())
+@@ -1339,6 +1356,7 @@
+ void PlayLoop (void)
+ {
+ #ifdef WOLF4SDL_WEB
++    WolfWebOpenMenu = false;
+     WolfWasmRuntimeState = 2;
+ #endif
+ #if defined(USE_FEATUREFLAGS) && defined(USE_CLOUDSKY)
+@@ -1431,7 +1449,8 @@
+     if (playstate != ex_died)
+         FinishPaletteShifts ();
+ #ifdef WOLF4SDL_WEB
+-    WolfWasmRuntimeState = startgame || loadedgame ? 5 :
++    WolfWasmRuntimeState = startgame || loadedgame ||
++        (playstate == ex_died && gamestate.lives > 0) ? 5 :
+         playstate == ex_completed || playstate == ex_secretlevel || playstate == ex_victorious ? 3 : 1;
+ #endif
+ }

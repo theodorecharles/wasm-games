@@ -1,0 +1,241 @@
+--- a/prboom2/src/SDL/i_video.c
++++ b/prboom2/src/SDL/i_video.c
+@@ -301,6 +301,13 @@
+       ;
+ }
+ 
++#ifdef __EMSCRIPTEN__
++int I_BrowserMenuMouseEnabled(void)
++{
++  return mouse_enabled && window_focused;
++}
++#endif
++
+ static void I_GetEvent(void)
+ {
+   event_t event;
+@@ -362,8 +369,22 @@
+       case SDL_MOUSEBUTTONUP:
+         if (mouse_enabled && window_focused)
+         {
++#ifdef __EMSCRIPTEN__
++          // Several DOM events can arrive before the next game tick. The
++          // current SDL state already reflects the *last* event in that case.
++          Uint32 buttons = SDL_GetMouseState(NULL, NULL);
++          if (Event->button.button >= 1 && Event->button.button <= 8)
++          {
++            Uint32 bit = SDL_BUTTON(Event->button.button);
++            buttons = Event->type == SDL_MOUSEBUTTONDOWN ? buttons | bit : buttons & ~bit;
++          }
++          event.data1.i = I_SDLtoDoomMouseState(buttons);
++          // Keep the click location even if pointer lock moved the cursor.
++          event.data2.i = (Uint16)Event->button.x | ((Uint32)(Uint16)Event->button.y << 16);
++#else
++          event.data1.i = I_SDLtoDoomMouseState(SDL_GetMouseState(NULL, NULL));
++#endif
+           event.type = ev_mouse;
+-          event.data1.i = I_SDLtoDoomMouseState(SDL_GetMouseState(NULL, NULL));
+           D_PostEvent(&event);
+         }
+         break;
+--- a/prboom2/src/m_menu.c
++++ b/prboom2/src/m_menu.c
+@@ -723,6 +723,16 @@
+ 
+ static int chosen_skill;
+ 
++#ifdef __EMSCRIPTEN__
++#include <emscripten/emscripten.h>
++static unsigned int browser_menu_launch_count;
++
++EMSCRIPTEN_KEEPALIVE unsigned int I_BrowserMenuLaunchCount(void)
++{
++  return browser_menu_launch_count;
++}
++#endif
++
+ static void M_FinishGameSelection(void)
+ {
+   int episode, map;
+@@ -738,6 +748,9 @@
+     map = 1;
+   }
+ 
++#ifdef __EMSCRIPTEN__
++  ++browser_menu_launch_count;
++#endif
+   G_DeferedInitNew(chosen_skill, episode, map);
+ 
+   if (hexen)
+@@ -921,6 +934,9 @@
+   //  to g_game.c, this only passes the slot.
+ 
+   // killough 3/16/98, 5/15/98: add slot, cmd
++#ifdef __EMSCRIPTEN__
++  ++browser_menu_launch_count;
++#endif
+   G_LoadGame(choice + current_page * g_menu_save_page_size, false);
+   M_ClearMenus();
+ }
+@@ -6232,12 +6248,9 @@
+   menu_mouse_y = M_MouseClamp(y, 0, MENU_MOUSE_HEIGHT - 1);
+ }
+ 
+-static void M_MouseReadPosition(void)
+-{
+-  int window_x, window_y;
++static void M_MouseReadWindowPosition(int window_x, int window_y)
++{
+   int renderer_x, renderer_y;
+-
+-  SDL_GetMouseState(&window_x, &window_y);
+ 
+   if (window_rect.w > 0 && window_rect.h > 0 &&
+       renderer_rect.w > 0 && renderer_rect.h > 0)
+@@ -6253,6 +6266,13 @@
+ 
+   M_MouseSetLogicalPosition(renderer_x - viewport_rect.x,
+                             renderer_y - viewport_rect.y);
++}
++
++static void M_MouseReadPosition(void)
++{
++  int window_x, window_y;
++  SDL_GetMouseState(&window_x, &window_y);
++  M_MouseReadWindowPosition(window_x, window_y);
+ }
+ 
+ static int M_MouseWheelAction(event_t *ev)
+@@ -7219,6 +7239,66 @@
+   return messageToPrint;
+ }
+ 
++#ifdef __EMSCRIPTEN__
++extern int I_BrowserMenuMouseEnabled(void);
++
++EMSCRIPTEN_KEEPALIVE int I_BrowserMenuActive(void)
++{
++  return menuactive != mnact_inactive || messageToPrint;
++}
++
++// Query the native rectangles without selecting an item, playing sounds,
++// or injecting an extra press. A nonzero result identifies a final action.
++static int M_BrowserLaunchItem(void)
++{
++  extern skill_info_t *skill_infos;
++  int index, visible_tabs, y, page;
++  setup_menu_t **setup_pages;
++  const char **pages;
++  const menuitem_t *item;
++
++  if (!menu_mouse_in_viewport || !I_BrowserMenuMouseEnabled())
++    return 0;
++  if (messageToPrint)
++    return messageNeedsInput && messageRoutine == M_VerifySkill ? 1 : 0;
++  if (!menuactive || setup_active || saveStringEnter || delete_verify ||
++      (currentMenu != &SkillDef && currentMenu != &LoadDef))
++    return 0;
++  pages = M_MouseCurrentTabs(&visible_tabs, &y, &setup_pages);
++  if (M_MouseTabAtPointer(pages, visible_tabs, y, &page))
++    return 0;
++  if (!M_MouseMainItemAtPointer(&index) && !M_MouseSaveItemAtPointer(&index))
++    return 0;
++  item = &currentMenu->menuitems[index];
++  if (item->status != 1)
++    return 0;
++  if (item->routine == M_ChooseSkill && index < num_skills &&
++      !(skill_infos[index].flags & SI_MUST_CONFIRM))
++    return 2 + index;
++  if (item->routine == M_LoadSelect)
++  {
++    int slot = index + current_page * g_menu_save_page_size;
++    if (dsda_AllowMenuLoad(slot))
++      return 0x10000 + slot;
++  }
++  return 0;
++}
++
++EMSCRIPTEN_KEEPALIVE int I_BrowserMenuCaptureTarget(int x, int y)
++{
++  int old_x = menu_mouse_x, old_y = menu_mouse_y;
++  dboolean inside = menu_mouse_in_viewport;
++  int target;
++
++  M_MouseReadWindowPosition(x, y);
++  target = M_BrowserLaunchItem();
++  menu_mouse_x = old_x;
++  menu_mouse_y = old_y;
++  menu_mouse_in_viewport = inside;
++  return target;
++}
++#endif
++
+ static dboolean M_MouseLeftPressResponder(event_t *ev)
+ {
+   int slider_index;
+@@ -7302,7 +7382,12 @@
+   if (ev->type != ev_mouse && ev->type != ev_mousemotion)
+     return false;
+ 
+-  M_MouseReadPosition();
++#ifdef __EMSCRIPTEN__
++  if (ev->type == ev_mouse)
++    M_MouseReadWindowPosition((Sint16)(ev->data2.i & 0xffff), (Sint16)((Uint32)ev->data2.i >> 16));
++  else
++#endif
++    M_MouseReadPosition();
+ 
+   if (setup_active && !setup_select)
+     M_MouseBeginSetupNavigation();
+--- a/prboom2/src/m_misc.c
++++ b/prboom2/src/m_misc.c
+@@ -592,18 +592,18 @@
+   forget_config_file = false;
+ }
+ 
+-void M_SaveDefaults (void)
++static int M_WriteDefaults(void)
+ {
+   int   i;
+   FILE* f;
+   int maxlen;
+ 
+-  if (forget_config_file)
+-    return;
++  if (forget_config_file || !defaultfile)
++    return 0;
+ 
+   f = M_OpenFile(defaultfile, "w");
+   if (!f)
+-    return; // can't write the file, but don't complain
++    return 0;
+ 
+   maxlen = dsda_MaxConfigLength();
+ 
+@@ -663,8 +663,24 @@
+     fprintf(f, "\n");
+   }
+ 
+-  fclose (f);
+-}
++  {
++    int success = !ferror(f);
++    return fclose(f) == 0 && success;
++  }
++}
++
++void M_SaveDefaults(void)
++{
++  M_WriteDefaults();
++}
++
++#ifdef __EMSCRIPTEN__
++#include <emscripten/emscripten.h>
++EMSCRIPTEN_KEEPALIVE int I_BrowserSaveDefaults(void)
++{
++  return M_WriteDefaults();
++}
++#endif
+ 
+ //
+ // M_LoadDefaults

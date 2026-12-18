@@ -1,13 +1,23 @@
 {
   "schemaVersion": 1,
   "policy": "Build sources must be pinned to repositories owned by github.com/theodorecharles. Upstream URLs are provenance only.",
-  "status": "missing-canonical-fork",
-  "repositories": [],
-  "missingForks": [
+  "status": "pinned-source-runtime-recovery",
+  "repositories": [
     {
       "repository": "https://github.com/theodorecharles/SurrealEngine.git",
       "upstream": "https://github.com/dpjudas/SurrealEngine.git",
-      "commit": "f583526b2df62539a3fe146c457d5d71ed845548"
+      "commit": "f583526b2df62539a3fe146c457d5d71ed845548",
+      "tree": "39ab6ff42a25c4dc12d2db1b1978ac958f1fe717",
+      "patchedTree": "7f1661fe9e5bf9f5a01461cb80849c956fc5eb24",
+      "patches": ["patches/0001-surrealengine-browser.patch", "patches/0002-browser-runtime-recovery.patch", "patches/0003-browser-key-taps.patch", "patches/0004-browser-startup.patch", "patches/0005-browser-local-travel.patch", "patches/0006-browser-theme-selector-order.patch"],
+      "patchSha256": {
+        "patches/0001-surrealengine-browser.patch": "71dfc6d0556d07393a910d00d2c4efa032f6506c5aadcc3ef54e7f0f92e27098",
+        "patches/0002-browser-runtime-recovery.patch": "73a13b8552508fafe5472ad5d5f88ea7551686f84d0119c7939725d4d8821016",
+        "patches/0003-browser-key-taps.patch": "262d2c3408179f6b781e0a0ab55ee73aa300fc57eeb10184dbf62282ddc047cb",
+        "patches/0004-browser-startup.patch": "ecb28ad8abee47d78d33108f59f7619bd8dc070d8a25f964dbd61ef57736a22f",
+        "patches/0005-browser-local-travel.patch": "3678a733b88c549ff3ed5b5f9726beab72bc131bf564b9e6d7ab9ff6501eef14",
+        "patches/0006-browser-theme-selector-order.patch": "ba9cf5c22e3f08082b62edc7a138905eb004d68dd8d5ee8443ff3ac23101a7b1"
+      }
     }
   ]
 }

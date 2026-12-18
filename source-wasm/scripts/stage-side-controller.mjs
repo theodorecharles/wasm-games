@@ -122,8 +122,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (root === '--instrument-swap') {
     const source = fs.readFileSync(output, 'utf8');
     const launcher = withFrameCounter(source);
-    const hl2 = ['hl2', 'episodic', 'lostcoast'].includes(process.argv[4]);
-    fs.writeFileSync(output, hl2 ? withEpisodeRuntime(launcher) : launcher);
+    const sharedRuntime = ['hl2', 'episodic', 'lostcoast', 'portal'].includes(process.argv[4]);
+    fs.writeFileSync(output, sharedRuntime ? withEpisodeRuntime(launcher) : launcher);
     process.exit(0);
   }
   const source = fs.readFileSync(path.join(root, 'source-engine.js'), 'utf8');

@@ -1,0 +1,21 @@
+From: Codex <codex@openai.com>
+Date: Fri, 11 Dec 2026 20:21:00 -0500
+Subject: [PATCH] Skip desktop fog hint in RTCW multiplayer WebGL
+
+WebGL has no GL_FOG_HINT. The legacy GL emulation passes the unsupported
+target on to the driver every time the renderer sets up fog. Keep the fog
+parameters and all native desktop calls intact.
+
+diff --git a/MP/code/renderer/tr_main.c b/MP/code/renderer/tr_main.c
+--- a/MP/code/renderer/tr_main.c
++++ b/MP/code/renderer/tr_main.c
+@@ -97,7 +97,9 @@
+ 	qglFogi( GL_FOG_MODE, curfog->mode );
+ 	qglFogfv( GL_FOG_COLOR, curfog->color );
+ 	qglFogf( GL_FOG_DENSITY, curfog->density );
++#ifndef __EMSCRIPTEN__
+ 	qglHint( GL_FOG_HINT, curfog->hint );
++#endif
+ 	qglFogf( GL_FOG_START, curfog->start );
+ 
+ 	if ( r_zfar->value ) {             // (SA) allow override for helping level designers test fog distances

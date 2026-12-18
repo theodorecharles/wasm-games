@@ -17,7 +17,7 @@ const data = JSON.parse(fs.readFileSync(path.join(web, 'wasm-game-data.json'), '
 const variants = ['quake', 'quake2', 'quake2-xatrix', 'quake2-rogue'];
 
 assert.equal(JSON.parse(fs.readFileSync(path.join(framework, 'package.json'), 'utf8')).version, '0.9.6');
-assert.equal(childProcess.execFileSync('git', ['-C', framework, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), 'ebb1ebe35ad8224a9080279a6529414db42d3284');
+assert.equal(childProcess.execFileSync('git', ['-C', framework, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), '5284c74a039f7854bc791a63dabfe19678a96c7a');
 assert.equal(fs.existsSync(path.join(framework, 'dist', 'wasm-game-framework.js')), true);
 assert.equal(fs.existsSync(path.join(framework, 'dist', 'wasm-game-bootstrap.js')), true);
 assert.equal(fs.existsSync(path.join(framework, 'dist', 'wolfwasm-shell.js')), false);
@@ -44,8 +44,10 @@ assert.equal(quake.canvasHeight, 480);
 assert.equal(quake.nativeManaged, true);
 assert.equal(quake.syncBackbuffer, false);
 assert.equal(quake.pixelated, true);
-assert.equal(quake.fps, false);
-assert.equal(quake.dynamicQuality, false);
+assert.equal(quake.fps, true);
+assert.deepEqual(quake.fpsTargets, [30, 60]);
+assert.equal(quake.dynamicQuality, true);
+assert.equal(quake.defaultDynamicQuality, true);
 assert.deepEqual(quake.profiles.map(profile => profile.value), ['original', 'modernized']);
 assert.equal(quake.defaultProfile, 'original');
 
@@ -78,7 +80,7 @@ for (const key of variants) {
   assert.match(variant.pwa.id, /^\/apps\/idtech2\//);
   assert.deepEqual(variant.pwa.icons.map(icon => icon.sizes), ['192x192', '512x512']);
   assert.ok(variant.icon && variant.background);
-  assert.equal(variant.controller.mode, 'disabled');
+  assert.equal(variant.controller.mode, 'wasdMouse');
   assert.equal(variant.persistence.root, '/persistent/idtech2/{variant}');
   if (fs.existsSync(dist)) {
     for (const filename of [variant.icon, variant.background, ...variant.pwa.icons.map(icon => icon.src)]) {
@@ -121,4 +123,4 @@ for (const source of [quakeAdapter, quake2Adapter]) {
   assert.match(source, /controllerChanged/);
 }
 
-console.log('Verified framework 0.9.6, four-variant dispatch, disabled-controller policy, PWA/display policy, and exact game-data contracts.');
+console.log('Verified framework 0.9.6, four-variant dispatch, native controller routing, PWA/display policy, and exact game-data contracts.');

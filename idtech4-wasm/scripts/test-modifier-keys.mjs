@@ -11,7 +11,7 @@ import {fileURLToPath} from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sourcePath = path.resolve(process.env.IDTECH4_ADAPTER_SOURCE || path.join(root, 'site/game-adapter.js'));
 const source = fs.readFileSync(sourcePath, 'utf8');
-const guard = 'if (!started || event.metaKey || ((event.ctrlKey || event.altKey) && !physicalModifier)) return;';
+const guard = 'if (!started || event.metaKey || ((event.ctrlKey || event.altKey) && !physicalModifier && !gameArrow)) return;';
 const oldGuard = 'if (!started || event.ctrlKey || event.metaKey || event.altKey) return;';
 assert.equal(source.split(guard).length, 2, 'one exact repaired input guard is required');
 const negativeSource = source.replace(guard, oldGuard);

@@ -1,0 +1,26 @@
+{
+  "namespace": "openut-ut99",
+  "version": "ut99-directory-tree-v1",
+  "files": [],
+  "mediaLibrary": {
+    "namespace": "openut-ut99",
+    "version": "ut99-directory-tree-v1",
+    "path": "media/openut-ut99",
+    "minimumEntries": 1,
+    "launcherVisibleWhenReady": false,
+    "maxEntries": 1,
+    "maxFilesPerEntry": 4096,
+    "maxFileBytes": 2147483648,
+    "maxEntryBytes": 4294967296,
+    "maxBrowserCacheBytes": 4294967296,
+    "publicMetadata": ["format", "fileCount", "maps"],
+    "validator": {
+      "module": "/data-validator.mjs",
+      "export": "validateUt99Installation",
+      "version": "ut99-directory-tree-validator-v3",
+      "maxReadBytes": 65536,
+      "maxTotalReadBytes": 65600,
+      "policy": {}
+    }
+  }
+}

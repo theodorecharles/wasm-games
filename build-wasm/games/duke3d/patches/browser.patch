@@ -1,20 +1,23 @@
 diff --git a/source/duke3d/src/game.cpp b/source/duke3d/src/game.cpp
-index 27b632ea5..0156bcd3c 100644
+index 27b632ea5..b95c256b1 100644
 --- a/source/duke3d/src/game.cpp
 +++ b/source/duke3d/src/game.cpp
-@@ -50,6 +50,11 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+@@ -50,6 +50,14 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  
  #include "vfs.h"
  
 +#ifdef __EMSCRIPTEN__
 +# include <emscripten.h>
 +extern "C" void Build_WasmInputFrame(void);
++extern "C" bool Build_WasmBeginFrame(double now);
++extern "C" bool Build_WasmReducedDetail(void);
++extern bool g_dukeWasmBonusActive;
 +#endif
 +
  // Uncomment to prevent anything except mirrors from drawing. It is sensible to
  // also uncomment ENGINE_CLEAR_SCREEN in build/src/engine_priv.h.
  //#define DEBUG_MIRRORS_ONLY
-@@ -98,6 +103,58 @@ static const char *defaultrtsfilename[GAMECOUNT] = { "DUKE.RTS", "NAM.RTS", "NAP
+@@ -98,6 +106,69 @@ static const char *defaultrtsfilename[GAMECOUNT] = { "DUKE.RTS", "NAM.RTS", "NAP
  
  int32_t g_Shareware = 0;
  
@@ -29,8 +32,15 @@ index 27b632ea5..0156bcd3c 100644
 +    mouseGrabInput(locked != 0);
 +}
 +
++extern "C" EMSCRIPTEN_KEEPALIVE int Duke_WasmAdvanceReady(void)
++{
++    return g_dukeWasmBonusActive && totalclock >= 60*13 && totalclock < 1000000000 && !ud.eog && !G_HaveUserMap();
++}
++
 +extern "C" EMSCRIPTEN_KEEPALIVE int Duke_WasmRuntimeState(void)
 +{
++    if (g_dukeWasmBonusActive)
++        return 3;
 +    if (g_player[myconnectindex].ps == nullptr || !(g_player[myconnectindex].ps->gm & MODE_GAME)
 +        || (g_player[myconnectindex].ps->gm & (MODE_MENU | MODE_DEMO | MODE_TYPE)))
 +        return 0;
@@ -47,11 +57,15 @@ index 27b632ea5..0156bcd3c 100644
 +
 +extern "C" EMSCRIPTEN_KEEPALIVE int Duke_WasmControlsMask(void)
 +{
++    // The bind script may restore the same keys in the opposite order.
++    auto const assigned = [](int function, int scan) {
++        return ud.config.KeyboardKeys[function][0] == scan || ud.config.KeyboardKeys[function][1] == scan;
++    };
 +    int mask = 0;
-+    if (ud.config.KeyboardKeys[gamefunc_Move_Forward][0] == sc_W) mask |= 1;
-+    if (ud.config.KeyboardKeys[gamefunc_Move_Backward][0] == sc_S) mask |= 2;
-+    if (ud.config.KeyboardKeys[gamefunc_Strafe_Left][0] == sc_A) mask |= 4;
-+    if (ud.config.KeyboardKeys[gamefunc_Strafe_Right][0] == sc_D) mask |= 8;
++    if (assigned(gamefunc_Move_Forward, sc_W)) mask |= 1;
++    if (assigned(gamefunc_Move_Backward, sc_S)) mask |= 2;
++    if (assigned(gamefunc_Strafe_Left, sc_A)) mask |= 4;
++    if (assigned(gamefunc_Strafe_Right, sc_D)) mask |= 8;
 +    if (!ud.mouseaiming && g_myAimMode) mask |= 16;
 +    return mask;
 +}
@@ -73,7 +87,87 @@ index 27b632ea5..0156bcd3c 100644
  // This was 32 for a while, but I think lowering it to 24 will help things like the Dingoo.
  // Ideally, we would look at our memory usage on our most cramped platform and figure out
  // how much of that is needed for the underlying OS and things like SDL instead of guessing
-@@ -6567,6 +6624,215 @@ void dukeFillInputForTic(void)
+@@ -330,6 +401,9 @@ void G_GameExit(const char *msg)
+     // JBF: fixes crash on demo playback
+     // PK: modified from original
+
++#ifdef __EMSCRIPTEN__
++    emscripten_cancel_main_loop();
++#else
+     if (!g_quickExit)
+     {
+         if (VM_OnEventWithReturn(EVENT_EXITGAMESCREEN, g_player[myconnectindex].ps->i, myconnectindex, 0) == 0 &&
+@@ -343,6 +417,7 @@ void G_GameExit(const char *msg)
+         if (VM_OnEventWithReturn(EVENT_EXITPROGRAMSCREEN, g_player[myconnectindex].ps->i, myconnectindex, 0) == 0 && msg == nullptr)
+             G_DisplayExtraScreens();
+     }
++#endif
+
+     if (msg != nullptr)
+         LOG_F(INFO, "%s", msg);
+@@ -350,6 +425,13 @@ void G_GameExit(const char *msg)
+     if (in3dmode())
+         G_Shutdown();
+
++#ifdef __EMSCRIPTEN__
++    EM_ASM({
++        const detail = {};
++        detail.error = $0 ? UTF8ToString($0) : "";
++        window.dispatchEvent(new CustomEvent("duke-exit", { detail: detail }));
++    }, msg);
++#else
+     if (msg != nullptr)
+     {
+         char titlebuf[256];
+@@ -357,6 +439,7 @@ void G_GameExit(const char *msg)
+         wm_msgbox(titlebuf, "%s", msg);
+     }
+
++#endif
+     Bfflush(NULL);
+     app_exit(EXIT_SUCCESS);
+ }
+@@ -4355,6 +4438,9 @@ skip:
+                     continue;
+
+                 if (ud.shadows && spritesortcnt < (maxspritesonscreen-2)
++#ifdef __EMSCRIPTEN__
++                    && !Build_WasmReducedDetail()
++#endif
+ #ifdef POLYMER
+                     && !(videoGetRenderMode() == REND_POLYMER && pr_lighting != 0)
+ #endif
+@@ -6350,6 +6436,15 @@ static int G_EndOfLevel(void)
+ {
+     auto &p = *g_player[myconnectindex].ps;
+
++#ifdef __EMSCRIPTEN__
++    if (g_dukeWasmBonusActive)
++    {
++        G_BonusScreen(0);
++        if (g_dukeWasmBonusActive) return 1;
++    }
++    else
++    {
++#endif
+     P_SetGamePalette(&p, BASEPAL, 0);
+     P_UpdateScreenPal(&p);
+
+@@ -6371,6 +6466,13 @@ static int G_EndOfLevel(void)
+             G_BonusScreen(0);
+         }
+
++#ifdef __EMSCRIPTEN__
++        if (g_dukeWasmBonusActive) return 1;
++    }
++    }
++    if (p.gm & MODE_EOL)
++    {
++#endif
+         // Clear potentially loaded per-map ART only after the bonus screens.
+         artClearMapArt();
+
+@@ -6567,6 +6669,221 @@ void dukeFillInputForTic(void)
  //        LOG_F(INFO, "Draw routine created with %d byte stack.", g_frameStackSize);
  //}
  
@@ -184,7 +278,13 @@ index 27b632ea5..0156bcd3c 100644
 +
 +static void Duke_WasmFrame(void)
 +{
++    if (!Build_WasmBeginFrame(emscripten_get_now())) return;
 +    Build_WasmInputFrame();
++    if (g_dukeWasmBonusActive)
++    {
++        if (G_EndOfLevel() == 2) g_dukeWasmRestartLoop = true;
++        return;
++    }
 +    if (g_dukeWasmRestartLoop)
 +    {
 +        if (!Duke_WasmBeginLoop())
@@ -289,7 +389,7 @@ index 27b632ea5..0156bcd3c 100644
  static const char* dukeVerbosityCallback(loguru::Verbosity verbosity)
  {
      switch (verbosity)
-@@ -6674,6 +6940,23 @@ int app_main(int argc, char const* const* argv)
+@@ -6674,6 +6991,23 @@ int app_main(int argc, char const* const* argv)
      int const readSetup =
  #endif
      CONFIG_ReadSetup();
@@ -313,24 +413,20 @@ index 27b632ea5..0156bcd3c 100644
  
  #if defined(_WIN32) && !defined (EDUKE32_STANDALONE)
      if (ud.config.CheckForUpdates == 1)
-@@ -6912,7 +7195,16 @@ int app_main(int argc, char const* const* argv)
+@@ -6914,6 +7248,12 @@ int app_main(int argc, char const* const* argv)
  
-     OSD_Exec("autoexec.cfg");
+     CONFIG_SetDefaultKeys(keydefaults, true);
  
 +#ifdef __EMSCRIPTEN__
-+    // Apply the browser controls after all persisted configuration has loaded.
-+    // Browser pointer lock is a modern mouselook contract: horizontal motion
-+    // turns and vertical motion changes pitch without requiring an aim toggle.
-+    CONFIG_SetDefaultKeys(keydefaults);
++    // Keep restored bindings. Only enforce the browser's pointer-lock aim mode.
 +    ud.mouseaiming = 0;
 +    g_myAimMode = 1;
-+#else
-     CONFIG_SetDefaultKeys(keydefaults, true);
 +#endif
- 
++
      system_getcvars();
  
-@@ -6999,6 +7291,11 @@ int app_main(int argc, char const* const* argv)
+     if (quitevent) app_exit(4);
+@@ -6999,6 +7339,11 @@ int app_main(int argc, char const* const* argv)
  
      VM_OnEvent(EVENT_INITCOMPLETE);
  
@@ -342,7 +438,7 @@ index 27b632ea5..0156bcd3c 100644
  MAIN_LOOP_RESTART:
      totalclock = 0;
      ototalclock = 0;
-@@ -7202,6 +7499,7 @@ MAIN_LOOP_RESTART:
+@@ -7202,6 +7547,7 @@ MAIN_LOOP_RESTART:
      while (1);
  
      app_exit(EXIT_SUCCESS);  // not reached (duh)
@@ -350,6 +446,41 @@ index 27b632ea5..0156bcd3c 100644
  }
  
  int G_DoMoveThings(void)
+diff --git a/source/duke3d/src/player.cpp b/source/duke3d/src/player.cpp
+index e55fe4ee4..da8ad4b98 100644
+--- a/source/duke3d/src/player.cpp
++++ b/source/duke3d/src/player.cpp
+@@ -24,6 +24,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ #include "duke3d.h"
+ #include "enet.h"
+ #include "input.h"
++#ifdef __EMSCRIPTEN__
++extern "C" int Build_WasmMovement(int axis, int speed);
++#endif
+ #include "savegame.h"
+
+ #ifdef __ANDROID__
+@@ -3360,6 +3363,20 @@ void P_GetInput(int const playerNum)
+             input.fvel += -keyMove;
+     }
+
++#ifdef __EMSCRIPTEN__
++    // Respect native movement locks and avoid adding the same stick sample
++    // repeatedly between tics. Digital controls on each axis take priority.
++    if (!localInput.fvel && !BUTTON(gamefunc_Move_Forward) && !BUTTON(gamefunc_Move_Backward))
++    {
++        int const move = Build_WasmMovement(0, keyMove);
++        if (!(pPlayer->movement_lock & (move > 0 ? 1 : 2))) input.fvel += move;
++    }
++    if (!localInput.svel && !BUTTON(gamefunc_Strafe_Left) && !BUTTON(gamefunc_Strafe_Right))
++    {
++        int const move = Build_WasmMovement(1, keyMove);
++        if (!(pPlayer->movement_lock & (move > 0 ? 4 : 8))) input.svel += move;
++    }
++#endif
+     int weaponSelection;
+
+     for (weaponSelection = gamefunc_Weapon_10; weaponSelection >= gamefunc_Weapon_1; --weaponSelection)
 diff --git a/source/duke3d/src/premap.cpp b/source/duke3d/src/premap.cpp
 index 0dad274f1..e7a67cf0b 100644
 --- a/source/duke3d/src/premap.cpp
@@ -380,7 +511,7 @@ index 0dad274f1..e7a67cf0b 100644
  
      G_AlignWarpElevators();
 diff --git a/source/duke3d/src/screens.cpp b/source/duke3d/src/screens.cpp
-index b58af7697..1d597dbd3 100644
+index b58af7697..73387caa8 100644
 --- a/source/duke3d/src/screens.cpp
 +++ b/source/duke3d/src/screens.cpp
 @@ -55,16 +55,29 @@ static void G_HandleEventsWhileNoInput(void)
@@ -421,3 +552,141 @@ index b58af7697..1d597dbd3 100644
  }
  #endif
  //////////
+@@ -1788,7 +1802,21 @@ void G_DisplayLogo(void)
+     videoClearScreen(0L);
+ }
+
++#ifdef __EMSCRIPTEN__
++# include <emscripten.h>
++bool g_dukeWasmBonusActive;
++#endif
++
+ #ifndef EDUKE32_STANDALONE
++// The end-of-episode interstitials also need browser input while waiting.
++static void G_PollInterstitial()
++{
++#ifdef __EMSCRIPTEN__
++    emscripten_sleep(16);
++#endif
++    gameHandleEvents();
++}
++
+ void G_DoOrderScreen(void)
+ {
+     videoSetViewableArea(0, 0, xdim-1, ydim-1);
+@@ -1801,7 +1829,7 @@ void G_DoOrderScreen(void)
+         rotatesprite_fs(160<<16, 100<<16, 65536L, 0, ORDERING+i, 0, 0, 2+8+64+BGSTRETCH);
+         fadepal(0, 0, 0, 252, 0, -28);
+         while (!I_CheckAllInput())
+-            gameHandleEvents();
++            G_PollInterstitial();
+     }
+
+     I_ClearAllInput();
+@@ -1897,7 +1925,7 @@ static void G_BonusCutscenes(void)
+                     videoNextPage();
+                 }
+
+-                gameHandleEvents();
++                G_PollInterstitial();
+
+                 if (I_GeneralTrigger()) break;
+             } while (1);
+@@ -2054,7 +2082,7 @@ static void G_BonusCutscenes(void)
+             I_ClearAllInput();
+             ototalclock = totalclock+200;
+             while (totalclock < ototalclock)
+-                gameHandleEvents();
++                G_PollInterstitial();
+             videoClearScreen(0L);
+             videoNextPage();
+
+@@ -2082,7 +2110,7 @@ static void G_BonusCutscenes(void)
+         if (PLUTOPAK || (G_GetLogoFlags() & LOGO_NODUKETEAMPIC))
+         {
+             while (totalclock < 120 && !I_GeneralTrigger())
+-                gameHandleEvents();
++                G_PollInterstitial();
+
+             I_ClearAllInput();
+         }
+@@ -2149,7 +2177,7 @@ static void G_BonusCutscenes(void)
+                     videoNextPage();
+                 }
+
+-                gameHandleEvents();
++                G_PollInterstitial();
+
+                 if (I_GeneralTrigger()) break;
+             } while (1);
+@@ -2290,10 +2318,19 @@ const char* G_PrintBestTime(void)
+
+ void G_BonusScreen(int32_t bonusonly)
+ {
++#ifdef __EMSCRIPTEN__
++    // Keep initialization and EVENT_ENDLEVELSCREEN single-shot across RAFs.
++    static int32_t bonusscreen_tiles[5], bonuscnt;
++    static char *lastmapname;
++    int32_t k, clockpad = 2;
++    if (!g_dukeWasmBonusActive)
++    {
++#else
+     int32_t bonusscreen_tiles[5];
+     int32_t k, bonuscnt;
+     int32_t clockpad = 2;
+     char *lastmapname;
++#endif
+
+     if (g_networkMode == NET_DEDICATED_SERVER)
+         return;
+@@ -2327,7 +2364,12 @@ void G_BonusScreen(int32_t bonusonly)
+
+ #ifndef EDUKE32_STANDALONE
+     if (!bonusonly)
++    {
++#ifdef __EMSCRIPTEN__
++        g_dukeWasmBonusActive = true;
++#endif
+         G_BonusCutscenes();
++    }
+ #endif
+
+     P_SetGamePalette(g_player[myconnectindex].ps, BASEPAL, 8+2+1);   // JBF 20040308
+@@ -2375,7 +2417,13 @@ void G_BonusScreen(int32_t bonusonly)
+         fadepal(0, 0, 0, 0, 252, 28);
+     }
+
+-    if (bonusonly || (g_netServer || ud.multimode > 1)) return;
++    if (bonusonly || (g_netServer || ud.multimode > 1))
++    {
++#ifdef __EMSCRIPTEN__
++        g_dukeWasmBonusActive = false;
++#endif
++        return;
++    }
+
+     bonusscreen_tiles[0] = BONUSSCREEN + ((ud.volume_number==1) ? 5 : 0);
+     for (k = 1; k < 5; ++k)
+@@ -2401,6 +2449,10 @@ void G_BonusScreen(int32_t bonusonly)
+     fadepal(0, 0, 0, 252, 0, -4);
+     bonuscnt = 0;
+     totalclock = 0;
++#ifdef __EMSCRIPTEN__
++    g_dukeWasmBonusActive = true;
++    }
++#endif
+
+     do
+     {
+@@ -2644,5 +2696,11 @@ void G_BonusScreen(int32_t bonusonly)
+             VM_OnEvent(EVENT_DISPLAYBONUSSCREEN, g_player[screenpeek].ps->i, screenpeek);
+             videoNextPage();
+         }
++#ifdef __EMSCRIPTEN__
++        return; // Browser input can now arrive before the next draw.
++#endif
+     } while (1);
++#ifdef __EMSCRIPTEN__
++    g_dukeWasmBonusActive = false;
++#endif
+ }

@@ -46,7 +46,7 @@
       "nativeManaged": true,
       "syncBackbuffer": false,
       "controller": {
-        "mode": "disabled"
+        "mode": "wasdMouse"
       },
       "persistence": {
         "root": "/persistent/idtech2/{variant}",
@@ -56,11 +56,14 @@
       },
       "graphics": true,
       "advanced": true,
-      "fps": false,
-      "dynamicQuality": false,
+      "fps": true,
+      "fpsTargets": [30, 60],
+      "defaultFps": 60,
+      "dynamicQuality": true,
+      "defaultDynamicQuality": true,
       "profiles": [
         { "value": "original", "label": "Original — 640×480, 4:3" },
-        { "value": "modernized", "label": "Modernized — dynamic high-resolution software renderer" }
+        { "value": "modernized", "label": "Modernized — widescreen with optional dynamic resolution" }
       ],
       "defaultProfile": "original",
       "defaultPlayerName": "Ranger",
@@ -99,7 +102,7 @@
       "nativeManaged": true,
       "syncBackbuffer": false,
       "controller": {
-        "mode": "disabled"
+        "mode": "wasdMouse"
       },
       "persistence": {
         "root": "/persistent/idtech2/{variant}",
@@ -160,7 +163,7 @@
       "displayMode": "dynamic",
       "nativeManaged": true,
       "syncBackbuffer": false,
-      "controller": { "mode": "disabled" },
+      "controller": { "mode": "wasdMouse" },
       "persistence": {
         "root": "/persistent/idtech2/{variant}",
         "debounceMs": 750,
@@ -220,7 +223,7 @@
       "displayMode": "dynamic",
       "nativeManaged": true,
       "syncBackbuffer": false,
-      "controller": { "mode": "disabled" },
+      "controller": { "mode": "wasdMouse" },
       "persistence": {
         "root": "/persistent/idtech2/{variant}",
         "debounceMs": 750,

@@ -27,7 +27,7 @@
     drawing.fillStyle = '#f0eee6';
     drawing.font = '26px system-ui, sans-serif';
     drawing.fillText('The reconstructed native checksum module completed.', 72, 175);
-    drawing.fillText('The multiplayer engine cannot link for WebAssembly yet.', 72, 222);
+    drawing.fillText('The multiplayer engine links but is not yet playable.', 72, 222);
     drawing.fillStyle = '#aaa89f';
     drawing.font = '22px ui-monospace, monospace';
     drawing.fillText('Status: Still in development', 72, 300);
@@ -73,7 +73,7 @@
         version: manifest.version,
         files: cacheFiles.map(filePolicy)
       });
-      context.log('[cod2-wasm] The reconstructed multiplayer object graph compiles, but the engine link is blocked.');
+      context.log('[cod2-wasm] The multiplayer engine links but is not yet playable.');
     },
 
     async start(context) {

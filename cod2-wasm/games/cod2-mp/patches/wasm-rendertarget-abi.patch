@@ -1,0 +1,23 @@
+diff --git a/src/PC/gfx_d3d/r_rendertarget.c b/src/PC/gfx_d3d/r_rendertarget.c
+index ed9d9bc..46d581c 100644
+--- a/src/PC/gfx_d3d/r_rendertarget.c
++++ b/src/PC/gfx_d3d/r_rendertarget.c
+@@ -279,7 +279,8 @@ void R_InitRenderTargets(void)
+     }
+ 
+     {
+-        void (*riPrintf)() = *(void (**)())&ri;
++        typedef void (*PrintFunc)(int level, const char *format, ...);
++        PrintFunc riPrintf = *(PrintFunc *)&ri;
+         riPrintf(0, "Requested frame buffer to be %s\n", "24-bit color with 8-bit alpha");
+ 
+         dxPtr = DX();
+@@ -292,7 +293,7 @@ void R_InitRenderTargets(void)
+         surfaceFormat = desc.Format;
+         ((DxGlobals *)dxPtr)->backBufferFormat = surfaceFormat;
+ 
+-        riPrintf = *(void (**)())&ri;
++        riPrintf = *(PrintFunc *)&ri;
+         riPrintf(0, "DirectX returned a frame buffer that is %s\n", R_DescribeFormat(surfaceFormat));
+     }
+ 

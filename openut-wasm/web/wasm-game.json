@@ -1,0 +1,76 @@
+{
+  "id": "openut-wasm",
+  "title": "Unreal Tournament",
+  "kicker": "UT99",
+  "engine": "OpenUT WASM",
+  "description": "Deathmatch, Capture the Flag, and Assault in the original Unreal Tournament arenas.",
+  "loadingTitle": "Starting Unreal Tournament…",
+  "provisioningText": "Select the Steam Unreal Tournament (1999) game folder so System, Maps, Textures, Sounds, and Music are included.",
+  "mediaProvisioningText": "Add the Steam Unreal Tournament (1999) installation folder. System, Maps, Textures, Sounds, and Music must be present together.",
+  "icon": "/icon.svg",
+  "background": "/background.svg",
+  "backgroundPosition": "center",
+  "backgroundSize": "cover",
+  "adapter": "/game-adapter.js",
+  "displayMode": "dynamic",
+  "nativeManaged": true,
+  "syncBackbuffer": false,
+  "resizeTransition": "immediate",
+  "canvasWidth": 640,
+  "canvasHeight": 480,
+  "maxDpr": 1,
+  "pointerFit": "fill",
+  "menuCursor": "native",
+  "pointerLock": true,
+  "fullscreen": true,
+  "identity": true,
+  "graphics": true,
+  "advanced": true,
+  "profiles": [
+    { "value": "default", "label": "Native resolution" },
+    { "value": "balanced", "label": "Balanced (75% resolution)" },
+    { "value": "performance", "label": "Performance (50% resolution)" }
+  ],
+  "defaultProfile": "default",
+  "fpsTargets": [30, 60, 120],
+  "defaultFps": 60,
+  "dynamicQuality": true,
+  "defaultDynamicQuality": false,
+  "controller": {
+    "mode": "wasdMouse",
+    "label": "UT99 analog movement and mouse look",
+    "moveDeadzone": 0.18,
+    "lookDeadzone": 0.14
+  },
+  "persistence": {
+    "root": "/save/{variant}",
+    "debounceMs": 750,
+    "intervalMs": 5000,
+    "requestDurability": true
+  },
+  "preferencesNamespace": "openut-wasm",
+  "persistenceNamespace": "openut-wasm",
+  "theme": {
+    "accent": "#c4a35a",
+    "accent-strong": "#f0d48a",
+    "border": "#6a5428",
+    "panel": "rgb(16 12 8 / 96%)",
+    "field": "#1a140c"
+  },
+  "pwa": {
+    "id": "/apps/openut",
+    "name": "Unreal Tournament",
+    "shortName": "UT99",
+    "description": "Unreal Tournament deathmatch in the browser.",
+    "themeColor": "#c4a35a",
+    "backgroundColor": "#100c08",
+    "icons": [
+      {
+        "src": "/icon.svg",
+        "sizes": "any",
+        "type": "image/svg+xml",
+        "purpose": "any"
+      }
+    ]
+  }
+}

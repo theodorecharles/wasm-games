@@ -36,9 +36,12 @@ for (const [variant, config] of Object.entries(manifest.variants)) {
 fs.writeFileSync(path.join(output, 'wasm-game.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 
 for (const variant of included) {
-  const destination = path.join(output, variant);
+  const destination = path.join(output, 'cores', variant);
   fs.mkdirSync(destination, { recursive: true });
   for (const file of ['emulator.js', 'emulator.wasm']) {
+    const key = file.endsWith('.wasm') ? 'wasm' : 'script';
+    if (manifest.variants[variant].runtime[key] !== '/cores/'+variant+'/'+file)
+      throw new Error('Manifest and staged core disagree for '+variant);
     fs.copyFileSync(path.join(repoDir, 'build-web', variant, file), path.join(destination, file));
   }
 }

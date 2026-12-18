@@ -1,0 +1,250 @@
+diff --git a/src/Mac/DirectX_9/CDirect3DPixelShader.c b/src/Mac/DirectX_9/CDirect3DPixelShader.c
+index e41e67c..4565651 100644
+--- a/src/Mac/DirectX_9/CDirect3DPixelShader.c
++++ b/src/Mac/DirectX_9/CDirect3DPixelShader.c
+@@ -338,7 +338,7 @@ void COpenGLARBFragmentProgram_COpenGLARBFragmentProgram(const COpenGLARBFragmen
+         glGetIntegerv(0x864B , &errorPos);
+         if (errorPos != -1) {
+             fprintf(stderr, "[ARB FP] Compile error at position %d in program %u\n",
+-                    errorPos, program->programId);
++                    errorPos, (unsigned int)program->programId);
+         }
+     }
+ 
+diff --git a/src/Mac/DirectX_9/COpenGL.c b/src/Mac/DirectX_9/COpenGL.c
+index f2593fd..1e93b7e 100644
+--- a/src/Mac/DirectX_9/COpenGL.c
++++ b/src/Mac/DirectX_9/COpenGL.c
+@@ -345,7 +345,7 @@ unsigned int COpenGLVertexProgram_COpenGLVertexProgram(const COpenGLVertexProgra
+         glGetIntegerv(0x864B , &errorPos);
+         if (errorPos != -1) {
+             fprintf(stderr, "[ARB VP] Compile error at position %d in program %u\n",
+-                    errorPos, *progIdPtr);
++                    errorPos, (unsigned int)*progIdPtr);
+         }
+ 
+         glBindProgramARB(0x8620, 0);
+diff --git a/src/Mac/Tools/MacDisplay.c b/src/Mac/Tools/MacDisplay.c
+index 6b65fcd..f615189 100644
+--- a/src/Mac/Tools/MacDisplay.c
++++ b/src/Mac/Tools/MacDisplay.c
+@@ -486,7 +486,7 @@ short unsigned int MacDisplay_ReleaseContext(int *ioContextRef)
+ {
+     int ctx = *ioContextRef;
+ 
+-    if (ctx == sScreenContext)
++    if ((ContextRef)ctx == sScreenContext)
+         sScreenContext = 0;
+ 
+     if (ctx) {
+@@ -494,6 +494,7 @@ short unsigned int MacDisplay_ReleaseContext(int *ioContextRef)
+         __ZdlPv((void *)ctx);
+     }
+     *ioContextRef = 0;
++    return 0;
+ }
+ 
+ void MacDisplay_ReleaseDisplay(void)
+diff --git a/src/PC/game/g_weapon_load_obj.c b/src/PC/game/g_weapon_load_obj.c
+index c54462f..5eecf4a 100644
+--- a/src/PC/game/g_weapon_load_obj.c
++++ b/src/PC/game/g_weapon_load_obj.c
+@@ -40,7 +40,9 @@ static Bool G_ParseWeaponAccuracyGraph(const char *dirName, const char *graphNam
+     if (*graphName == '\0')
+         return 1;
+ 
+-    sprintf(fileName, "accuracy/%s/%s", dirName, graphName);
++    int pathLen = snprintf(fileName, sizeof(fileName), "accuracy/%s/%s", dirName, graphName);
++    if (pathLen < 0 || pathLen >= (int)sizeof(fileName))
++        return 0;
+ 
+     fileLength = FS_FOpenFileByMode(fileName, &fileHandle, 0);
+     if (fileLength < 0) {
+@@ -49,10 +51,8 @@ static Bool G_ParseWeaponAccuracyGraph(const char *dirName, const char *graphNam
+     }
+ 
+     char header[14];
+-    FS_Read(header, 14, fileHandle);
+-    header[14] = '\0';
+-
+-    if (memcmp(header, "WEAPONACCURACY", 14) != 0) {
++    if (fileLength < 14 || FS_Read(header, 14, fileHandle) != 14 ||
++        memcmp(header, "WEAPONACCURACY", 14) != 0) {
+         Com_Printf("^3WARNING: \"%s\" does not appear to be an ai weapon accuracy file\n", fileName);
+         FS_FCloseFile(fileHandle);
+         return 0;
+@@ -66,7 +66,10 @@ static Bool G_ParseWeaponAccuracyGraph(const char *dirName, const char *graphNam
+     }
+ 
+     memset(buffer, 0, 0x2000);
+-    FS_Read(buffer, fileLength, fileHandle);
++    if (FS_Read(buffer, fileLength, fileHandle) != fileLength) {
++        FS_FCloseFile(fileHandle);
++        return 0;
++    }
+     buffer[fileLength] = '\0';
+     FS_FCloseFile(fileHandle);
+ 
+@@ -135,7 +138,9 @@ Bool G_ParseWeaponAccurayGraphs(WeaponDef *weaponDef)
+             continue;
+ 
+         char fileName[64];
+-        sprintf(fileName, "accuracy/%s/%s", dirName, graphName);
++        int pathLen = snprintf(fileName, sizeof(fileName), "accuracy/%s/%s", dirName, graphName);
++        if (pathLen < 0 || pathLen >= (int)sizeof(fileName))
++            return 0;
+ 
+         int fileHandle;
+         int fileLength = FS_FOpenFileByMode(fileName, &fileHandle, 0);
+@@ -145,10 +150,8 @@ Bool G_ParseWeaponAccurayGraphs(WeaponDef *weaponDef)
+         }
+ 
+         char buffer[8192];
+-        FS_Read(buffer, 14, fileHandle);
+-        buffer[14] = '\0';
+-
+-        if (memcmp(buffer, "WEAPONACCUFILE", 14) != 0) {
++        if (fileLength < 14 || FS_Read(buffer, 14, fileHandle) != 14 ||
++            memcmp(buffer, "WEAPONACCUFILE", 14) != 0) {
+             Com_Printf("^3WARNING: \"%s\" does not appear to be an ai weapon accuracy file\n", fileName);
+             FS_FCloseFile(fileHandle);
+             return 0;
+@@ -162,7 +165,10 @@ Bool G_ParseWeaponAccurayGraphs(WeaponDef *weaponDef)
+         }
+ 
+         memset(buffer, 0, 0x2000);
+-        FS_Read(buffer, fileLength, fileHandle);
++        if (FS_Read(buffer, fileLength, fileHandle) != fileLength) {
++            FS_FCloseFile(fileHandle);
++            return 0;
++        }
+         buffer[fileLength] = '\0';
+         FS_FCloseFile(fileHandle);
+ 
+diff --git a/src/PC/gfx_d3d/r_marks.c b/src/PC/gfx_d3d/r_marks.c
+index 020109c..305fcce 100644
+--- a/src/PC/gfx_d3d/r_marks.c
++++ b/src/PC/gfx_d3d/r_marks.c
+@@ -530,13 +530,13 @@ int R_MarkFragments(vec3_t *points, const vec_t *origin, vec3_t *axis, float rad
+                     dy = outV->xyz[1] - origin[1];
+                     dz = outV->xyz[2] - origin[2];
+ 
+-                    u = (dx * (*axis)[3] + dy * (*axis)[4] + dz * (*axis)[5]) * texCoordScale + 0.5f;
++                    u = (dx * axis[1][0] + dy * axis[1][1] + dz * axis[1][2]) * texCoordScale + 0.5f;
+                     outV->texCoord[0] = u;
+ 
+-                    t = (dx * (*axis)[6] + dy * (*axis)[7] + dz * (*axis)[8]) * texCoordScale + 0.5f;
++                    t = (dx * axis[2][0] + dy * axis[2][1] + dz * axis[2][2]) * texCoordScale + 0.5f;
+                     outV->texCoord[1] = t;
+ 
+-                    Vec3Cross(outV->normal, &(*axis)[3], outV->binormal);
++                    Vec3Cross(outV->normal, axis[1], outV->binormal);
+ 
+                     Vec3Cross(outV->binormal, outV->normal, outV->tangent);
+                 }
+diff --git a/src/PC/gfx_d3d/rb_backend.c b/src/PC/gfx_d3d/rb_backend.c
+index 5ea11d4..4f02e12 100644
+--- a/src/PC/gfx_d3d/rb_backend.c
++++ b/src/PC/gfx_d3d/rb_backend.c
+@@ -743,7 +743,7 @@ void RB_InitSceneViewport(void);
+ 
+ void RB_InitBackendGlobalStructs(void)
+ {
+-    memset(&backEnd, 0, 0x36e90);
++    memset(&backEnd, 0, sizeof(backEnd));
+     *(int *)&backEnd.worldEntity = 3;
+     backEnd.resolvedPostSunTarget = 0xe;
+     backEnd.resolvedSceneTarget = 0xe;
+diff --git a/src/PC/gfx_d3d/rb_tess.c b/src/PC/gfx_d3d/rb_tess.c
+index 592016a..07ab682 100644
+--- a/src/PC/gfx_d3d/rb_tess.c
++++ b/src/PC/gfx_d3d/rb_tess.c
+@@ -1252,7 +1252,7 @@ void RB_TessEntity(const GfxEntity *re)
+     switch (reType) {
+     case 4:
+     {
+-        float worldRadius[2];
++        float worldRadius[3];
+         float screenOffset[2];
+ 
+         if (ent[5] & 0x20) {
+diff --git a/src/PC/qcommon/common.c b/src/PC/qcommon/common.c
+index 62e52b7..ff4c10c 100644
+--- a/src/PC/qcommon/common.c
++++ b/src/PC/qcommon/common.c
+@@ -514,7 +514,11 @@ static void Com_Error_f(void)
+ 
+ static void Com_Crash_f(void)
+ {
++#ifdef __EMSCRIPTEN__
++    __builtin_trap();
++#else
+     *(int *)0 = 0x12345678;
++#endif
+ }
+ 
+ void Com_WriteCDKey(void)
+diff --git a/src/PC/qcommon/net_chan_mp.c b/src/PC/qcommon/net_chan_mp.c
+index c45ae6c..5c143ca 100644
+--- a/src/PC/qcommon/net_chan_mp.c
++++ b/src/PC/qcommon/net_chan_mp.c
+@@ -39,7 +39,7 @@ extern qboolean Sys_StringToAdr(const char *s, netadr_t *a);
+ extern Bool Sys_SendPacket(int length, const void *data, netadr_t to);
+ extern int Sys_Milliseconds(void);
+ #ifndef _WIN32
+-extern void *malloc(int size);
++#include <stdlib.h>
+ #endif
+ extern void free(void *ptr);
+ extern char *strchr(const char *s, int c);
+diff --git a/src/PC/win32/snd_driver.c b/src/PC/win32/snd_driver.c
+index 134d67f..355a6b9 100644
+--- a/src/PC/win32/snd_driver.c
++++ b/src/PC/win32/snd_driver.c
+@@ -1658,7 +1658,7 @@ Bool SND_InitDriver(void)
+     AIL_set_preference(1, 0x35);
+     milesGlob.driver_2D = AIL_open_digital_driver(rate, bytes, numChannels, 0);
+ 
+-    if (milesGlob.driver_2D == NULL) {
++    if (!milesGlob.driver_2D) {
+         Com_Printf((const char *)"couldn't initialize 2D provider: %s\n", AIL_last_error());
+         goto shutdown_and_fail;
+     }
+@@ -1710,7 +1710,7 @@ Bool SND_InitDriver(void)
+         }
+     }
+ 
+-    if (milesGlob.provider_3D != NULL) {
++    if (milesGlob.provider_3D) {
+         goto configure_provider;
+     }
+ 
+@@ -1726,13 +1726,13 @@ Bool SND_InitDriver(void)
+ 
+     if (AIL_open_3D_provider(defaultHandle) != 0) {
+         Com_Printf((const char *)"couldn't open 3D provider '%s': %s\n", (const char *)"Miles Fast 2D Positional Audio", AIL_last_error());
+-        if (milesGlob.provider_3D == NULL) {
++        if (!milesGlob.provider_3D) {
+             goto shutdown_and_fail;
+         }
+     } else {
+         milesGlob.provider_3D = defaultHandle;
+         Dvar_SetString(mss_3d_provider, (const char *)"Miles Fast 2D Positional Audio");
+-        if (milesGlob.provider_3D == NULL) {
++        if (!milesGlob.provider_3D) {
+             goto shutdown_and_fail;
+         }
+     }
+diff --git a/src/PC/xanim/dobj.c b/src/PC/xanim/dobj.c
+index b788635..f376029 100644
+--- a/src/PC/xanim/dobj.c
++++ b/src/PC/xanim/dobj.c
+@@ -1401,7 +1401,7 @@ void DObjTraceline(DObj *obj, vec_t *start, vec_t *end, unsigned char *priorityM
+     delta[1] = end[1] - start[1];
+     delta[2] = end[2] - start[2];
+     lenSq = delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2];
+-    if (lenSq == 0.0f || !obj || !obj->skel || !obj->skel->mat || !obj->numModels) {
++    if (lenSq == 0.0f || !obj || !obj->skel || !obj->numModels) {
+         return;
+     }
+ 

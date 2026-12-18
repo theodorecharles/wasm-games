@@ -1,0 +1,24 @@
+diff --git a/source/build/src/sdlayer.cpp b/source/build/src/sdlayer.cpp
+--- a/source/build/src/sdlayer.cpp
++++ b/source/build/src/sdlayer.cpp
+@@ -893,6 +893,8 @@
+ void joyScanDevices()
+ {
+     inputdevices &= ~DEV_JOYSTICK;
++    if (g_controllerSupportFlags & CONTROLLER_DISABLED)
++        return;
+
+ #if SDL_MAJOR_VERSION >= 2
+     if (controller)
+@@ -1102,6 +1104,11 @@
+         Bstrncpyz(g_keyNameTable[keytranslation[i]], SDL_GetKeyName(SDL_SCANCODE_TO_KEYCODE(i)), sizeof(g_keyNameTable[0]));
+     }
+
++#ifdef __EMSCRIPTEN__
++    // The framework owns selection and forwards mapped input. SDL would
++    // otherwise read every connected pad, including disabled devices.
++    g_controllerSupportFlags |= CONTROLLER_DISABLED;
++#endif
+     if ((g_controllerSupportFlags & CONTROLLER_DISABLED) == 0)
+     {
+ #if SDL_MAJOR_VERSION >= 2

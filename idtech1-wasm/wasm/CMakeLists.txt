@@ -62,6 +62,9 @@ set(PORT_OPTIONS
     "SHELL:-sUSE_SDL_MIXER=2"
     "SHELL:-sUSE_SDL_NET=2")
 
+find_program(CRISPY_NODE NAMES node nodejs REQUIRED NO_CMAKE_FIND_ROOT_PATH)
+set(CRISPY_AUDIO_DIR "${CMAKE_CURRENT_LIST_DIR}/crispy-audio")
+
 function(add_crispy_web_target game use_deh export_name)
     file(GLOB GAME_SOURCES CONFIGURE_DEPENDS "${REPO_ROOT}/src/${game}/*.c")
     # Each d_main/h2_main translation unit includes its icon's generated C
@@ -95,6 +98,7 @@ function(add_crispy_web_target game use_deh export_name)
     target_compile_options(${target} PRIVATE ${PORT_OPTIONS})
     target_link_options(${target} PRIVATE
         ${PORT_OPTIONS}
+        "SHELL:-Wl,--wrap=SDL_GL_SetSwapInterval"
         "SHELL:-sMODULARIZE=1"
         "SHELL:-sEXPORT_NAME=${export_name}"
         "SHELL:-sEXPORTED_RUNTIME_METHODS=['FS','callMain']"
@@ -118,6 +122,19 @@ function(add_crispy_web_target game use_deh export_name)
     set_target_properties(${target} PROPERTIES
         SUFFIX ".js"
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/dist")
+
+    # SDL's browser hooks are emitted in the generated JS at link time.
+    # Keep the raw loader outside dist until its ABI and final syntax pass.
+    set(raw_loader "${CMAKE_BINARY_DIR}/generated/${target}.js")
+    set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS
+        "${CRISPY_AUDIO_DIR}/link.mjs" "${CRISPY_AUDIO_DIR}/sdl-output.js")
+    add_custom_command(TARGET ${target} POST_BUILD
+        BYPRODUCTS "${raw_loader}"
+        COMMAND "${CMAKE_COMMAND}" -E rename "$<TARGET_FILE:${target}>" "${raw_loader}"
+        COMMAND "${CRISPY_NODE}" "${CRISPY_AUDIO_DIR}/link.mjs" --emit
+                "${raw_loader}" "$<TARGET_FILE:${target}>"
+        COMMENT "Checking SDL hooks and scheduling Crispy ${game} audio"
+        VERBATIM)
 endfunction()
 
 add_crispy_web_target(doom TRUE createCrispyDoom)

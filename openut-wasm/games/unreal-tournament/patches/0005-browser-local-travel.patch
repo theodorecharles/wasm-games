@@ -1,0 +1,53 @@
+--- a/SurrealEngine/UnrealURL.cpp
++++ b/SurrealEngine/UnrealURL.cpp
+@@ -51,22 +51,24 @@
+ 
+ 		auto nextParamPos = StrTools::find_first_of_any(allParams, "?/#");
+ 
+-		do
++		for (;;)
+ 		{
+ 			if (paramType == '#' || paramType == '/')
+ 				Portal = allParams.substr(0, nextParamPos);
+ 			else if (paramType == '?')
+ 			{
+ 				auto optionStr = allParams.substr(0, nextParamPos);
+-				AddOrReplaceOption(optionStr);
++				if (!optionStr.empty())
++					AddOrReplaceOption(optionStr);
+ 			}
+ 
+-			if (nextParamPos != std::string::npos)
+-				paramType = allParams[nextParamPos];
++			if (nextParamPos == std::string::npos)
++				break;
++			paramType = allParams[nextParamPos];
+ 
+ 			allParams = allParams.substr(nextParamPos + 1);
+ 			nextParamPos = StrTools::find_first_of_any(allParams, "?/#");
+-		} while (nextParamPos != std::string::npos);
++		}
+ 	}
+ }
+ 
+@@ -119,9 +121,7 @@
+ 	{
+ 		if ((option.size() >= name.size() + 1 && option[name.size()] == '=') || option.size() == name.size())
+ 		{
+-			std::string key = option.substr(0, name.size());
+-			for (char& c : key) c = std::tolower(c);
+-			if (key == name)
++			if (StrTools::equals_ignore_case(std::string_view(option).substr(0, name.size()), name))
+ 				return true;
+ 		}
+ 	}
+@@ -188,7 +188,8 @@
+ 
+ 	result += Map;
+ 	result += GetOptions();
+-	result += GetPortal();
++	if (!Portal.empty())
++		result += "#" + GetPortal();
+ 
+ 	return result;
+ }

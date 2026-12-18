@@ -1,0 +1,1819 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index f500b0d..3d47e8c 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1077,6 +1077,7 @@ elseif(EMSCRIPTEN)
+ 	endif()
+ 	list(APPEND SURREALCOMMON_SOURCES
+ 		${OPENUT_WASM_DIR}/WebGLRenderDevice.cpp
++		${OPENUT_WASM_DIR}/WebAudioDevice.cpp
+ 		${OPENUT_WASM_DIR}/openut_exports.cpp
+ 	)
+ 	set(THIRDPARTY_SOURCES ${THIRDPARTY_SOURCES} ${THIRDPARTY_UNIX_SOURCES})
+@@ -1121,6 +1122,7 @@ if(EMSCRIPTEN)
+ 	target_include_directories(SurrealCommon PRIVATE ${OPENUT_WASM_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/SurrealEngine)
+ 	target_compile_options(SurrealCommon PRIVATE "SHELL:-sUSE_SDL=2" -fexceptions)
+ 	target_compile_options(SurrealEngine PRIVATE "SHELL:-sUSE_SDL=2" -fexceptions)
++	target_include_directories(SurrealEngine PRIVATE ${OPENUT_WASM_DIR})
+ 	target_compile_options(SurrealVideo PRIVATE -fexceptions)
+ 	target_compile_options(openmpt PRIVATE -fexceptions)
+ 	target_compile_options(surrealwidgets PRIVATE -fexceptions)
+@@ -1135,6 +1137,8 @@ if(EMSCRIPTEN)
+ 		"SHELL:-sSTACK_SIZE=2097152"
+ 		"SHELL:-sFORCE_FILESYSTEM=1"
+ 		-lidbfs.js
++		-lopenal
++		"SHELL:-sASSERTIONS=1"
+ 		"SHELL:-sNO_EXIT_RUNTIME=1"
+ 		"SHELL:-sMODULARIZE=1"
+ 		"SHELL:-sEXPORT_NAME=OPENUT"
+diff --git a/SurrealEngine/Audio/AudioDevice.cpp b/SurrealEngine/Audio/AudioDevice.cpp
+index 8ffde30..f01a527 100644
+--- a/SurrealEngine/Audio/AudioDevice.cpp
++++ b/SurrealEngine/Audio/AudioDevice.cpp
+@@ -22,33 +22,10 @@
+ 
+ #ifdef __EMSCRIPTEN__
+ 
+-class NullAudioDevice : public AudioDevice
++#include "WebAudioDevice.h"
++std::unique_ptr<AudioDevice> AudioDevice::Create(int frequency, int numVoices, int, int)
+ {
+-public:
+-	NullAudioDevice(int, int numVoices, int, int)
+-	{
+-		channels = std::max(1, numVoices);
+-	}
+-
+-	void AddSound(USound*) override {}
+-	void RemoveSound(USound*) override {}
+-	bool IsPlaying(int) override { return false; }
+-	int GetTotalChannels() override { return channels; }
+-	void PlaySound(int, USound*, vec3&, float, float, float) override {}
+-	void PlayMusic(std::unique_ptr<AudioSource>) override {}
+-	void UpdateSound(int, USound*, vec3&, float, float, float) override {}
+-	void StopSound(int) override {}
+-	void SetMusicVolume(float) override {}
+-	void SetSoundVolume(float) override {}
+-	void Update() override {}
+-
+-private:
+-	int channels = 1;
+-};
+-
+-std::unique_ptr<AudioDevice> AudioDevice::Create(int frequency, int numVoices, int musicBufferCount, int musicBufferSize)
+-{
+-	return std::make_unique<NullAudioDevice>(frequency, numVoices, musicBufferCount, musicBufferSize);
++	return CreateWebAudioDevice(frequency, numVoices);
+ }
+ 
+ #else
+diff --git a/SurrealEngine/Engine.cpp b/SurrealEngine/Engine.cpp
+index b7a9edc..fc33d17 100644
+--- a/SurrealEngine/Engine.cpp
++++ b/SurrealEngine/Engine.cpp
+@@ -20,7 +20,6 @@
+ #include "Packages/Engine/UCanvas.h"
+ #include "Packages/Engine/Actors/UActor.h"
+ #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
+-#include "Packages/Engine/Actors/NavigationPoint/UPlayerStart.h"
+ #include "Packages/Engine/Actors/Info/ULevelInfo.h"
+ #include "Packages/Engine/Actors/Info/UGameInfo.h"
+ #include "Packages/Engine/Actors/Info/UZoneInfo.h"
+@@ -62,14 +61,8 @@
+ #include "Utils/Convert.h"
+ #include <chrono>
+ #include <set>
+-#include <iostream>
+-#include <vector>
+-#include <cmath>
+-#include "Math/rotator.h"
+-#include "Math/coords.h"
+ #ifdef __EMSCRIPTEN__
+-#include <emscripten.h>
+-#include <emscripten/html5.h>
++#include "openut_runtime.h"
+ #endif
+ 
+ Engine* engine = nullptr;
+@@ -139,7 +132,11 @@ void Engine::Run()
+ 	audiodev->InitDevice();
+ 	render = std::make_unique<RenderSubsystem>(window->GetRenderDevice());
+ 
+-	if (engine->LaunchInfo.ue1Version > 219 && !client->StartupFullscreen)
++	if (engine->LaunchInfo.ue1Version > 219
++#ifndef __EMSCRIPTEN__
++		&& !client->StartupFullscreen
++#endif
++	)
+ 		viewport->bWindowsMouseAvailable() = true;
+ 
+ 	window->LockCursor();
+@@ -157,489 +154,188 @@ void Engine::Run()
+ 	else
+ 		LoadMap(UnrealURL(GetDefaultURL(packages->GetIniValue("system", "URL", "LocalMap")), LaunchInfo.url));
+ 
+-	auto tryLogin = [&](const char* label) -> bool {
+-		try
+-		{
+-			LoginPlayer();
+-			std::cout << "LoginPlayer ok (" << label << ")" << std::endl;
+-			return true;
+-		}
+-		catch (const std::exception& e)
+-		{
+-			std::cout << "LoginPlayer failed (" << label << "): " << e.what() << std::endl;
+-			LogMessage(std::string("LoginPlayer failed (") + label + "): " + e.what());
+-			return false;
+-		}
+-	};
+-
+-	if (!tryLogin("default"))
+-	{
+-		bool loggedIn = false;
+-		for (const char* clsName : { "Botpack.TMale2", "Botpack.TMale1", "Botpack.CHSpectator", "Engine.Spectator" })
+-		{
+-			if (LevelInfo)
+-				LevelInfo->URL.AddOrReplaceOption(std::string("Class=") + clsName);
+-			if (tryLogin(clsName))
+-			{
+-				loggedIn = true;
+-				break;
+-			}
+-		}
+-		if (!loggedIn)
+-			LogMessage("Continuing without a logged-in pawn");
+-	}
+-
+-	if (viewport && !viewport->Actor() && Level)
+-	{
+-		struct StartInfo { UPlayerStart* start; vec3 loc; Rotator rot; };
+-		std::vector<StartInfo> starts;
+-		for (UActor* actor : Level->Actors)
+-		{
+-			auto* start = UObject::TryCast<UPlayerStart>(actor);
+-			if (!start)
+-				continue;
+-			try
+-			{
+-				StartInfo info;
+-				info.start = start;
+-				info.loc = start->Location();
+-				info.rot = start->Rotation();
+-				starts.push_back(info);
+-			}
+-			catch (const std::exception&)
+-			{
+-			}
+-		}
+-
+-		StartInfo walkway {};
+-		if (!starts.empty())
+-		{
+-			walkway = starts[0];
+-			float bestWalk = 1.0e12f;
+-			for (const StartInfo& info : starts)
+-			{
+-				std::cout << "PlayerStart " << info.loc.x << "," << info.loc.y << "," << info.loc.z
+-					<< " yaw=" << info.rot.Yaw << " pitch=" << info.rot.Pitch << std::endl;
+-				// Prefer an upper walkway / room spawn, not the water basin.
+-				const float score = (info.loc.z < -400.0f) ? (-info.loc.z) : (200.0f - info.loc.z * 0.05f);
+-				if (score < bestWalk)
+-				{
+-					bestWalk = score;
+-					walkway = info;
+-				}
+-			}
+-		}
+-
+-		UPlayerPawn* pawn = nullptr;
+-		const char* classNames[] = {
+-			"Botpack.TMale2", "Botpack.TMale1", "Botpack.CHSpectator",
+-			"Engine.PlayerPawn", "Engine.Spectator"
+-		};
+-		for (const char* className : classNames)
+-		{
+-			UClass* cls = packages->FindClass(className);
+-			if (!cls)
+-				continue;
+-			UActor* spawned = nullptr;
+-			try
+-			{
+-				if (GameInfo)
+-					spawned = GameInfo->Spawn(cls, {}, {}, walkway.start ? walkway.loc : vec3(0.0f), walkway.rot);
+-			}
+-			catch (const std::exception& e)
+-			{
+-				std::cout << "Spawn " << className << " threw: " << e.what() << std::endl;
+-				spawned = nullptr;
+-			}
+-			if (!spawned)
+-			{
+-				try
+-				{
+-					static int pawnSerial = 0;
+-					NameString objName = std::string("LocalPawn") + std::to_string(pawnSerial++);
+-					spawned = UObject::Cast<UActor>(LevelPackage->NewObject(objName, cls, ObjectFlags::Transient, true));
+-					if (spawned)
+-					{
+-						spawned->XLevel() = Level;
+-						spawned->Level() = LevelInfo;
+-						try { spawned->Location() = walkway.loc; spawned->OldLocation() = walkway.loc; spawned->Rotation() = walkway.rot; }
+-						catch (const std::exception&) {}
+-						try { spawned->Region().Zone = LevelInfo; } catch (const std::exception&) {}
+-						spawned->Index = (int)Level->Actors.size();
+-						Level->Actors.push_back(spawned);
+-						try { Level->Collision.AddToCollision(spawned); } catch (const std::exception&) {}
+-					}
+-				}
+-				catch (const std::exception& e)
+-				{
+-					std::cout << "NewObject " << className << " threw: " << e.what() << std::endl;
+-				}
+-			}
+-			pawn = UObject::TryCast<UPlayerPawn>(spawned);
+-			if (pawn)
+-			{
+-				try { pawn->Physics() = PHYS_None; } catch (const std::exception&) {}
+-				try { pawn->bCollideWorld() = false; } catch (const std::exception&) {}
+-				try { pawn->Location() = walkway.loc; pawn->OldLocation() = walkway.loc; pawn->Rotation() = walkway.rot; }
+-				catch (const std::exception&) {}
+-				std::cout << "Spawned local pawn " << className
+-					<< " at " << walkway.loc.x << "," << walkway.loc.y << "," << walkway.loc.z << std::endl;
+-				break;
+-			}
+-		}
+-
+-		if (pawn)
+-		{
+-			viewport->Actor() = pawn;
+-			pawn->Player() = viewport;
+-			try { if (console) console->bNoDrawWorld() = false; } catch (const std::exception&) {}
+-			try { CallEvent(pawn, EventName::Possess); } catch (const std::exception& e) {
+-				std::cout << "Possess threw: " << e.what() << std::endl;
+-			}
+-			CameraActor = pawn;
+-			try { CameraLocation = walkway.loc; CameraRotation = walkway.rot; }
+-			catch (const std::exception&) {}
+-			// Stand above the walkway and look down the room so 256uu tiles read as panels.
+-			CameraLocation.z += 180.0f;
+-			CameraRotation.Pitch = -7000;
+-			CameraFovAngle = 90.0f;
+-			FallbackCameraActive = true;
+-			FallbackCameraLocation = CameraLocation;
+-			FallbackCameraRotation = CameraRotation;
+-			try { if (render) render->OnMapLoaded(); } catch (const std::exception&) {}
+-		}
+-		else if (walkway.start)
+-		{
+-			CameraActor = walkway.start;
+-			CameraLocation = walkway.loc;
+-			CameraLocation.z += 39.0f;
+-			CameraRotation = walkway.rot;
+-			CameraFovAngle = 90.0f;
+-			FallbackCameraActive = true;
+-			FallbackCameraLocation = CameraLocation;
+-			FallbackCameraRotation = CameraRotation;
+-			std::cout << "Using fallback camera at "
+-				<< CameraLocation.x << "," << CameraLocation.y << "," << CameraLocation.z
+-				<< " yaw=" << CameraRotation.Yaw << std::endl;
+-		}
+-	}
++	LoginPlayer();
+ 
+-	viewObjProp = GC::Alloc<UObjectProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
+-	viewVecProp = GC::Alloc<UStructProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
+-	viewRotProp = GC::Alloc<UStructProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
++	viewObjectProperty = GC::Alloc<UObjectProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
++	viewVectorProperty = GC::Alloc<UStructProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
++	viewRotationProperty = GC::Alloc<UStructProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
+ 
+ #ifdef __EMSCRIPTEN__
+-	emscripten_set_main_loop([]() {
+-		if (!engine || engine->quit)
+-			return;
+-		try
+-		{
+-			engine->TickFrame();
+-		}
+-		catch (const std::exception& e)
+-		{
+-			std::cout << "TickFrame exception: " << e.what() << std::endl;
+-			if (!engine->window)
+-				engine->quit = true;
+-		}
+-	}, 0, 0);
+-	return;
++	Openut_StartLoop();
+ #else
+-	while (!quit)
+-	{
+-		TickFrame();
+-	}
++	while (!quit) TickFrame();
++	FinishRun();
+ #endif
+-
+-	LogMessage("Shutting down...");
+-	window->UnlockCursor();
+-
+-	LogMessage("Saving configurations...");
+-	if (packages->MissingSESystemIni())
+-	{
+-		// Add the missing Subsystem entries
+-		client->SaveConfig();
+-		audiodev->SaveConfig();
+-		renderdev->SaveConfig();
+-	}
+-	packages->SetIniValue("System", "Engine.SurrealWindowSystem", "WindowSystem", windowingSystemName);
+-	packages->SaveAllIniFiles();
+-
+-	LogMessage("Closing window...");
+-	CloseWindow();
+ }
+ 
+ void Engine::TickFrame()
+ {
+-	if (quit)
+-		return;
+-
+ 	float currentZoneTimeDilation = 1.0f;
+-	if (LaunchInfo.IsUnreal1_227() && viewport && viewport->Actor() && viewport->Actor()->PlayerReplicationInfo() && viewport->Actor()->PlayerReplicationInfo()->PlayerZone())
++
++	// Main game loop should consist of these 4 steps:
++	// Tick everything
++	// Render the scene
++	// Check if there is a request to save the game: save the game if that's the case
++	// Check if there is a new map to load (next level, saved game etc.): load it if that's the case
++
++	// Tick everything
++	if (LaunchInfo.IsUnreal1_227())
+ 		currentZoneTimeDilation = viewport->Actor()->PlayerReplicationInfo()->PlayerZone()->ZoneTimeDilation();
+ 
+-		if (!LevelInfo || !Level || !viewport || !render)
+-			return;
++	float realTimeElapsed = CalcTimeElapsed();
++	float entryLevelElapsed = EntryLevel ? realTimeElapsed * clamp(EntryLevelInfo->TimeDilation() * currentZoneTimeDilation, 0.0025f, 25.0f) : 0.0f;
++	float levelElapsed = realTimeElapsed * clamp(LevelInfo->TimeDilation() * currentZoneTimeDilation, 0.0025f, 25.0f);
+ 
+-		float realTimeElapsed = CalcTimeElapsed();
+-		float entryLevelElapsed = 0.0f;
+-		float levelElapsed = realTimeElapsed;
+-		try
+-		{
+-			entryLevelElapsed = EntryLevel ? realTimeElapsed * clamp(EntryLevelInfo->TimeDilation() * currentZoneTimeDilation, 0.0025f, 25.0f) : 0.0f;
+-			levelElapsed = realTimeElapsed * clamp(LevelInfo->TimeDilation() * currentZoneTimeDilation, 0.0025f, 25.0f);
+-		}
+-		catch (const std::exception&)
+-		{
+-			levelElapsed = realTimeElapsed;
+-		}
++	TotalTime += realTimeElapsed;
+ 
+-		TotalTime += realTimeElapsed;
++	if (EntryLevel)
++		EntryLevelInfo->TimeSeconds() += entryLevelElapsed;
++	LevelInfo->TimeSeconds() += levelElapsed;
++	Logger::Get()->SetTimeSeconds(LevelInfo->TimeSeconds());
+ 
+-		try
+-		{
+-			if (EntryLevel)
+-				EntryLevelInfo->TimeSeconds() += entryLevelElapsed;
+-			LevelInfo->TimeSeconds() += levelElapsed;
+-			Logger::Get()->SetTimeSeconds(LevelInfo->TimeSeconds());
+-		}
+-		catch (const std::exception&)
+-		{
+-		}
++	// Update the time fields
++	std::time_t now = std::time(nullptr);
++	std::tm* timedesc = std::localtime(&now);
+ 
+-		try
+-		{
+-			std::time_t now = std::time(nullptr);
+-			std::tm* timedesc = std::localtime(&now);
+-			if (timedesc)
+-			{
+-				LevelInfo->Year() = timedesc->tm_year;
+-				LevelInfo->Month() = timedesc->tm_mon;
+-				LevelInfo->Day() = timedesc->tm_mday;
+-				LevelInfo->DayOfWeek() = timedesc->tm_wday;
+-				LevelInfo->Hour() = timedesc->tm_hour;
+-				LevelInfo->Minute() = timedesc->tm_min;
+-				LevelInfo->Second() = timedesc->tm_sec;
+-				LevelInfo->Millisecond() = 0;
+-			}
+-		}
+-		catch (const std::exception&)
+-		{
+-		}
++	LevelInfo->Year() = timedesc->tm_year;
++	LevelInfo->Month() = timedesc->tm_mon;
++	LevelInfo->Day() = timedesc->tm_mday;
++	LevelInfo->DayOfWeek() = timedesc->tm_wday;
++	LevelInfo->Hour() = timedesc->tm_hour;
++	LevelInfo->Minute() = timedesc->tm_min;
++	LevelInfo->Second() = timedesc->tm_sec;
++	LevelInfo->Millisecond() = 0; // No timedesc equivalent for LevelInfo->Millisecond()
+ 
+-		try { UpdateInput(realTimeElapsed); } catch (const std::exception&) {}
++	UpdateInput(realTimeElapsed);
+ 
+-		try
+-		{
+-			SetPause(!LevelInfo->Pauser().empty());
+-		}
+-		catch (const std::exception&)
+-		{
+-			SetPause(false);
+-		}
++	SetPause(!LevelInfo->Pauser().empty());
+ 
+-		try
+-		{
+-			if (viewport && viewport->Actor())
+-				CallEvent(console, EventName::Tick, { ExpressionValue::FloatValue(levelElapsed) });
+-		}
+-		catch (const std::exception&)
+-		{
+-		}
++	// Do NOT pause this Tick event otherwise some messages will stay on screen forever.
++	CallEvent(console, EventName::Tick, { ExpressionValue::FloatValue(levelElapsed) });
+ 
+-		// To do: set these to true if the frame rate is too low
+-		try
+-		{
+-			if (LaunchInfo.ue1Version >= 436)
+-			{
+-				LevelInfo->bDropDetail() = false;
+-				LevelInfo->bAggressiveLOD() = false;
+-			}
+-		}
+-		catch (const std::exception&)
+-		{
+-		}
++	// To do: set these to true if the frame rate is too low
++	if (LaunchInfo.ue1Version >= 436)
++	{
++		LevelInfo->bDropDetail() = false;
++		LevelInfo->bAggressiveLOD() = false;
++	}
+ 
+-		try
+-		{
+-			if (EntryLevel)
+-				EntryLevel->Tick(entryLevelElapsed, m_GamePaused);
+-			Level->Tick(levelElapsed, m_GamePaused);
+-		}
+-		catch (const std::exception&)
+-		{
+-		}
++	if (EntryLevel)
++		EntryLevel->Tick(entryLevelElapsed, m_GamePaused);
++	Level->Tick(levelElapsed, m_GamePaused);
+ 
+-		if (dxRootWindow)
+-			dxRootWindow->Tick(levelElapsed); // Should this maybe be realTimeElapsed?
++	if (dxRootWindow)
++		dxRootWindow->Tick(levelElapsed); // Should this maybe be realTimeElapsed?
+ 
+-		// To do: improve CallEvent so parameter passing isn't this painful
+-		try
++	// To do: improve CallEvent so parameter passing isn't this painful
++	UFunction* funcPlayerCalcView = viewport->Actor() ? FindEventFunction(viewport->Actor(), "PlayerCalcView") : nullptr;
++	if (funcPlayerCalcView)
++	{
++		viewVectorProperty->Struct = UObject::Cast<UStructProperty>(funcPlayerCalcView->Properties[1])->Struct;
++		viewRotationProperty->Struct = UObject::Cast<UStructProperty>(funcPlayerCalcView->Properties[2])->Struct;
++		CameraActor = viewport->Actor();
++		CameraLocation = viewport->Actor()->Location();
++		CameraRotation = viewport->Actor()->Rotation();
++		CameraFovAngle = viewport->Actor()->FovAngle();
++		CallEvent(viewport->Actor(), EventName::PlayerCalcView, {
++			ExpressionValue::Variable(&CameraActor, viewObjectProperty),
++			ExpressionValue::Variable(&CameraLocation, viewVectorProperty),
++			ExpressionValue::Variable(&CameraRotation, viewRotationProperty)
++			});
++	}
++
++	UpdateAudio();
++
++	viewport->SetViewportRect(0, 0, engine->window->GetPixelWidth(), engine->window->GetPixelHeight());
++	render->DrawGame(levelElapsed);
++
++	// Save the game if there is a request for it
++	if (SaveGameInfo.SaveGameSlot != DONT_SAVE_GAME)
++	{
++		SaveGameToSlot(SaveGameInfo.SaveGameSlot, SaveGameInfo.SaveGameDescription);
++
++		SaveGameInfo.SaveGameSlot = DONT_SAVE_GAME;
++		SaveGameInfo.SaveGameDescription.clear();
++	}
++
++	// Check if there is a new map to load
++	if (!LevelInfo->NextURL().empty())
++	{
++		LevelInfo->NextSwitchCountdown() -= levelElapsed;
++		if (LevelInfo->NextSwitchCountdown() <= 0.0f)
+ 		{
+-			UFunction* funcPlayerCalcView = viewport->Actor() ? FindEventFunction(viewport->Actor(), "PlayerCalcView") : nullptr;
+-			if (funcPlayerCalcView)
++			// LoginPlayer only transfers travel actors when ClientTravelInfo.TravelType is
++			// TRAVEL_Relative, and TravelType is otherwise assigned only in ClientTravel. These
++			// NextURL routes never go through ClientTravel, so without setting it here they
++			// inherit whatever the last ClientTravel left behind (or TRAVEL_Absolute, the
++			// default) - which silently discarded the inventory the bNextItems branch exists
++			// specifically to carry. State the intent explicitly on each branch instead of
++			// depending on leftover state.
++			if (UnrealURL(LevelInfo->NextURL()).HasOption("restart"))
+ 			{
+-				viewVecProp->Struct = UObject::Cast<UStructProperty>(funcPlayerCalcView->Properties[1])->Struct;
+-				viewRotProp->Struct = UObject::Cast<UStructProperty>(funcPlayerCalcView->Properties[2])->Struct;
+-				CameraActor = viewport->Actor();
+-				CameraLocation = viewport->Actor()->Location();
+-				CameraRotation = viewport->Actor()->Rotation();
+-				CameraFovAngle = viewport->Actor()->FovAngle();
+-				CallEvent(viewport->Actor(), EventName::PlayerCalcView, {
+-					ExpressionValue::Variable(&CameraActor, viewObjProp),
+-					ExpressionValue::Variable(&CameraLocation, viewVecProp),
+-					ExpressionValue::Variable(&CameraRotation, viewRotProp)
+-					});
++				// Passes the level's own TravelInfo back in, so it means to preserve it.
++				ClientTravelInfo.TravelType = ETravelType::TRAVEL_Relative;
++				LoadMap(LevelInfo->URL, Level->TravelInfo);
++				LoginPlayer();
+ 			}
+-			else if (viewport->Actor() && !FallbackCameraActive)
++			else if (LevelInfo->bNextItems())
+ 			{
+-				CameraActor = viewport->Actor();
+-				CameraLocation = viewport->Actor()->Location();
+-				CameraRotation = viewport->Actor()->Rotation();
+-				try { CameraFovAngle = viewport->Actor()->FovAngle(); } catch (const std::exception&) { CameraFovAngle = 90.0f; }
+-				try { CameraLocation.z += viewport->Actor()->EyeHeight(); }
+-				catch (const std::exception&) { CameraLocation.z += 39.0f; }
++				ClientTravelInfo.TravelType = ETravelType::TRAVEL_Relative;
++				LoadMap(UnrealURL(LevelInfo->URL, LevelInfo->NextURL()), CreateTravelInfo(true));
++				LoginPlayer();
+ 			}
+-		}
+-		catch (const std::exception&)
+-		{
+-			if (viewport && viewport->Actor() && !FallbackCameraActive)
+-			{
+-				try
+-				{
+-					CameraActor = viewport->Actor();
+-					CameraLocation = viewport->Actor()->Location();
+-					CameraRotation = viewport->Actor()->Rotation();
+-					CameraLocation.z += 39.0f;
+-				}
+-				catch (const std::exception&) {}
+-			}
+-		}
+-
+-		if (viewport && viewport->Actor() && !FallbackCameraActive)
+-		{
+-			try
++			else
+ 			{
+-				const vec3 feet = viewport->Actor()->Location();
+-				if (CameraLocation.z < feet.z + 24.0f)
+-					CameraLocation.z = feet.z + 39.0f;
+-				if (std::abs(CameraRotation.Pitch) < 800)
+-					CameraRotation.Pitch = -1800;
++				// Deliberately carries nothing - it passes no travel info at all.
++				ClientTravelInfo.TravelType = ETravelType::TRAVEL_Absolute;
++				LoadMap(UnrealURL(LevelInfo->URL, LevelInfo->NextURL()), {});
++				LoginPlayer();
+ 			}
+-			catch (const std::exception&) {}
+-		}
+-
+-		if (FallbackCameraActive)
+-		{
+-			vec3 axisX, axisY, axisZ;
+-			Coords::Rotation(FallbackCameraRotation).GetAxes(axisX, axisY, axisZ);
+-			const float speed = 520.0f * std::max(levelElapsed, 0.0f);
+-			FallbackCameraLocation += axisX * (speed * float(FallbackMoveForward));
+-			FallbackCameraLocation += axisY * (speed * float(FallbackMoveRight));
+-			FallbackCameraLocation += axisZ * (speed * float(FallbackMoveUp));
+-			CameraLocation = FallbackCameraLocation;
+-			CameraRotation = FallbackCameraRotation;
+-		}
+-
+-		try { UpdateAudio(); } catch (const std::exception&) {}
+-
+-		int viewW = engine->window->GetPixelWidth();
+-		int viewH = engine->window->GetPixelHeight();
+-#ifdef __EMSCRIPTEN__
+-		int canvasW = 0;
+-		int canvasH = 0;
+-		if (emscripten_get_canvas_element_size("#canvas", &canvasW, &canvasH) == EMSCRIPTEN_RESULT_SUCCESS
+-			&& canvasW >= 2 && canvasH >= 2)
+-		{
+-			viewW = canvasW;
+-			viewH = canvasH;
+-		}
+-#endif
+-		viewport->SetViewportRect(0, 0, viewW, viewH);
+-		try
+-		{
+-			render->DrawGame(levelElapsed);
+-		}
+-		catch (const std::exception& e)
+-		{
+-			std::cout << "DrawGame exception: " << e.what() << std::endl;
+ 		}
++	}
+ 
+-		// Save the game if there is a request for it
+-		if (SaveGameInfo.SaveGameSlot != DONT_SAVE_GAME)
+-		{
+-			SaveGameToSlot(SaveGameInfo.SaveGameSlot, SaveGameInfo.SaveGameDescription);
++	if (ClientTravelInfo.URL.HasOption("restart"))
++	{
++		LoadMap(LevelInfo->URL, Level->TravelInfo);
++		LoginPlayer();
++	}
+ 
+-			SaveGameInfo.SaveGameSlot = DONT_SAVE_GAME;
+-			SaveGameInfo.SaveGameDescription.clear();
+-		}
++	if (ClientTravelInfo.URL.HasOption("load"))
++	{
++		UnrealURL url(ClientTravelInfo.URL);
++		LoadFromSaveFile(url);
++		PossessSavedPlayer();
++	}
+ 
+-		// Check if there is a new map to load
+-		try
+-		{
+-		std::string nextUrl;
+-		try { nextUrl = LevelInfo->NextURL(); } catch (const std::exception&) { nextUrl.clear(); }
+-		if (!nextUrl.empty())
+-		{
+-			LevelInfo->NextSwitchCountdown() -= levelElapsed;
+-			if (LevelInfo->NextSwitchCountdown() <= 0.0f)
+-			{
+-				// LoginPlayer only transfers travel actors when ClientTravelInfo.TravelType is
+-				// TRAVEL_Relative, and TravelType is otherwise assigned only in ClientTravel. These
+-				// NextURL routes never go through ClientTravel, so without setting it here they
+-				// inherit whatever the last ClientTravel left behind (or TRAVEL_Absolute, the
+-				// default) - which silently discarded the inventory the bNextItems branch exists
+-				// specifically to carry. State the intent explicitly on each branch instead of
+-				// depending on leftover state.
+-				if (UnrealURL(LevelInfo->NextURL()).HasOption("restart"))
+-				{
+-					// Passes the level's own TravelInfo back in, so it means to preserve it.
+-					ClientTravelInfo.TravelType = ETravelType::TRAVEL_Relative;
+-					LoadMap(LevelInfo->URL, Level->TravelInfo);
+-					LoginPlayer();
+-				}
+-				else if (LevelInfo->bNextItems())
+-				{
+-					ClientTravelInfo.TravelType = ETravelType::TRAVEL_Relative;
+-					LoadMap(UnrealURL(LevelInfo->URL, LevelInfo->NextURL()), CreateTravelInfo(true));
+-					LoginPlayer();
+-				}
+-				else
+-				{
+-					// Deliberately carries nothing - it passes no travel info at all.
+-					ClientTravelInfo.TravelType = ETravelType::TRAVEL_Absolute;
+-					LoadMap(UnrealURL(LevelInfo->URL, LevelInfo->NextURL()), {});
+-					LoginPlayer();
+-				}
+-			}
+-		}
++	if (!ClientTravelInfo.URL.Map.empty())
++	{
++		// To do: need to do something about that travel type and transfering of items
+ 
+-		if (ClientTravelInfo.URL.HasOption("restart"))
+-		{
+-			LoadMap(LevelInfo->URL, Level->TravelInfo);
+-			LoginPlayer();
+-		}
++		UnrealURL url(ClientTravelInfo.URL);
++		LogMessage("Client travel to " + url.ToString());
++		LoadMap(url, CreateTravelInfo(ClientTravelInfo.TransferItems));
++		LoginPlayer();
++	}
++}
+ 
+-		if (ClientTravelInfo.URL.HasOption("load"))
+-		{
+-			UnrealURL url(ClientTravelInfo.URL);
+-			LoadFromSaveFile(url);
+-			PossessSavedPlayer();
+-		}
++void Engine::FinishRun()
++{
++	LogMessage("Shutting down...");
++	window->UnlockCursor();
+ 
+-		if (!ClientTravelInfo.URL.Map.empty())
+-		{
+-			// To do: need to do something about that travel type and transfering of items
++	LogMessage("Saving configurations...");
++	if (packages->MissingSESystemIni())
++	{
++		// Add the missing Subsystem entries
++		client->SaveConfig();
++		audiodev->SaveConfig();
++		renderdev->SaveConfig();
++	}
++	packages->SetIniValue("System", "Engine.SurrealWindowSystem", "WindowSystem", windowingSystemName);
++	packages->SaveAllIniFiles();
+ 
+-			UnrealURL url(ClientTravelInfo.URL);
+-			LogMessage("Client travel to " + url.ToString());
+-			LoadMap(url, CreateTravelInfo(ClientTravelInfo.TransferItems));
+-			LoginPlayer();
+-		}
+-		}
+-		catch (const std::exception&)
+-		{
+-		}
++	LogMessage("Closing window...");
++	CloseWindow();
+ }
+ 
+ void Engine::PlayAVI(const Array<std::string>& args)
+@@ -1260,10 +956,6 @@ void Engine::LoginPlayer()
+ 	if (playerPawnClass.empty())
+ 		playerPawnClass = packages->GetIniValue("system", "URL", "Class");
+ 	UClass* pawnClass = packages->FindClass(playerPawnClass);
+-	std::cout << "LoginPlayer class=" << playerPawnClass
+-		<< " found=" << (pawnClass ? 1 : 0)
+-		<< " game=" << (LevelInfo && LevelInfo->Game() ? LevelInfo->Game()->Name.ToString() : "?")
+-		<< std::endl;
+ 
+ 	// Perform PreLogin check (used for early rejection in network games)
+ 	CallEvent(LevelInfo->Game(), EventName::PreLogin, {
+@@ -1276,29 +968,14 @@ void Engine::LoginPlayer()
+ 
+ 	// Create viewport pawn
+ 	size_t numActors = Level->Actors.size();
+-	UObject* loginObj = nullptr;
+-	try
+-	{
+-		loginObj = CallEvent(LevelInfo->Game(), EventName::Login, {
+-			ExpressionValue::StringValue(portal),
+-			ExpressionValue::StringValue(options),
+-			ExpressionValue::Variable(&error, stringProp),
+-			ExpressionValue::ObjectValue(pawnClass)
+-			}).ToObject();
+-	}
+-	catch (const std::exception& e)
+-	{
+-		Exception::Throw(std::string("GameInfo login threw: ") + e.what());
+-	}
+-	UPlayerPawn* pawn = UObject::TryCast<UPlayerPawn>(loginObj);
++	UPlayerPawn* pawn = UObject::Cast<UPlayerPawn>(CallEvent(LevelInfo->Game(), EventName::Login, {
++		ExpressionValue::StringValue(portal),
++		ExpressionValue::StringValue(options),
++		ExpressionValue::Variable(&error, stringProp),
++		ExpressionValue::ObjectValue(pawnClass)
++		}).ToObject());
+ 	if (!pawn || !error.empty())
+-	{
+-		std::cout << "Login returned "
+-			<< (loginObj ? loginObj->Name.ToString() : std::string("null"))
+-			<< " class=" << playerPawnClass
+-			<< " error='" << error << "'" << std::endl;
+ 		Exception::Throw("GameInfo login failed: " + error);
+-	}
+ 	bool actorActuallySpawned = Level->Actors.size() != numActors;
+ 
+ 	pawn->LoadProperties();
+@@ -1857,9 +1534,10 @@ void Engine::LoadKeybindings()
+ 
+ void Engine::UpdateInput(float timeElapsed)
+ {
+-	TickWindow();
+ 	if (timeElapsed <= 0.0f)
+ 		return;
++
++	TickWindow();
+ 	if (tickDebugger)
+ 		tickDebugger();
+ 
+@@ -1888,18 +1566,6 @@ void Engine::OpenWindow()
+ 
+ 	int width = client->StartupFullscreen ? client->FullscreenViewportX : client->WindowedViewportX;
+ 	int height = client->StartupFullscreen ? client->FullscreenViewportY : client->WindowedViewportY;
+-#ifdef __EMSCRIPTEN__
+-	int canvasW = 0;
+-	int canvasH = 0;
+-	if (emscripten_get_canvas_element_size("#canvas", &canvasW, &canvasH) == EMSCRIPTEN_RESULT_SUCCESS)
+-	{
+-		if (canvasW >= 2 && canvasH >= 2)
+-		{
+-			width = canvasW;
+-			height = canvasH;
+-		}
+-	}
+-#endif
+ 	bool fullscreen = client->StartupFullscreen;
+ 
+ 	std::string versionString = !LaunchInfo.gameVersionString.empty() ? " (v" + LaunchInfo.gameVersionString + ")" : "";
+@@ -1921,7 +1587,7 @@ void Engine::CloseWindow()
+ 
+ void Engine::TickWindow()
+ {
+-	if (window && engine->LaunchInfo.ue1Version > 219 && viewport && viewport->Actor())
++	if (window && engine->LaunchInfo.ue1Version > 219)
+ 	{
+ 		if (viewport->bShowWindowsMouse() && viewport->bWindowsMouseAvailable())
+ 			window->UnlockCursor();
+@@ -1929,29 +1595,11 @@ void Engine::TickWindow()
+ 			window->LockCursor();
+ 	}
+ 
+-	GameWindow::ProcessEvents();
+-
+-	if (!viewport || !viewport->Actor())
+-	{
+-		if (FallbackCameraActive && (MouseMoveX != 0 || MouseMoveY != 0))
+-		{
+-			FallbackCameraRotation.Yaw += MouseMoveX * 80;
+-			int pitch = FallbackCameraRotation.Pitch - MouseMoveY * 80;
+-			if (pitch > 16000)
+-				pitch = 16000;
+-			if (pitch < -16000)
+-				pitch = -16000;
+-			FallbackCameraRotation.Pitch = pitch;
+-			CameraRotation = FallbackCameraRotation;
+-		}
+-		MouseMoveX = 0;
+-		MouseMoveY = 0;
+-		return;
+-	}
+-
+ 	InputEvent(IK_MouseX, IST_Axis, 0);
+ 	InputEvent(IK_MouseY, IST_Axis, 0);
+ 
++	GameWindow::ProcessEvents();
++
+ 	if (MouseMoveX != 0 || MouseMoveY != 0)
+ 	{
+ 		int dx = MouseMoveX;
+@@ -1994,9 +1642,6 @@ void Engine::OnWindowMouseDown(const Point& pos, EInputKey key)
+ 	if (engine->dxRootWindow && engine->dxRootWindow->OnWindowMouseDown(pos, key))
+ 		return;
+ 
+-	if (!viewport || !viewport->Actor())
+-		return;
+-
+ 	InputEvent(key, IST_Press);
+ }
+ 
+@@ -2005,9 +1650,6 @@ void Engine::OnWindowMouseDoubleclick(const Point& pos, EInputKey key)
+ 	if (engine->dxRootWindow && engine->dxRootWindow->OnWindowMouseDoubleclick(pos, key))
+ 		return;
+ 
+-	if (!viewport || !viewport->Actor())
+-		return;
+-
+ 	// Double click event sequence is: mouse down, up, doubleclick, up
+ 	// Since we don't have double click events in the UE1 event system, the second click
+ 	// should be treated as a normal mouse down event.
+@@ -2022,9 +1664,6 @@ void Engine::OnWindowMouseUp(const Point& pos, EInputKey key)
+ 	if (engine->dxRootWindow && engine->dxRootWindow->OnWindowMouseUp(pos, key))
+ 		return;
+ 
+-	if (!viewport || !viewport->Actor())
+-		return;
+-
+ 	InputEvent(key, IST_Release);
+ }
+ 
+@@ -2036,19 +1675,6 @@ void Engine::OnWindowMouseWheel(const Point& pos, EInputKey key)
+ 	if (engine->dxRootWindow && engine->dxRootWindow->OnWindowMouseWheel(pos, key))
+ 		return;
+ 
+-	if (!viewport || !viewport->Actor())
+-	{
+-		if (FallbackCameraActive)
+-		{
+-			vec3 axisX, axisY, axisZ;
+-			Coords::Rotation(FallbackCameraRotation).GetAxes(axisX, axisY, axisZ);
+-			const float step = (key == IK_MouseWheelUp) ? 80.0f : -80.0f;
+-			FallbackCameraLocation += axisX * step;
+-			CameraLocation = FallbackCameraLocation;
+-		}
+-		return;
+-	}
+-
+ 	InputEvent(key, IST_Press);
+ 	InputEvent(key, IST_Release);
+ }
+@@ -2065,49 +1691,6 @@ void Engine::OnWindowRawMouseMove(int dx, int dy)
+ 	MouseMoveY += dy;
+ }
+ 
+-static void SetFallbackAxis(int& axis, int direction, bool pressed)
+-{
+-	if (pressed)
+-		axis = direction;
+-	else if (axis == direction)
+-		axis = 0;
+-}
+-
+-static bool ApplyFallbackCameraKey(Engine* current, EInputKey key, bool pressed)
+-{
+-	if (!current || !current->FallbackCameraActive)
+-		return false;
+-	switch (key)
+-	{
+-	case IK_W:
+-	case IK_Up:
+-		SetFallbackAxis(current->FallbackMoveForward, 1, pressed);
+-		return true;
+-	case IK_S:
+-	case IK_Down:
+-		SetFallbackAxis(current->FallbackMoveForward, -1, pressed);
+-		return true;
+-	case IK_D:
+-	case IK_Right:
+-		SetFallbackAxis(current->FallbackMoveRight, 1, pressed);
+-		return true;
+-	case IK_A:
+-	case IK_Left:
+-		SetFallbackAxis(current->FallbackMoveRight, -1, pressed);
+-		return true;
+-	case IK_Space:
+-	case IK_E:
+-		SetFallbackAxis(current->FallbackMoveUp, 1, pressed);
+-		return true;
+-	case IK_C:
+-	case IK_Q:
+-		SetFallbackAxis(current->FallbackMoveUp, -1, pressed);
+-		return true;
+-	default:
+-		return true;
+-	}
+-}
+-
+ void Engine::OnWindowKeyChar(std::string chars)
+ {
+ 	if (playingAvi)
+@@ -2116,9 +1699,6 @@ void Engine::OnWindowKeyChar(std::string chars)
+ 	if (engine->dxRootWindow && engine->dxRootWindow->OnWindowKeyChar(chars))
+ 		return;
+ 
+-	if (!viewport || !viewport->Actor())
+-		return;
+-
+ 	Key(chars);
+ }
+ 
+@@ -2134,12 +1714,6 @@ void Engine::OnWindowKeyDown(EInputKey key)
+ 	if (engine->dxRootWindow && engine->dxRootWindow->OnWindowKeyDown(key))
+ 		return;
+ 
+-	if (!viewport || !viewport->Actor())
+-	{
+-		ApplyFallbackCameraKey(this, key, true);
+-		return;
+-	}
+-
+ 	InputEvent(key, IST_Press);
+ }
+ 
+@@ -2151,12 +1725,6 @@ void Engine::OnWindowKeyUp(EInputKey key)
+ 	if (engine->dxRootWindow && engine->dxRootWindow->OnWindowKeyUp(key))
+ 		return;
+ 
+-	if (!viewport || !viewport->Actor())
+-	{
+-		ApplyFallbackCameraKey(this, key, false);
+-		return;
+-	}
+-
+ 	InputEvent(key, IST_Release);
+ }
+ 
+@@ -2216,8 +1784,6 @@ void Engine::InputEvent(EInputKey key, EInputType type, int delta)
+ {
+ 	if (Frame::RunState != FrameRunState::Running || playingAvi)
+ 		return;
+-	if (!viewport || !viewport->Actor())
+-		return;
+ 
+ 	bool handled = CallEvent(console, EventName::KeyEvent, { ExpressionValue::ByteValue(key), ExpressionValue::ByteValue(type), ExpressionValue::FloatValue((float)delta) }).ToBool();
+ 	
+diff --git a/SurrealEngine/Engine.h b/SurrealEngine/Engine.h
+index 191f1b0..e964b3a 100644
+--- a/SurrealEngine/Engine.h
++++ b/SurrealEngine/Engine.h
+@@ -51,6 +51,8 @@ class UnrealURL;
+ class VideoPlayer;
+ class UnrealMipmap;
+ class UFloatProperty;
++class UObjectProperty;
++class UStructProperty;
+ class UConversationMissionList;
+ class UConversationList;
+ class UDXSaveInfo;
+@@ -72,7 +74,8 @@ public:
+ 
+ 	void Run();
+ 	void TickFrame();
+-	bool isGamePaused() const { return m_GamePaused; }
++	void FinishRun();
++	bool IsGamePaused() const { return m_GamePaused; }
+ 	void ClientTravel(const std::string& URL, ETravelType travelType, bool transferItems);
+ 	UnrealURL GetDefaultURL(const std::string& map);
+ 	void LoadEntryMap();
+@@ -190,12 +193,6 @@ public:
+ 	vec3 CameraLocation = vec3(0.0f);
+ 	Rotator CameraRotation = Rotator(0,0,0);
+ 	float CameraFovAngle = 95.0f;
+-	bool FallbackCameraActive = false;
+-	vec3 FallbackCameraLocation = vec3(0.0f);
+-	Rotator FallbackCameraRotation = Rotator(0, 0, 0);
+-	int FallbackMoveForward = 0;
+-	int FallbackMoveRight = 0;
+-	int FallbackMoveUp = 0;
+ 
+ 	std::string windowingSystemName;
+ 
+@@ -232,6 +229,9 @@ public:
+ 	bool getDXWindowDebugMode() const { return m_DrawDebugDXWindowHierarchy; }
+ 
+ private:
++	UObjectProperty* viewObjectProperty = nullptr;
++	UStructProperty* viewVectorProperty = nullptr;
++	UStructProperty* viewRotationProperty = nullptr;
+ 	std::map<std::string, std::string> CreateTravelInfo(bool transferItems);
+ 
+ 	void LogGamePackageSHA1Sums() const;
+@@ -241,9 +241,6 @@ private:
+ 
+ 	bool m_EditorMode = false; // Set this to true to allow rendering of invisible polys.
+ 	bool m_GamePaused = false;
+-	class UObjectProperty* viewObjProp = nullptr;
+-	class UStructProperty* viewVecProp = nullptr;
+-	class UStructProperty* viewRotProp = nullptr;
+ 
+ 	bool m_DrawDebugDXWindowHierarchy = false; // If set to true, engine will show the Deus Ex window hierarchy
+ 
+diff --git a/SurrealEngine/GameApp.cpp b/SurrealEngine/GameApp.cpp
+index 698a305..6408182 100644
+--- a/SurrealEngine/GameApp.cpp
++++ b/SurrealEngine/GameApp.cpp
+@@ -15,6 +15,9 @@
+ #include <surrealwidgets/window/window.h>
+ #include <iostream>
+ #include <cstdlib>
++#ifdef __EMSCRIPTEN__
++#include "openut_runtime.h"
++#endif
+ 
+ int GameApp::main(Array<std::string> args)
+ {
+@@ -54,8 +57,10 @@ int GameApp::main(Array<std::string> args)
+ 
+ 	try
+ 	{
+-		CommandLine cmd(normalized);
+-		commandline = &cmd;
++		// Browser Run() returns while the frame callback still needs commandline.
++		static std::unique_ptr<CommandLine> cmd;
++		cmd = std::make_unique<CommandLine>(normalized);
++		commandline = cmd.get();
+ 
+ 		if (ErrorWindow::CheckCrashReporter())
+ 			return 0;
+@@ -108,7 +113,7 @@ int GameApp::main(Array<std::string> args)
+ 	catch (const std::exception& e)
+ 	{
+ #ifdef __EMSCRIPTEN__
+-		std::cout << e.what() << std::endl;
++		Openut_Fail(e.what());
+ #else
+ 		ErrorWindow::ExecModal(e.what(), Logger::Get()->GetLog());
+ #endif
+diff --git a/SurrealEngine/Package/IniFile.cpp b/SurrealEngine/Package/IniFile.cpp
+index 6aab46e..484a5e5 100644
+--- a/SurrealEngine/Package/IniFile.cpp
++++ b/SurrealEngine/Package/IniFile.cpp
+@@ -236,7 +236,6 @@ void IniFile::UpdateFile(const std::string& filename)
+ 
+ 	Array<KeyOccurance> keyOccurrances;
+ 
+-	bool key_has_brackets = false;
+ 	std::string ini_value;			// Value read from the ini file
+ 
+ 	for (auto line_it = lines.begin() ; line_it != lines.end() ; line_it++)
+@@ -300,29 +299,16 @@ void IniFile::UpdateFile(const std::string& filename)
+ 			if (equal_pos != std::string::npos)
+ 			{
+ 				std::string key = line.substr(0, equal_pos);
+-				std::string key_without_brackets = key; // Will differ from key if the said key contains brackets
+ 				std::string value_from_file = line.substr(equal_pos + 1);
+ 
+-				size_t left_bracket_pos = key.find('['),
+-					   right_bracket_pos = key.find(']');
+-
+-				int bracket_index = 0;
+-
+-				if (left_bracket_pos != std::string::npos && right_bracket_pos != std::string::npos && left_bracket_pos < right_bracket_pos)
+-				{
+-					bracket_index = Convert::to_int32(key.substr(left_bracket_pos, right_bracket_pos - left_bracket_pos + 1));
+-					key_without_brackets = key.substr(0, left_bracket_pos);
+-					key_has_brackets = true;
+-				}
+-
+-				// If the key don't have any brackets, check if we encountered the said key before
+-				// If we did, then get the next index from it, else add the key we found to the database
++				// The reader and engine treat Aliases[0], BotNames[0], etc.
++				// as literal keys. Only repeated identical keys use value indices.
+ 				int found_index = 0;
+ 				bool occurance_found = false;
+ 
+ 				for (auto& keyOccurrance : keyOccurrances)
+ 				{
+-					if (keyOccurrance.keyName == key_without_brackets)
++					if (NameString(keyOccurrance.keyName) == NameString(key))
+ 					{
+ 						keyOccurrance.currentIndex++;
+ 						occurance_found = true;
+@@ -339,10 +325,7 @@ void IniFile::UpdateFile(const std::string& filename)
+ 				}
+ 
+ 				// Read and compare the value of the current line
+-				if (key_has_brackets)
+-					ini_value = current_section->GetValue(key_without_brackets, "", bracket_index);
+-				else
+-					ini_value = current_section->GetValue(key, "", occurance_found ? keyOccurrances[found_index].currentIndex : 0);
++				ini_value = current_section->GetValue(key, "", occurance_found ? keyOccurrances[found_index].currentIndex : 0);
+ 				
+ 				// Update the current line if the value differs
+ 				if (value_from_file != ini_value)
+@@ -598,4 +581,4 @@ int IniKey::SetIndexed(bool newIndexed)
+ 	bool result = !((int)indexed ^ (int)newIndexed);
+ 	indexed = newIndexed;
+ 	return result;
+-}
+\ No newline at end of file
++}
+diff --git a/SurrealEngine/Packages/Core/UObject.cpp b/SurrealEngine/Packages/Core/UObject.cpp
+index 205c7ec..2b855f3 100644
+--- a/SurrealEngine/Packages/Core/UObject.cpp
++++ b/SurrealEngine/Packages/Core/UObject.cpp
+@@ -13,7 +13,6 @@
+ #include "Engine.h"
+ #include "Utils/Exception.h"
+ #include "Utils/AlignedAlloc.h"
+-#include <iostream>
+ 
+ UObject::UObject(NameString name, UClass* cls, ObjectFlags flags) : Name(name), Class(cls), Flags(flags)
+ {
+@@ -692,33 +691,11 @@ void PropertyDataBlock::Load(ObjectStream* stream)
+ 			continue;
+ 		}
+ 
+-		if (name == "Palette")
+-		{
+-			static int palLoadLog = 0;
+-			if (palLoadLog < 12)
+-			{
+-				std::cout << "load Palette class=" << (Class ? Class->Name.ToString() : "?")
+-					<< " found=" << (prop ? "yes" : "no")
+-					<< " type=" << int(header.type)
+-					<< " size=" << header.size
+-					<< " props=" << (Class ? int(Class->Properties.size()) : -1)
+-					<< std::endl;
+-				palLoadLog += 1;
+-			}
+-		}
+-
+ 		if (!prop)
+ 		{
+ #if 0
+ 			Exception::Throw("Unknown property " + name);
+ #else
+-			static int skipLog = 0;
+-			if (skipLog < 20)
+-			{
+-				std::cout << "Skipping unknown property " << name.ToString()
+-					<< " class=" << (Class ? Class->Name.ToString() : "?") << std::endl;
+-				skipLog += 1;
+-			}
+ 			LogMessage("Skipping unknown property " + name.ToString());
+ 			if (header.type != UPT_Bool)
+ 				stream->Skip(header.size);
+@@ -733,17 +710,6 @@ void PropertyDataBlock::Load(ObjectStream* stream)
+ 
+ 		prop->Flags |= ObjectFlags::TagExp;
+ 		prop->LoadValue(static_cast<uint8_t*>(data) + header.arrayIndex * prop->ElementPitch(), stream, header);
+-		if (name == "Palette")
+-		{
+-			static int palValLog = 0;
+-			if (palValLog < 8)
+-			{
+-				UObject* loaded = *reinterpret_cast<UObject**>(static_cast<uint8_t*>(data) + header.arrayIndex * prop->ElementPitch());
+-				std::cout << "  palette value=" << (loaded ? loaded->Name.ToString() : "NULL")
+-					<< " offset=" << prop->DataOffset.DataOffset << std::endl;
+-				palValLog += 1;
+-			}
+-		}
+ 	}
+ }
+ 
+diff --git a/SurrealEngine/Packages/Engine/Resources/Textures/UTexture.cpp b/SurrealEngine/Packages/Engine/Resources/Textures/UTexture.cpp
+index b81e7e6..a0da894 100644
+--- a/SurrealEngine/Packages/Engine/Resources/Textures/UTexture.cpp
++++ b/SurrealEngine/Packages/Engine/Resources/Textures/UTexture.cpp
+@@ -1,8 +1,6 @@
+ 
+ #include "Precomp.h"
+ #include "UTexture.h"
+-#include "Packages/Engine/Resources/UPalette.h"
+-#include <iostream>
+ 
+ void UTexture::Load(ObjectStream* stream)
+ {
+@@ -42,22 +40,14 @@ void UTexture::Load(ObjectStream* stream)
+ 			mipmap.VBits = stream->ReadUInt8();
+ 		}
+ 
+-		try { UsedFormat = (TextureFormat)GetByte("CompFormat"); }
+-		catch (const std::exception&) { UsedFormat = TextureFormat::P8; }
++		UsedFormat = (TextureFormat)GetByte("CompFormat");
+ 		UsedMipmaps = CompressedMipmaps;
+ 	}
+ 	else
+ 	{
+-		try { UsedFormat = (TextureFormat)GetByte("Format"); }
+-		catch (const std::exception&) { UsedFormat = TextureFormat::P8; }
++		UsedFormat = (TextureFormat)GetByte("Format");
+ 		UsedMipmaps = UncompressedMipmaps;
+ 	}
+-
+-	try { LoadedPalette = Palette(); } catch (const std::exception&) { LoadedPalette = nullptr; }
+-	if (LoadedPalette)
+-	{
+-		try { LoadedPalette->LoadNow(); } catch (const std::exception&) {}
+-	}
+ }
+ 
+ void UTexture::Save(PackageStreamWriter* stream)
+diff --git a/SurrealEngine/Packages/Engine/Resources/Textures/UTexture.h b/SurrealEngine/Packages/Engine/Resources/Textures/UTexture.h
+index 1d9e9ab..8aa2008 100644
+--- a/SurrealEngine/Packages/Engine/Resources/Textures/UTexture.h
++++ b/SurrealEngine/Packages/Engine/Resources/Textures/UTexture.h
+@@ -31,7 +31,6 @@ public:
+ 	Array<UnrealMipmap> UsedMipmaps, UncompressedMipmaps, CompressedMipmaps;
+ 	bool TextureModified = false;
+ 	int RealtimeChangeCount = 0;
+-	UPalette* LoadedPalette = nullptr;
+ 
+ 	int FrameCounter = -1;
+ 
+diff --git a/SurrealEngine/Render/RenderCanvas.cpp b/SurrealEngine/Render/RenderCanvas.cpp
+index 97670c4..4add092 100644
+--- a/SurrealEngine/Render/RenderCanvas.cpp
++++ b/SurrealEngine/Render/RenderCanvas.cpp
+@@ -70,11 +70,9 @@ void RenderSubsystem::ResetCanvas()
+ void RenderSubsystem::PreRender()
+ {
+ 	Device->SetSceneNode(&Canvas.Frame);
+-	if (engine->viewport && engine->viewport->Actor())
+-	{
+-		CallEvent(engine->console, EventName::PreRender, { ExpressionValue::ObjectValue(engine->canvas) });
++	CallEvent(engine->console, EventName::PreRender, { ExpressionValue::ObjectValue(engine->canvas) });
++	if (engine->viewport->Actor())
+ 		CallEvent(engine->viewport->Actor(), EventName::PreRender, { ExpressionValue::ObjectValue(engine->canvas) });
+-	}
+ }
+ 
+ void RenderSubsystem::RenderOverlays()
+@@ -101,11 +99,9 @@ void RenderSubsystem::RenderOverlays()
+ void RenderSubsystem::PostRender()
+ {
+ 	Device->SetSceneNode(&Canvas.Frame);
+-	if (engine->viewport && engine->viewport->Actor())
+-	{
++	if (engine->viewport->Actor())
+ 		CallEvent(engine->viewport->Actor(), EventName::PostRender, { ExpressionValue::ObjectValue(engine->canvas) });
+-		CallEvent(engine->console, EventName::PostRender, { ExpressionValue::ObjectValue(engine->canvas) });
+-	}
++	CallEvent(engine->console, EventName::PostRender, { ExpressionValue::ObjectValue(engine->canvas) });
+ 	DrawTimedemoStats();
+ 	
+ 	if (ShowCollisionDebug)
+@@ -183,16 +179,8 @@ void RenderSubsystem::DrawTile(UTexture* Tex, float x, float y, float XL, float
+ 	texinfo.NumMips = (int)Tex->UsedMipmaps.size();
+ 	texinfo.USize = Tex->USize();
+ 	texinfo.VSize = Tex->VSize();
+-	try
+-	{
+-		if (UPalette* palette = Tex->Palette())
+-		{
+-			palette->LoadNow();
+-			if (palette->Colors.size() >= 256)
+-				texinfo.Palette = (TextureColor*)palette->Colors.data();
+-		}
+-	}
+-	catch (const std::exception&) {}
++	if (Tex->Palette())
++		texinfo.Palette = (TextureColor*)Tex->Palette()->Colors.data();
+ 
+ 	if (Tex->bMasked())
+ 		flags |= PF_Masked;
+@@ -216,16 +204,8 @@ void RenderSubsystem::DrawTileClipped(UTexture* Tex, float orgX, float orgY, flo
+ 	texinfo.NumMips = (int)Tex->UsedMipmaps.size();
+ 	texinfo.USize = Tex->USize();
+ 	texinfo.VSize = Tex->VSize();
+-	try
+-	{
+-		if (UPalette* palette = Tex->Palette())
+-		{
+-			palette->LoadNow();
+-			if (palette->Colors.size() >= 256)
+-				texinfo.Palette = (TextureColor*)palette->Colors.data();
+-		}
+-	}
+-	catch (const std::exception&) {}
++	if (Tex->Palette())
++		texinfo.Palette = (TextureColor*)Tex->Palette()->Colors.data();
+ 
+ 	if (Tex->bMasked())
+ 		flags |= PF_Masked;
+diff --git a/SurrealEngine/Render/RenderScene.cpp b/SurrealEngine/Render/RenderScene.cpp
+index 0be72ee..0d0b3ba 100644
+--- a/SurrealEngine/Render/RenderScene.cpp
++++ b/SurrealEngine/Render/RenderScene.cpp
+@@ -9,30 +9,26 @@
+ #include "Packages/Engine/Actors/Pawn/UPawn.h"
+ #include "Packages/Extension/Windows/UViewportWindow.h"
+ #include "Packages/Extension/Windows/TabGroup/URootWindow.h"
+-#include <iostream>
+ 
+ void RenderSubsystem::DrawScene()
+ {
+ 	if (!engine->Level)
+ 		return;
+ 
+-	try { engine->Level->Light.BeginFrame(); } catch (const std::exception&) {}
++	engine->Level->Light.BeginFrame();
+ 	TextureFrameCounter++;
+ 
+ 	// Make sure all actors are at the right location in the BSP
+ 	for (UActor* actor : engine->Level->Actors)
+ 	{
+-		if (!actor)
+-			continue;
+-		try { actor->UpdateBspInfo(); } catch (const std::exception&) {}
++		if (actor)
++			actor->UpdateBspInfo();
+ 	}
+ 
+ 	mat4 worldToView = Coords::ViewToRenderDev().ToMatrix() * Coords::Rotation(engine->CameraRotation).Inverse().ToMatrix() * Coords::Location(engine->CameraLocation).ToMatrix();
+-	try { MainFrame.Process(engine->CameraLocation, worldToView, Coords::Rotation(engine->CameraRotation)); }
+-	catch (const std::exception& e) { std::cout << "VisibleFrame.Process: " << e.what() << std::endl; return; }
+-	try { MainFrame.Draw(); }
+-	catch (const std::exception& e) { std::cout << "VisibleFrame.Draw: " << e.what() << std::endl; }
+-	try { MainFrame.DrawCoronas(); } catch (const std::exception&) {}
++	MainFrame.Process(engine->CameraLocation, worldToView, Coords::Rotation(engine->CameraRotation));
++	MainFrame.Draw();
++	MainFrame.DrawCoronas();
+ }
+ 
+ void RenderSubsystem::DrawViewport(UViewportWindow* viewport)
+diff --git a/SurrealEngine/Render/RenderSubsystem.cpp b/SurrealEngine/Render/RenderSubsystem.cpp
+index ab72ef5..f3fcef6 100644
+--- a/SurrealEngine/Render/RenderSubsystem.cpp
++++ b/SurrealEngine/Render/RenderSubsystem.cpp
+@@ -8,13 +8,10 @@
+ #include "Packages/Engine/UViewport.h"
+ #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
+ #include "Packages/Engine/Resources/UPalette.h"
+-#include "Package/Package.h"
+ #include "Packages/Engine/Resources/Level/UModel.h"
+ #include "Packages/Engine/Resources/Level/UPolys.h"
+ #include "VM/ScriptCall.h"
+ #include "Engine.h"
+-#include <iostream>
+-#include <cmath>
+ 
+ RenderSubsystem::RenderSubsystem(RenderDevice* renderdevice) : Device(renderdevice)
+ {
+@@ -24,7 +21,7 @@ void RenderSubsystem::DrawGame(float levelTimeElapsed)
+ {
+ 	LevelTimeElapsed = levelTimeElapsed;
+ 	AutoUV += levelTimeElapsed * 64.0f;
+-	try { engine->Level->Light.Tick(levelTimeElapsed); } catch (const std::exception&) {}
++	engine->Level->Light.Tick(levelTimeElapsed);
+ 
+ 	Stats.Frames = 0;
+ 	Stats.Surfaces = 0;
+@@ -37,51 +34,26 @@ void RenderSubsystem::DrawGame(float levelTimeElapsed)
+ 	UPlayerPawn* player = UObject::TryCast<UPlayerPawn>(engine->CameraActor);
+ 	if (player)
+ 	{
+-		try
+-		{
+-			flashScale = player->FlashScale();
+-			flashFog = player->FlashFog();
+-		}
+-		catch (const std::exception&)
+-		{
+-		}
++		flashScale = player->FlashScale();
++		flashFog = player->FlashFog();
+ 	}
+ 
+-	try { Device->Brightness = engine->client->Brightness; } catch (const std::exception&) {}
++	Device->Brightness = engine->client->Brightness;
+ 	Device->Lock(vec4(flashScale, 1.0f), vec4(flashFog, 1.0f), vec4(0.0f), nullptr, nullptr);
+ 
+ 	ResetCanvas();
+-	try { PreRender(); } catch (const std::exception&) {}
++	PreRender();
+ 
+-	bool drawWorld = true;
+-	try
+-	{
+-		const bool hasPawn = engine->viewport && engine->viewport->Actor();
+-		bool hideWorld = false;
+-		try { hideWorld = hasPawn && engine->console && engine->console->bNoDrawWorld(); }
+-		catch (const std::exception&) { hideWorld = false; }
+-#ifdef __EMSCRIPTEN__
+-		// A half-initialized pawn leaves WindowConsole.bNoDrawWorld at its
+-		// default (true), which would skip the entire BSP. Always draw the
+-		// world in the browser unless we have a real menu later.
+-		hideWorld = false;
+-#endif
+-		drawWorld = !hideWorld;
+-	}
+-	catch (const std::exception&)
++	if (engine->LaunchInfo.ue1Version <= 219 || engine->console->bNoDrawWorld() == false)
+ 	{
+-		drawWorld = true;
+-	}
+-	if (drawWorld)
+-	{
+-		try { DrawScene(); } catch (const std::exception& e) { std::cout << "DrawScene: " << e.what() << std::endl; }
+-		try { RenderOverlays(); } catch (const std::exception&) {}
++		DrawScene();
++		RenderOverlays();
+ 		if (engine->LaunchInfo.IsDeusEx())
+ 			PostRenderFlash();
+ 		Device->EndFlash();
+ 	}
+ 
+-	try { PostRender(); } catch (const std::exception&) {}
++	PostRender();
+ 
+ 	Device->Unlock(true);
+ }
+@@ -127,7 +99,7 @@ void RenderSubsystem::UpdateTexture(UTexture* tex)
+ {
+ 	if (tex && tex->FrameCounter != TextureFrameCounter)
+ 	{
+-		try { tex->Update(LevelTimeElapsed); } catch (const std::exception&) {}
++		tex->Update(LevelTimeElapsed);
+ 		tex->FrameCounter = TextureFrameCounter;
+ 	}
+ }
+@@ -160,42 +132,15 @@ void RenderSubsystem::UpdateTextureInfo(TextureInfo& info, UTexture* texture)
+ 	if (!info.Texture)
+ 		return;
+ 
+-	// Texture.DrawScale is often unread/garbage on WASM (property offset)
+-	// and turns a 256px tile into television static. Native Vulkan looks
+-	// correct with a world scale of 1; keep that here.
+-	info.UScale = 1.0f;
+-	info.VScale = 1.0f;
++	info.UScale = texture->DrawScale();
++	info.VScale = texture->DrawScale();
+ 	info.Format = texture->UsedFormat;
+ 	info.Mips = texture->UsedMipmaps.data();
+ 	info.NumMips = (int)texture->UsedMipmaps.size();
+-	try
+-	{
+-		info.USize = texture->USize();
+-		info.VSize = texture->VSize();
+-	}
+-	catch (const std::exception&)
+-	{
+-		info.USize = 0;
+-		info.VSize = 0;
+-	}
+-	if (info.USize < 2 && info.NumMips > 0)
+-		info.USize = info.Mips[0].Width;
+-	if (info.VSize < 2 && info.NumMips > 0)
+-		info.VSize = info.Mips[0].Height;
+-	info.Palette = nullptr;
+-	UPalette* palette = nullptr;
+-	try { palette = texture->Palette(); } catch (const std::exception&) {}
+-	if (!palette)
+-	{
+-		try { palette = UObject::TryCast<UPalette>(texture->GetUObject("Palette")); }
+-		catch (const std::exception&) {}
+-	}
+-	if (palette)
+-	{
+-		try { palette->LoadNow(); } catch (const std::exception&) {}
+-		if (palette->Colors.size() >= 256)
+-			info.Palette = reinterpret_cast<TextureColor*>(palette->Colors.data());
+-	}
++	info.USize = texture->USize();
++	info.VSize = texture->VSize();
++	if (texture->Palette())
++		info.Palette = (TextureColor*)texture->Palette()->Colors.data();
+ 
+ 	info.bRealtimeChanged = texture->TextureModified;
+ 	if (texture->TextureModified)
+diff --git a/SurrealEngine/Render/VisibleFrame.cpp b/SurrealEngine/Render/VisibleFrame.cpp
+index a7161ee..818aa65 100644
+--- a/SurrealEngine/Render/VisibleFrame.cpp
++++ b/SurrealEngine/Render/VisibleFrame.cpp
+@@ -10,7 +10,6 @@
+ #include "Packages/Engine/Actors/Info/USkyZoneInfo.h"
+ #include "Packages/Engine/Actors/Info/ULevelInfo.h"
+ #include "Packages/Extension/Windows/TabGroup/URootWindow.h"
+-#include <iostream>
+ 
+ void VisibleFrame::Process(const vec3& location, const mat4& worldToView, const Coords& viewRotation, bool mirrorFlag, int portalDepth, const Array<PortalSpan>& portalSpans, const vec4& portalPlane)
+ {
+@@ -98,7 +97,7 @@ void VisibleFrame::SetupSceneFrame(const mat4& worldToView)
+ 	float RProjZ = (float)std::tan(radians(Frame.FovAngle) * 0.5f);
+ 	float RFX2 = 2.0f * RProjZ / Frame.FX;
+ 	float RFY2 = 2.0f * RProjZ * Aspect / Frame.FY;
+-	Frame.Projection = mat4::frustum(-RProjZ, RProjZ, -Aspect * RProjZ, Aspect * RProjZ, 1.0f, 32768.0f, handedness::left, clipzrange::negative_positive_w);
++	Frame.Projection = mat4::frustum(-RProjZ, RProjZ, -Aspect * RProjZ, Aspect * RProjZ, 1.0f, 32768.0f, handedness::left, clipzrange::zero_positive_w);
+ }
+ 
+ void VisibleFrame::ProcessNode(BspNode* node)
+@@ -282,15 +281,8 @@ void VisibleFrame::ProcessNodeSurface(BspNode* node, bool front)
+ 		}
+ 	}
+ 
+-#ifdef __EMSCRIPTEN__
+-	// The software clipper's projection does not match WebGL clip space, so it
+-	// kept only a few water polygons and rejected the rest of Deck16.
+-	(void)points;
+-	(void)numverts;
+-#else
+ 	if (!Clipper.CheckSurface(points, numverts, (PolyFlags & PF_NoOcclude) == 0))
+ 		return;
+-#endif
+ 
+ 	/*if (PolyFlags & PF_Portal)
+ 	{
+@@ -300,8 +292,6 @@ void VisibleFrame::ProcessNodeSurface(BspNode* node, bool front)
+ 
+ 	if (PolyFlags & PF_Invisible)
+ 		return;
+-	if (PolyFlags & PF_FakeBackdrop)
+-		return;
+ 
+ 	if ((PolyFlags & (PF_Translucent | PF_Modulated)) == 0 && (PolyFlags & PF_Occlude) != PF_Occlude)
+ 	{
+@@ -350,20 +340,11 @@ int VisibleFrame::FindZoneAt(const vec4& location, BspNode* node, BspNode* nodes
+ 
+ void VisibleFrame::Draw()
+ {
+-	static int drawLog = 0;
+-	if (drawLog < 3)
+-	{
+-		std::cout << "VisibleFrame opaque=" << OpaqueNodes.size()
+-			<< " actors=" << Actors.size()
+-			<< " trans=" << Translucents.size()
+-			<< " portals=" << Portals.size() << std::endl;
+-		drawLog += 1;
+-	}
+-	try { DrawPortals(); } catch (const std::exception& e) { std::cout << "DrawPortals: " << e.what() << std::endl; }
+-	try { DrawOpaqueNodes(); } catch (const std::exception& e) { std::cout << "DrawOpaqueNodes: " << e.what() << std::endl; }
+-	try { DrawOpaqueActors(); } catch (const std::exception& e) { std::cout << "DrawOpaqueActors: " << e.what() << std::endl; }
+-	try { SortTranslucent(); } catch (const std::exception&) {}
+-	try { DrawTranslucent(); } catch (const std::exception& e) { std::cout << "DrawTranslucent: " << e.what() << std::endl; }
++	DrawPortals();
++	DrawOpaqueNodes();
++	DrawOpaqueActors();
++	SortTranslucent();
++	DrawTranslucent();
+ }
+ 
+ void VisibleFrame::DrawCoronas()
+@@ -381,18 +362,14 @@ void VisibleFrame::DrawOpaqueNodes()
+ {
+ 	Device->SetSceneNode(&Frame);
+ 	for (VisibleNode& node : OpaqueNodes)
+-	{
+-		try { node.Draw(this); } catch (const std::exception&) {}
+-	}
++		node.Draw(this);
+ }
+ 
+ void VisibleFrame::DrawOpaqueActors()
+ {
+ 	Device->SetSceneNode(&Frame);
+ 	for (VisibleActor& actor : Actors)
+-	{
+-		try { actor.DrawOpaque(this); } catch (const std::exception&) {}
+-	}
++		actor.DrawOpaque(this);
+ }
+ 
+ void VisibleFrame::DrawTranslucent()
+diff --git a/SurrealEngine/Render/VisibleNode.cpp b/SurrealEngine/Render/VisibleNode.cpp
+index 1ad923c..1a56748 100644
+--- a/SurrealEngine/Render/VisibleNode.cpp
++++ b/SurrealEngine/Render/VisibleNode.cpp
+@@ -18,75 +18,38 @@ void VisibleNode::Draw(VisibleFrame* frame)
+ 	const vec3& VVec = model->Vectors[surface.vTextureV];
+ 	const vec3& Base = model->Points[surface.pBase];
+ 
+-	try { engine->render->UpdateTexture(surface.Material); } catch (const std::exception&) {}
++	engine->render->UpdateTexture(surface.Material);
+ 
+ 	auto zoneActor = engine->GetZoneActor(Front ? Node->Zone1 : Node->Zone0);
+ 
+ 	// If no ZoneInfo is found, use the values from LevelInfo instead.
+-	float ZoneUPanSpeed = 1.0f;
+-	float ZoneVPanSpeed = 1.0f;
+-	if (zoneActor)
+-	{
+-		try
+-		{
+-			ZoneUPanSpeed = zoneActor->TexUPanSpeed();
+-			ZoneVPanSpeed = zoneActor->TexVPanSpeed();
+-		}
+-		catch (const std::exception&)
+-		{
+-		}
+-	}
++	float ZoneUPanSpeed = zoneActor->TexUPanSpeed();
++	float ZoneVPanSpeed = zoneActor->TexVPanSpeed();
+ 
+-	UTexture* tex = nullptr;
+-	try
+-	{
+-		if (surface.Material)
+-			tex = surface.Material->GetAnimTexture();
+-	}
+-	catch (const std::exception&)
+-	{
+-		tex = surface.Material;
+-	}
+-	if (!tex)
+-	{
+-		try { tex = engine->LevelInfo->DefaultTexture(); } catch (const std::exception&) {}
+-	}
+-	if (tex)
+-	{
+-		try { tex->LoadNow(); } catch (const std::exception&) {}
+-	}
++	UTexture* tex;
++	if (surface.Material)
++		tex = surface.Material->GetAnimTexture();
++	else
++		tex = engine->LevelInfo->DefaultTexture();
+ 
+ 	TextureInfo texture;
+-	try { engine->render->UpdateTexture(tex); } catch (const std::exception&) {}
++	engine->render->UpdateTexture(tex);
+ 	engine->render->UpdateTextureInfo(texture, surface, tex, ZoneUPanSpeed, ZoneVPanSpeed);
+ 
+ 	TextureInfo detailtex;
+-	TextureInfo macrotex;
+-	try
+-	{
+-		if (surface.Material && surface.Material->DetailTexture())
+-		{
+-			UTexture* detail = surface.Material->DetailTexture()->GetAnimTexture();
+-			try { detail->LoadNow(); } catch (const std::exception&) {}
+-			try { engine->render->UpdateTexture(detail); } catch (const std::exception&) {}
+-			engine->render->UpdateTextureInfo(detailtex, surface, detail, ZoneUPanSpeed, ZoneVPanSpeed);
+-		}
+-	}
+-	catch (const std::exception&)
++	if (surface.Material && surface.Material->DetailTexture())
+ 	{
++		tex = surface.Material->DetailTexture()->GetAnimTexture();
++		engine->render->UpdateTexture(tex);
++		engine->render->UpdateTextureInfo(detailtex, surface, tex, ZoneUPanSpeed, ZoneVPanSpeed);
+ 	}
+-	try
+-	{
+-		if (surface.Material && surface.Material->MacroTexture())
+-		{
+-			UTexture* macro = surface.Material->MacroTexture()->GetAnimTexture();
+-			try { macro->LoadNow(); } catch (const std::exception&) {}
+-			try { engine->render->UpdateTexture(macro); } catch (const std::exception&) {}
+-			engine->render->UpdateTextureInfo(macrotex, surface, macro, ZoneUPanSpeed, ZoneVPanSpeed);
+-		}
+-	}
+-	catch (const std::exception&)
++
++	TextureInfo macrotex;
++	if (surface.Material && surface.Material->MacroTexture())
+ 	{
++		tex = surface.Material->MacroTexture()->GetAnimTexture();
++		engine->render->UpdateTexture(tex);
++		engine->render->UpdateTextureInfo(macrotex, surface, tex, ZoneUPanSpeed, ZoneVPanSpeed);
+ 	}
+ 
+ 	int numverts = Node->NumVertices;
+@@ -112,22 +75,15 @@ void VisibleNode::Draw(VisibleFrame* frame)
+ 	TextureInfo fogmap;
+ 	if ((PolyFlags & PF_Unlit) == 0)
+ 	{
+-		try { lightmap = engine->Level->Light.GetLevelLightmap(surface, zoneActor, model); } catch (const std::exception&) {}
+-		try
+-		{
+-			if (engine->CameraActor)
+-				fogmap = engine->Level->Light.GetLevelFogmap(surface, engine->CameraActor->Region().Zone, model);
+-		}
+-		catch (const std::exception&)
+-		{
+-		}
++		lightmap = engine->Level->Light.GetLevelLightmap(surface, zoneActor, model);
++		fogmap = engine->Level->Light.GetLevelFogmap(surface, engine->CameraActor->Region().Zone, model);
+ 	}
+ 
+ 	SurfaceInfo surfaceinfo;
+ 	surfaceinfo.PolyFlags = PolyFlags;
+ 	surfaceinfo.Texture = &texture;
+-	surfaceinfo.MacroTexture = macrotex.NumMips ? &macrotex : nullptr;
+-	surfaceinfo.DetailTexture = detailtex.NumMips ? &detailtex : nullptr;
++	surfaceinfo.MacroTexture = surface.Material && surface.Material->MacroTexture() ? &macrotex : nullptr;
++	surfaceinfo.DetailTexture = surface.Material && surface.Material->DetailTexture() ? &detailtex : nullptr;
+ 	surfaceinfo.LightMap = lightmap.NumMips != 0 ? &lightmap : nullptr;
+ 	surfaceinfo.FogMap = fogmap.NumMips != 0 ? &fogmap : nullptr;
+ 
+diff --git a/SurrealEngine/Utils/AlignedAlloc.h b/SurrealEngine/Utils/AlignedAlloc.h
+index ec51f38..e97eb02 100644
+--- a/SurrealEngine/Utils/AlignedAlloc.h
++++ b/SurrealEngine/Utils/AlignedAlloc.h
+@@ -1,14 +1,25 @@
+ #pragma once
+ 
+ #include <cstdlib>
++#include <algorithm>
++#include <limits>
++#include <new>
+ 
+ inline void* AlignedAlloc(std::size_t alignment, std::size_t size)
+ {
++	// Script layouts may have byte alignment, trailing bytes, or no fields.
++	// aligned_alloc requires pointer-compatible alignment and a size multiple.
++	alignment = std::max(alignment, sizeof(void*));
++	if ((alignment & (alignment - 1)) != 0 || size > std::numeric_limits<std::size_t>::max() - (alignment - 1))
++		throw std::bad_alloc();
++	size = (std::max(size, std::size_t(1)) + alignment - 1) & ~(alignment - 1);
+ #ifdef _MSC_VER
+-	return _aligned_malloc(size, alignment);
++	void* memory = _aligned_malloc(size, alignment);
+ #else
+-	return std::aligned_alloc(alignment, size);
++	void* memory = std::aligned_alloc(alignment, size);
+ #endif
++	if (!memory) throw std::bad_alloc();
++	return memory;
+ }
+ 
+ inline void AlignedFree(void* data)
+diff --git a/SurrealWidgets/src/window/sdl2/sdl2_display_window.cpp b/SurrealWidgets/src/window/sdl2/sdl2_display_window.cpp
+index 4b67e35..d5dde18 100644
+--- a/SurrealWidgets/src/window/sdl2/sdl2_display_window.cpp
++++ b/SurrealWidgets/src/window/sdl2/sdl2_display_window.cpp
+@@ -571,10 +571,25 @@ void SDL2DisplayWindow::DispatchEvent(const SDL_Event& event)
+ 	case SDL_TEXTINPUT:            window->OnTextInput      (event.text);    break;
+ 	case SDL_KEYUP:                window->OnKeyUp          (event.key);     break;
+ 	case SDL_KEYDOWN:              window->OnKeyDown        (event.key);     break;
+-	case SDL_MOUSEBUTTONUP:        window->OnMouseButtonUp  (event.button);  break;
+-	case SDL_MOUSEBUTTONDOWN:      window->OnMouseButtonDown(event.button);  break;
+-	case SDL_MOUSEWHEEL:           window->OnMouseWheel     (event.wheel);   break;
++	case SDL_MOUSEBUTTONUP:
++	case SDL_MOUSEBUTTONDOWN:
++	{
++#ifdef __EMSCRIPTEN__
++		// The framework publishes released menu buttons. SDL supplies captured
++		// gameplay buttons, which that framework hook intentionally omits.
++		EmscriptenPointerlockChangeEvent lock = {};
++		emscripten_get_pointerlock_status(&lock);
++		if (!lock.isActive) break;
++#endif
++		if (event.type == SDL_MOUSEBUTTONUP) window->OnMouseButtonUp(event.button);
++		else window->OnMouseButtonDown(event.button);
++		break;
++	}
++#ifndef __EMSCRIPTEN__
++	// Browser relative and absolute motion both come from the framework.
+ 	case SDL_MOUSEMOTION:          window->OnMouseMotion    (event.motion);  break;
++#endif
++	case SDL_MOUSEWHEEL:           window->OnMouseWheel     (event.wheel);   break;
+ 	case SDL_CONTROLLERBUTTONUP:   window->OnJoyButtonUp    (event.cbutton); break;
+ 	case SDL_CONTROLLERBUTTONDOWN: window->OnJoyButtonDown  (event.cbutton); break;
+ 	default:

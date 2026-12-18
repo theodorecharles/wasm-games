@@ -15,7 +15,7 @@ const config = JSON.parse(fs.readFileSync(path.join(web, 'wasm-game.json'), 'utf
 const data = JSON.parse(fs.readFileSync(path.join(web, 'wasm-game-data.json'), 'utf8'));
 const expected = ['doom', 'doom2', 'tnt', 'plutonia', 'heretic', 'hexen', 'chex'];
 assert.equal(config.menuCursor, 'none');
-const frameworkCommit = 'ebb1ebe35ad8224a9080279a6529414db42d3284';
+const frameworkCommit = '5284c74a039f7854bc791a63dabfe19678a96c7a';
 
 assert.equal(JSON.parse(fs.readFileSync(path.join(framework, 'package.json'), 'utf8')).version, '0.9.6');
 assert.equal(childProcess.execFileSync('git', ['-C', framework, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), frameworkCommit);
@@ -33,7 +33,8 @@ assert.equal(config.title, 'id Tech 1 WASM Suite');
 assert.equal(config.preferencesNamespace, 'idtech1-family');
 assert.equal(data.namespace, 'idtech1-family');
 assert.equal(config.adapter, '/game-adapter.js');
-assert.equal(config.identity, false);
+assert.equal(config.identity, true);
+assert.equal(config.controller.mode, 'wasdMouse');
 assert.equal(config.nativeManaged, true);
 assert.equal(config.fullscreen, true);
 assert.equal(fs.readFileSync(path.join(web, 'game-adapter.js'), 'utf8').includes('WolfWasmShell'), false);

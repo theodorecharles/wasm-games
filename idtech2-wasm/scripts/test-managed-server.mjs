@@ -54,10 +54,10 @@ const processIdentity = `
   }
 `;
 
-for (const [variant, expansion, map] of [
-  ['quake2', '', 'q2dm1'],
-  ['quake2-xatrix', 'xatrix', 'xswamp'],
-  ['quake2-rogue', 'rogue', 'rbase1']
+for (const [variant, expansion, campaignMap, deathmatchMap] of [
+  ['quake2', '', null, 'q2dm1'],
+  ['quake2-xatrix', 'xatrix', 'xswamp', 'xdm1'],
+  ['quake2-rogue', 'rogue', 'rmine1', 'rdm1']
 ]) {
   const container = `idtech2-server-test-${process.pid}-${variant}`;
   const image = `${namespace}${variant}-wasm:${tag}`;
@@ -74,6 +74,7 @@ for (const [variant, expansion, map] of [
     await eventually(async () => (await fetch(`${base}/health`)).ok, `${variant} HTTP startup`);
     // Repeated base-game wake also checks cleanup and recovery from idle sleep.
     for (const mode of expansion ? ['campaign', 'deathmatch'] : ['deathmatch', 'deathmatch']) {
+      const map = mode === 'campaign' ? campaignMap : deathmatchMap;
       const response = await fetch(`${base}/wake`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ engine: 'quake2', expansion, map, mode, bots: 2 }),
@@ -84,6 +85,7 @@ for (const [variant, expansion, map] of [
       assert.equal(status.state, 'running');
       assert.equal(status.expansion, expansion || null);
       assert.equal(status.mode, mode);
+      assert.equal(status.map, map);
       const packet = await eventually(() => {
         const result = docker('exec', container, 'node', '-e', nativeStatus);
         return result.includes(`\\mapname\\${map}`) && result;

@@ -61,7 +61,7 @@ index 9b3988b38..d65b0674f 100644
  # if __BYTE_ORDER == __LITTLE_ENDIAN || __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
  #  define B_LITTLE_ENDIAN 1
 diff --git a/source/build/src/baselayer.cpp b/source/build/src/baselayer.cpp
-index d1fa14e5f..bd71db463 100644
+index d1fa14e5f..fc94bc010 100644
 --- a/source/build/src/baselayer.cpp
 +++ b/source/build/src/baselayer.cpp
 @@ -9,6 +9,11 @@
@@ -96,7 +96,7 @@ index d1fa14e5f..bd71db463 100644
          g_keyFIFO[(g_keyFIFOend+1)&(KEYFIFOSIZ-1)] = state;
          g_keyFIFOend = ((g_keyFIFOend+2)&(KEYFIFOSIZ-1));
      }
-@@ -316,6 +322,135 @@ vec2_t  g_mouseAbs;
+@@ -316,6 +322,189 @@ vec2_t  g_mouseAbs;
  int32_t g_mouseBits;
  uint8_t g_mouseClickState;
  
@@ -109,11 +109,65 @@ index d1fa14e5f..bd71db463 100644
 +static int32_t g_wasmPointerDeltaX;
 +static int32_t g_wasmPointerDeltaY;
 +static uint32_t g_wasmPointerDeltaEvents;
++static uint32_t g_wasmPresentations;
++static bool g_wasmReducedDetail;
++static int g_wasmAxes[2];
++
++extern "C" EMSCRIPTEN_KEEPALIVE void Build_WasmMove(int forward, int left)
++{
++    g_wasmAxes[0] = clamp(forward, -32767, 32767);
++    g_wasmAxes[1] = clamp(left, -32767, 32767);
++}
++
++extern "C" EMSCRIPTEN_KEEPALIVE int Build_WasmMovement(int axis, int speed)
++{
++    int const v = g_wasmAxes[axis != 0];
++    return (v * speed + (v < 0 ? -16383 : 16383)) / 32767;
++}
++
++extern "C" void Build_WasmPresented(void) { ++g_wasmPresentations; }
++extern "C" EMSCRIPTEN_KEEPALIVE unsigned Build_WasmPresentedFrames(void) { return g_wasmPresentations; }
++extern "C" EMSCRIPTEN_KEEPALIVE void Build_WasmSetReducedDetail(int reduced) { g_wasmReducedDetail = reduced != 0; }
++extern "C" EMSCRIPTEN_KEEPALIVE bool Build_WasmReducedDetail(void) { return g_wasmReducedDetail; }
++extern "C" EMSCRIPTEN_KEEPALIVE void Build_WasmSetFpsTarget(int fps)
++{
++    r_maxfps = fps > 0 ? clamp(fps, 30, 1000) : -1;
++}
++extern "C" EMSCRIPTEN_KEEPALIVE int Build_WasmFpsTarget(void) { return r_maxfps > 0 ? r_maxfps : 0; }
++
++// Gate a whole browser callback so a frame-skipped key tap is still visible
++// to the native menu. Both games catch up simulation via their own clocks.
++// Carry fractional deadlines across non-integral display/target ratios.
++extern "C" EMSCRIPTEN_KEEPALIVE bool Build_WasmBeginFrame(double now)
++{
++    static double next;
++    static int previous;
++    int const target = Build_WasmFpsTarget();
++    if (!target)
++    {
++        previous = 0;
++        return true;
++    }
++    double const step = 1000.0 / target;
++    if (previous != target || now > next + step || now < next - step - 1.0)
++    {
++        previous = target;
++        next = now;
++    }
++    if (now + 0.5 < next)
++        return false;
++    next += step;
++    return true;
++}
 +
 +static void wasmControllerKey(uint32_t const bit, int32_t const scan, uint32_t const next)
 +{
 +    if (!!(g_wasmControllerKeys & bit) != !!(next & bit))
++    {
++        // A just-released keyboard key may still have its delayed keyup queued.
++        g_wasmKeyRelease[scan] = 0;
 +        keySetState(scan, !!(next & bit));
++    }
 +}
 +
 +extern "C" EMSCRIPTEN_KEEPALIVE void Build_WasmControllerFrame(
@@ -232,7 +286,7 @@ index d1fa14e5f..bd71db463 100644
  bool g_mouseEnabled;
  bool g_mouseGrabbed;
  bool g_mouseInsideWindow   = 1;
-@@ -339,7 +474,14 @@ int32_t mouseAdvanceClickState(void)
+@@ -339,7 +528,14 @@ int32_t mouseAdvanceClickState(void)
  
  void mouseReadPos(int32_t *x, int32_t *y)
  {
@@ -248,7 +302,7 @@ index d1fa14e5f..bd71db463 100644
      {
          *x = *y = 0;
          return;
-@@ -367,7 +509,12 @@ int32_t mouseReadAbs(vec2_t * const pResult, vec2_t const * const pInput)
+@@ -367,7 +563,12 @@ int32_t mouseReadAbs(vec2_t * const pResult, vec2_t const * const pInput)
  
  int32_t mouseReadButtons(void)
  {
@@ -262,14 +316,12 @@ index d1fa14e5f..bd71db463 100644
  }
  
  controllerinput_t joystick;
-@@ -885,6 +1032,14 @@ void maybe_redirect_outputs(void)
+@@ -885,6 +1086,12 @@ void maybe_redirect_outputs(void)
  
  int engineFPSLimit(bool const throttle)
  {
 +#ifdef __EMSCRIPTEN__
-+    // emscripten_set_main_loop() already schedules one callback per browser
-+    // animation frame.  Applying the desktop limiter a second time can stall
-+    // rendering when the virtual display has no reliable refresh metadata.
++    // Build_WasmBeginFrame already paced this callback on the browser clock.
 +    (void) throttle;
 +    g_frameDelay = 0;
 +    return true;
@@ -277,7 +329,7 @@ index d1fa14e5f..bd71db463 100644
      static uint64_t lastFrameTicks;
      static uint64_t lastDelay;
  
-@@ -908,4 +1063,5 @@ int engineFPSLimit(bool const throttle)
+@@ -908,4 +1115,5 @@ int engineFPSLimit(bool const throttle)
      }
  
      return false;
@@ -473,3 +525,28 @@ index e8328bd69..78e192e17 100644
  }
  
  int timerGetClockRate(void) { return clockTicksPerSecond; }
+diff --git a/source/build/src/engine.cpp b/source/build/src/engine.cpp
+index 1b8a7be9a..49ac7ef48 100644
+--- a/source/build/src/engine.cpp
++++ b/source/build/src/engine.cpp
+@@ -12094,6 +12094,10 @@ int32_t videoSetGameMode(char davidoption, int32_t daupscaledxdim, int32_t daups
+ //
+ // nextpage
+ //
++#ifdef __EMSCRIPTEN__
++extern "C" void Build_WasmPresented(void);
++#endif
++
+ void videoNextPage(void)
+ {
+     MICROPROFILE_SCOPEI("Engine", EDUKE32_FUNCTION, MP_AUTO);
+@@ -12134,6 +12138,9 @@ void videoNextPage(void)
+
+         OSD_Draw();
+         videoShowFrame(0);
++#ifdef __EMSCRIPTEN__
++        Build_WasmPresented();
++#endif
+
+         videoBeginDrawing(); //{{{
+         for (bssize_t i=permtail; i!=permhead; i=((i+1)&(MAXPERMS-1)))

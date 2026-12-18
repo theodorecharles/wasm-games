@@ -50,7 +50,7 @@
     ep2: 'Half-Life 2: Episode Two',
     lostcoast: 'Half-Life 2: Lost Coast'
   });
-  const HL2_VARIANTS = new Set(['hl2', 'episodic', 'ep2', 'lostcoast']);
+  const SOURCE_VARIANTS = new Set(['hl2', 'episodic', 'ep2', 'lostcoast', 'portal']);
   const PREFETCH_PREFIXES = Object.freeze([
     'materials/debug/',
     'materials/console/',
@@ -336,7 +336,7 @@
   }
 
   function windowFollowsViewport(context) {
-    return HL2_VARIANTS.has(context.variant) && context.config?.displayMode === 'dynamic' && context.config?.nativeManaged === true;
+    return SOURCE_VARIANTS.has(context.variant) && context.config?.displayMode === 'dynamic' && context.config?.nativeManaged === true;
   }
 
   function createWindowResize(module, context, bridge) {
@@ -1296,7 +1296,7 @@
     }
     const listeners = [['pointercancel', cancelPointer], ['lostpointercapture', cancelPointer],
       ['pointerdown', newPointer], ['blur', cancel], ['keydown', key], ['visibilitychange', visibility]];
-    if (HL2_VARIANTS.has(context.variant)) {
+    if (SOURCE_VARIANTS.has(context.variant)) {
       listeners.push(['pointerlockchange', notePointerLock]);
       for (const type of ['mousemove', 'mouseenter', 'mouseleave', 'mousedown']) listeners.push([type, filterGameMouse]);
     }
@@ -1352,7 +1352,7 @@
       // Quickload and level transitions go straight from play to loading.
       // Retain only the lock the game already owns. Dropping it here also sends
       // the restored cursor position to SDL as a large camera movement.
-      if (HL2_VARIANTS.has(context.variant) && previous === 'gameplay' && bridge.state === 'loading' && captured) {
+      if (SOURCE_VARIANTS.has(context.variant) && previous === 'gameplay' && bridge.state === 'loading' && captured) {
         const doc = global.document;
         const canvas = doc?.querySelector?.('#canvas');
         if (canvas && doc.pointerLockElement === canvas && !doc.hidden && doc.hasFocus?.() !== false) {
@@ -1832,7 +1832,7 @@
       });
       manifest = root.variants[context.variant];
       if (!manifest) throw new Error(`No game-data policy exists for ${context.variant}.`);
-      ultraAvailable = HL2_VARIANTS.has(context.variant) &&
+      ultraAvailable = SOURCE_VARIANTS.has(context.variant) &&
         context.config?.profiles?.some(entry => entry.value === 'ultra') === true;
       lastPreferences = context.preferences?.values?.() || context.preferences || {};
       context.log('[source-wasm] Adapter ready.');

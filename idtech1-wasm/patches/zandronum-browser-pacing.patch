@@ -1,0 +1,19 @@
+--- a/src/sdl/hardware.cpp
++++ b/src/sdl/hardware.cpp
+@@ -327,6 +327,16 @@
+ }
+ #endif
+ 
++#ifdef __EMSCRIPTEN__
++#include <emscripten/emscripten.h>
++extern "C" EMSCRIPTEN_KEEPALIVE void I_BrowserSetTargetFPS(int fps)
++{
++	if (fps != 60 && fps != 90 && fps != 120) return;
++	cl_capfps = false;
++	vid_maxfps = fps;
++}
++#endif
++
+ CUSTOM_CVAR (Int, vid_maxfps, 200, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
+ {
+ 	if (vid_maxfps < TICRATE && vid_maxfps != 0)

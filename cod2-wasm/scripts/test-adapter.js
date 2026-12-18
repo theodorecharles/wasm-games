@@ -97,7 +97,7 @@ const context = {
   assert.equal(factoryCalls, 1);
   assert.ok(loading.some(detail => String(detail[0]).includes('native checksum diagnostic')));
   assert.ok(drawn.includes('Status: Still in development'));
-  assert.ok(drawn.some(text => text.includes('cannot link for WebAssembly')));
+  assert.ok(drawn.some(text => text.includes('links but is not yet playable')));
   assert.doesNotMatch(drawn.join('\n'), /game data|files?|cache|container|directory|folder|upload|download/i);
 
   await adapter.start(context);

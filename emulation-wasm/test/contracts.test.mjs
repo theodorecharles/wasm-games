@@ -179,7 +179,10 @@ test('native core builder exposes only verified milestones', () => {
   const mednafenPatch = fs.readFileSync(path.join(repoDir, 'patches/mednafen-jg/0001-emscripten-internal-codecs.patch'), 'utf8');
   assert.match(mednafenPatch, /zstd\/decompress\/zstd_decompress\.c/);
   assert.match(mednafenPatch, /defined\(__EMSCRIPTEN__\)/);
-  assert.match(script, /existing Play! browser host is intentionally excluded/);
+  const ps2Build = fs.readFileSync(path.join(repoDir, 'engine/ps2/CMakeLists.txt'), 'utf8');
+  assert.match(ps2Build, /target_link_libraries\(ps2_hle_probe PRIVATE PlayCore\)/);
+  assert.doesNotMatch(ps2Build, /ui_js|play_browser/);
+  assert.match(script, /--target ps2_hle_probe CodeGenTestSuite/);
 });
 
 test('Play native build policy excludes its existing browser host', () => {

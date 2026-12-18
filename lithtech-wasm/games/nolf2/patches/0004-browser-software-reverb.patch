@@ -1,0 +1,14 @@
+--- a/runtime/sound/src/soundmgr.cpp
++++ b/runtime/sound/src/soundmgr.cpp
+@@ -202,7 +202,11 @@
+ 
+     m_fDistanceFactor = 1.0f;
+ 
++#ifdef __EMSCRIPTEN__
++    m_bSWReverb = true;
++#else
+     m_bSWReverb = false;
++#endif
+     m_b3DReverb = false;
+     m_fReverbVolume = 0.0f;
+ 

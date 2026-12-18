@@ -49,9 +49,10 @@ already approved public Quake 4 SDK packs under their separate terms.
   when TLS terminates at a reverse proxy. Forward WebSocket upgrades and preserve
   the external Host header. The service does not trust client-supplied forwarded
   protocol headers to authorize an origin.
-- `IDLE_TIMEOUT`: framework duration, default `5m`. Connected browser peers
-  prevent idle sleep; native disconnect and worker exit release them. Native
-  roster counts are exposed separately and are not bot counts.
+- `IDLE_TIMEOUT`: framework duration, default `5m`. The SABot candidate
+  tracks people admitted by the native server separately from browser sockets.
+  Idle sockets and bots do not keep that candidate awake. The original
+  bot-free runtime uses browser peer counts.
 - `KEEP_ALIVE=true`: disables idle sleep; normal process/failure cleanup remains.
 - `D3_MANAGED_MAP`: one of `game/mp/d3dm1` through `game/mp/d3dm5`, default d3dm1.
   The managed match is deathmatch, eight maximum players, warmup disabled.
@@ -67,8 +68,9 @@ the relay translates it to the configured internal native UDP port.
 Normal Play validates files and awaits actual native map readiness before
 starting the worker. Missing/invalid owner data returns 409 without starting a
 native process; spawn/readiness failures remain errors and clean up their
-temporary session. Subsequent Play can retry. An authenticated native reconnect
-also wakes a sleeping server through the relay.
+temporary session. Subsequent Play can retry. A native reconnect can join an
+active match. After sleep, reload the page and select Play to start one.
+WebSocket upgrades alone leave the dedicated process asleep.
 
 `GET /api/doom3/status` reports lifecycle state, native protocol/map/players,
 relay peer/packet counts and explicit bot status. A peer is not proof that a

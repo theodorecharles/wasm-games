@@ -1,0 +1,165 @@
+{
+  "compiler": {
+    "binaryen": "123",
+    "emcc": "bbf1caa6e24f64fca9eb6a13a9e02d3f42123e77",
+    "files": {
+      "node/20.18.0_64bit/bin/node": "94ea6cc6b866ec29a0f5924eb636783f814e0ef0e5925a1d3ccb5f55b91ac633",
+      "upstream/bin/clang-21": "e48a66df598ba719e5e696c7c85a5907e70d8b8b673c03222b114e221acf5d53",
+      "upstream/bin/lld": "30e320646f59ce3c5e8e4d90492d10f6ba31cc6c874b8bacd370741960496a17",
+      "upstream/bin/llvm-ar": "888b4a6c85aa24a918b2d4b023af122d979b730b81e93819fd5401a2037cffee",
+      "upstream/bin/wasm-emscripten-finalize": "608b8ed8d993ee510158f810cb2f4b63db331e87fea14486ce2f1d07d9d51a6d",
+      "upstream/bin/wasm-opt": "2377ee1a7702eae86fb0d6159250da48334d8742132f09e7cff35a2b3da17fc0",
+      "upstream/emscripten/em++": "b0c9551f9155fa9c028efa24591acdfd30f02f32fb247cf9266f5f0f2ede7589",
+      "upstream/emscripten/emcc": "b0c9551f9155fa9c028efa24591acdfd30f02f32fb247cf9266f5f0f2ede7589",
+      "upstream/emscripten/emcc.py": "74b212a3656827282075df7f7114057df6c602eaa3f3b50631aa8fee6937c31f",
+      "upstream/emscripten/emscripten-version.txt": "0cc30d9670336c470608a56d332d416a49a3714f1020f47f1daad51e2ac3aa4f"
+    },
+    "image": "sha256:3c853ef9c3b4c2708da1adac2fdfdba49c775fdc4144ceef4989423963e96811",
+    "llvm": "2f05451198e2f222ec66cec4892ada0509519290",
+    "node": "v20.18.0",
+    "release": "4.0.9"
+  },
+  "modules": {
+    ".": {
+      "commit": "fa75cea31a33f5ab7a2008ed0d90dc74353e9cef",
+      "tree": "994ab3bbf358f6c0c3aaacb1499261ce3f41652c"
+    },
+    "deps/AltKit": {
+      "commit": "f799f60ef6fa8b9676b4102b7dfa169fb40b6c92",
+      "tree": "de6b52ae70b307c073ebf8d0773a8b87423018a7"
+    },
+    "deps/CodeGen": {
+      "commit": "a5009f7dca062695b8e5aebbd71e67b4ddfa9251",
+      "tree": "fb5dfa0d06f65171c6f0740ec4de1f17c1e4f3b1"
+    },
+    "deps/Dependencies": {
+      "commit": "8a5f6b1dea0b888b5a42b821e79470142bbea4e3",
+      "tree": "595ea32e3b9267c365350afb0c4312b6c84ca107"
+    },
+    "deps/Dependencies/SDWebImage": {
+      "commit": "0df32ea232aca587d5b67760b7f877079c51966c",
+      "tree": "c74772b417f5b71c84292aa491ddc8a7c7f91252"
+    },
+    "deps/Dependencies/SDWebImage/Vendors/FLAnimatedImage": {
+      "commit": "25307796cfcf66cb5b98774e050e93f64e0f2cde",
+      "tree": "0cfe3e3b3ee7aa78c3f7c8d32fff29508cb20c45"
+    },
+    "deps/Dependencies/SDWebImage/Vendors/libwebp": {
+      "commit": "3d97bb75144147e47db278ec76e5e70c6b2243db",
+      "tree": "94a85d474308ff8672f13420891fe7cfc8a703e0"
+    },
+    "deps/Dependencies/ghc_filesystem": {
+      "commit": "2a8b380f8d4e77b389c42a194ab9c70d8e3a0f1e",
+      "tree": "5936b4954bccc953bf5ece8c593cc8c833cc3fdf"
+    },
+    "deps/Dependencies/xxHash": {
+      "commit": "e626a72bc2321cd320e953a0ccf1584cad60f363",
+      "tree": "9d4f447c856962a98e22f144bd9b0315ab4d18f8"
+    },
+    "deps/Dependencies/zlib": {
+      "commit": "5a82f71ed1dfc0bec044d9702463dbdf84ea3b71",
+      "tree": "973c98322bf8da6ce656bdd45500f3397615492e"
+    },
+    "deps/Dependencies/zstd": {
+      "commit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99",
+      "tree": "1a3cb277e9b9b37b01811a3c65f6c25d46a8f241"
+    },
+    "deps/Framework": {
+      "commit": "587f278917acc0026bf5fc34b39f995fc26bd015",
+      "tree": "5be2e5902708457dc9e83a031442144df2c9f72a"
+    },
+    "deps/Nuanceur": {
+      "commit": "d96578b5a18edc67a268ed4811f0a035c56de7a0",
+      "tree": "f280347045057d87a11c06b855cf9311d6a3edcf"
+    },
+    "deps/Nuanceur/deps/vkrunner": {
+      "commit": "1b28778d9593d708aaa9dfa579e61c6cb08146dc",
+      "tree": "ac8c8444c99294b57c14cf852100a197139ed439"
+    },
+    "deps/libchdr": {
+      "commit": "284e38b6e53e0a7270cc234934e45230ed915a25",
+      "tree": "c7b6494171283d2dcca13f80cbd01c98d321a214"
+    }
+  },
+  "patches": {
+    "0001-release-generated-code-on-vm-worker.patch": "35c4f1549c08d251aebf28cbc717f8f40095a59663a59f288d17be93517887e2",
+    "0002-open-disc-images-through-the-mounted-filesystem.patch": "16fe786f79032cfacb0291f1473e633e02b414ff0efdd42a8467cd373d2d02f9",
+    "0003-sample-indexed-texture-channels-in-the-shader.patch": "9f664d6d71951b647b0695e4b1f2d39f7efd139293703276690bf69bc500a792",
+    "0004-host-image-stream-factory.patch": "49634cc199557c74f442eb5636a7d03590fe41eba4cc47ae460f44e4f67a08b0",
+    "0005-nonblocking-graphics-pump.patch": "ea922e17ff2b9af737f3851f0af1d9d06063df56cd63f90cbe893d82fc644f06",
+    "0006-synchronize-graphics-before-state-operations.patch": "dfed3ead025e2fab3375bcd4c168f681bf1cd80c30fdbf07413e169081697623",
+    "0007-invalidate-modified-ee-code-on-dispatch.patch": "2f43167fc002a63447daef8b31f959a72865d5c684fdaf51cec29afb149d14c8",
+    "0008-bound-layer-break-probes-for-streamed-discs.patch": "68cd998daf1bf9bf7fbf2a2ea1cd4a073a9df84c97280d0194f21e5019dc1ea2",
+    "0009-keep-dualshock-pressure-bytes.patch": "a2d000658800e131f1e57bbe22c543b8539f16220899ef6cdcbbfd6240e0128d",
+    "0010-notify-memory-card-changes.patch": "efe08b6723c697e1deb41f0da6ae6dbc8f792e9643a82b224476b8a924778009",
+    "0011-read-complete-iso-directories.patch": "f9867949c06ddcb6e434efb3a864a737c4c4eb852adb19ee6adcf1dfe8655c14"
+  },
+  "paths": [
+    "Source/DiskUtils.cpp",
+    "Source/DiskUtils.h",
+    "Source/GenericMipsExecutor.h",
+    "Source/ISO9660/BlockProvider.h",
+    "Source/ISO9660/DirectoryRecord.cpp",
+    "Source/ISO9660/File.h",
+    "Source/ISO9660/ISO9660.cpp",
+    "Source/MailBox.cpp",
+    "Source/MailBox.h",
+    "Source/OpticalMedia.cpp",
+    "Source/PS2VM.cpp",
+    "Source/PadInterface.h",
+    "Source/ee/EeBasicBlock.h",
+    "Source/ee/EeExecutor.cpp",
+    "Source/ee/EeExecutor.h",
+    "Source/gs/GSH_OpenGL/GSH_OpenGL.cpp",
+    "Source/gs/GSH_OpenGL/GSH_OpenGL.h",
+    "Source/gs/GSH_OpenGL/GSH_OpenGL_Shader.cpp",
+    "Source/gs/GSHandler.cpp",
+    "Source/gs/GSHandler.h",
+    "Source/iop/Iop_McServ.cpp",
+    "Source/iop/Iop_PadMan.cpp",
+    "Source/iop/Iop_PadMan.h",
+    "Source/iop/Iop_Sio2.cpp",
+    "Source/iop/Iop_Sio2.h"
+  ],
+  "prefixDigests": [
+    "9a9396a33eac5ab9e6ddd42abb706cdd5939d3f40bfdef2ef4e584a1bfc80e60",
+    "2ba6a420c6989c8ca4adbcf3d54e8b02b19d0de82db9cb58e2f547b04c957e15",
+    "c4637ccbb0fd2c41f1fde284d9452f69065e7d19c8276aa2399910e611f220af",
+    "ab2574d4283c41583c87a2aee3caccc39927ec5b441808eb52ee1f54d0ae28ac",
+    "f24d1eb4e5c106f217fdd6d6f80f44c8ee6ba6e921aa7decb205b7fc2aba7081",
+    "cc50efd383331a4342865115344d3be8d8ad248eff3508811045a865eb33b463",
+    "b38d4d7e5ed0a161dd4277ca7979db703b579c723f66cdf14dc604ca6c55c41c",
+    "b77cb68172c57c9a96888988baa713d74c2d60a1598552e04ac53446f7f5df51",
+    "9b9b2f5da53d59699163eb00ad087accfc89f79e52ef91964b28a624c2bbd94a",
+    "95fb06b6ba06b9627e3ea3e3c6df522f10221f2d776021dbc0601404f92e15fa",
+    "1e0907e427577b0f3ddaa11f111f52aa1f83cf53242a0ecb570820b91e951e18",
+    "ae7d018c45539bccf37494e8ee139fd1b3841a43967bf0182bd94ba6dcaa16b1"
+  ],
+  "spec": {
+    "buildUse": [
+      "Source/ee",
+      "Source/iop",
+      "Source/gs",
+      "Source/input",
+      "Source/sound",
+      "Source/states",
+      "Source/saves",
+      "Source/discimages",
+      "deps/Framework"
+    ],
+    "commit": "fa75cea31a33f5ab7a2008ed0d90dc74353e9cef",
+    "excludedFromBuild": [
+      "js/play_browser",
+      "Source/ui_js",
+      "build_cmake"
+    ],
+    "license": "BSD-2-Clause",
+    "licenseFile": "License.txt",
+    "ref": "0.77",
+    "repository": "https://github.com/theodorecharles/Play-.git",
+    "role": "PlayStation 2 core",
+    "submodules": true,
+    "upstream": "https://github.com/jpd002/Play-.git"
+  },
+  "version": 1
+}

@@ -23,7 +23,8 @@ bool lith_decode_pcx(const std::string &bytes, LithImage *out) {
   const int h = int(ymax) - int(ymin) + 1;
   const int bpp = static_cast<uint8_t>(bytes[3]);
   const int nplanes = static_cast<uint8_t>(bytes[65]);
-  if (w <= 0 || h <= 0 || w > 2048 || h > 2048 || bpp != 8 || bpl == 0) return false;
+  if (w <= 0 || h <= 0 || w > 2048 || h > 2048 || bpp != 8 || bpl < w ||
+      bpl > 4096 || (nplanes != 1 && nplanes != 3)) return false;
 
   const uint8_t *pal = nullptr;
   size_t body_end = bytes.size();
@@ -78,77 +79,157 @@ bool lith_decode_pcx(const std::string &bytes, LithImage *out) {
   return false;
 }
 
-static uint32_t rgb565(uint16_t c) {
+namespace {
+
+// DtxHeader::GetBPPIdent in the LithTech SDK aliases byte 0 to BPP_32.
+enum class DtxFormat : uint8_t { BGRA = 3, DXT1 = 4, DXT3 = 5, DXT5 = 6, Palette32 = 7 };
+
+uint16_t le16(const uint8_t *p) {
+  return p[0] | (uint16_t(p[1]) << 8);
+}
+
+uint32_t le32(const uint8_t *p) {
+  return le16(p) | (uint32_t(le16(p + 2)) << 16);
+}
+
+uint32_t rgb565(uint16_t c) {
   const int r = ((c >> 11) & 31) * 255 / 31;
   const int g = ((c >> 5) & 63) * 255 / 63;
   const int b = (c & 31) * 255 / 31;
   return pack_rgba(r, g, b);
 }
 
-static bool decode_dxt1(const uint8_t *src, int w, int h, std::vector<uint32_t> *out) {
-  out->assign(size_t(w) * size_t(h), pack_rgba(0, 0, 0));
+void decode_dxt(const uint8_t *src, DtxFormat format, int stride, LithImage *out) {
+  const int w = out->w, h = out->h;
   const int bw = (w + 3) / 4, bh = (h + 3) / 4;
   for (int by = 0; by < bh; ++by) {
     for (int bx = 0; bx < bw; ++bx) {
-      const uint8_t *block = src + (by * bw + bx) * 8;
-      uint16_t c0 = 0, c1 = 0;
-      std::memcpy(&c0, block, 2);
-      std::memcpy(&c1, block + 2, 2);
+      const uint8_t *block = src + (by * bw + bx) * stride;
+      // DXT3/5 prepend eight bytes of alpha to a four-color block.
+      const uint8_t *color = block + (stride - 8);
+      const uint16_t c0 = le16(color), c1 = le16(color + 2);
       uint32_t cols[4] = {rgb565(c0), rgb565(c1), 0, 0};
       const int r0 = cols[0] & 255, g0 = (cols[0] >> 8) & 255, b0 = (cols[0] >> 16) & 255;
       const int r1 = cols[1] & 255, g1 = (cols[1] >> 8) & 255, b1 = (cols[1] >> 16) & 255;
-      if (c0 > c1) {
+      if (format != DtxFormat::DXT1 || c0 > c1) {
         cols[2] = pack_rgba((2 * r0 + r1) / 3, (2 * g0 + g1) / 3, (2 * b0 + b1) / 3);
         cols[3] = pack_rgba((r0 + 2 * r1) / 3, (g0 + 2 * g1) / 3, (b0 + 2 * b1) / 3);
       } else {
         cols[2] = pack_rgba((r0 + r1) / 2, (g0 + g1) / 2, (b0 + b1) / 2);
         cols[3] = pack_rgba(0, 0, 0, 0);
       }
-      uint32_t bits = 0;
-      std::memcpy(&bits, block + 4, 4);
+      uint8_t alpha[8];
+      uint64_t selectors = 0;
+      if (format == DtxFormat::DXT5) {
+        alpha[0] = block[0];
+        alpha[1] = block[1];
+        const int steps = alpha[0] > alpha[1] ? 7 : 5;
+        alpha[6] = 0;
+        alpha[7] = 255;
+        for (int i = 1; i < steps; ++i)
+          alpha[i + 1] = ((steps - i) * alpha[0] + i * alpha[1]) / steps;
+        selectors = le32(block + 2) | (uint64_t(le16(block + 6)) << 32);
+      }
       for (int py = 0; py < 4; ++py) {
         for (int px = 0; px < 4; ++px) {
           const int x = bx * 4 + px, y = by * 4 + py;
           if (x >= w || y >= h) continue;
-          (*out)[size_t(y) * w + x] = cols[bits & 3];
-          bits >>= 2;
+          const int index = py * 4 + px;
+          uint32_t pixel = cols[(color[4 + py] >> (2 * px)) & 3];
+          if (format == DtxFormat::DXT3) {
+            const int shift = (index & 1) * 4;
+            const uint32_t a = ((block[index / 2] >> shift) & 15) * 17;
+            pixel = (pixel & 0x00ffffff) | (a << 24);
+          } else if (format == DtxFormat::DXT5) {
+            const uint32_t a = alpha[(selectors >> (3 * index)) & 7];
+            pixel = (pixel & 0x00ffffff) | (a << 24);
+          }
+          out->rgba[size_t(y) * w + x] = pixel;
         }
       }
     }
   }
+}
+
+// BPP_32P stores one index per pixel. The ARGB palette follows all mips
+// in a named section. "PALLETE32" is the original on-disk spelling.
+const uint8_t *find_palette(const uint8_t *pix, size_t payload, int w, int h,
+                            int mips, int sections) {
+  size_t pos = 0;
+  for (int i = 0; i < mips; ++i) {
+    pos += size_t(w) * h;
+    w = std::max(1, w / 2);
+    h = std::max(1, h / 2);
+  }
+  if (pos > payload) return nullptr;
+  for (int i = 0; i < sections; ++i) {
+    if (payload - pos < 32) return nullptr;
+    const uint8_t *section = pix + pos;
+    const size_t size = le32(section + 28);
+    pos += 32;
+    if (size > payload - pos) return nullptr;
+    if (std::memcmp(section, "PALLETE32", 10) == 0 && size >= 256 * 4)
+      return pix + pos;
+    pos += size;
+  }
+  return nullptr;
+}
+
+}  // namespace
+
+bool lith_decode_dtx32(const std::string &bytes, LithImage *out) {
+  constexpr size_t header_size = 164;
+  if (!out || bytes.size() < header_size) return false;
+  const auto *header = reinterpret_cast<const uint8_t *>(bytes.data());
+  if (le32(header) != 0 || le32(header + 4) != uint32_t(-5)) return false;
+  const int w = le16(header + 8), h = le16(header + 10), mips = le16(header + 12);
+  if (!w || !h || w > 1024 || h > 1024 || !mips || mips > 8) return false;
+
+  const auto format = header[26] ? DtxFormat(header[26]) : DtxFormat::BGRA;
+  const uint8_t *pix = header + header_size;
+  const size_t payload = bytes.size() - header_size;
+  const size_t pixels = size_t(w) * h;
+  const uint8_t *palette = nullptr;
+  const int stride = format == DtxFormat::DXT1 ? 8 : 16;
+  switch (format) {
+    case DtxFormat::BGRA:
+      if (payload < pixels * 4) return false;
+      break;
+    case DtxFormat::Palette32:
+      palette = find_palette(pix, payload, w, h, mips, le16(header + 14));
+      if (!palette) return false;
+      break;
+    case DtxFormat::DXT1:
+    case DtxFormat::DXT3:
+    case DtxFormat::DXT5:
+      if (payload < size_t((w + 3) / 4) * ((h + 3) / 4) * stride) return false;
+      break;
+    default:
+      return false;
+  }
+
+  out->w = w;
+  out->h = h;
+  out->rgba.resize(pixels);
+  if (format == DtxFormat::BGRA) {
+    for (size_t i = 0; i < pixels; ++i, pix += 4)
+      out->rgba[i] = pack_rgba(pix[2], pix[1], pix[0], pix[3]);
+  } else if (palette) {
+    for (size_t i = 0; i < pixels; ++i) {
+      const uint8_t *p = palette + pix[i] * 4;
+      out->rgba[i] = pack_rgba(p[1], p[2], p[3], p[0]);
+    }
+  } else {
+    decode_dxt(pix, format, stride, out);
+  }
   return true;
 }
 
-bool lith_decode_dtx32(const std::string &bytes, LithImage *out) {
-  if (!out || bytes.size() < 164) return false;
-  int32_t ver = 0;
-  uint16_t w = 0, h = 0, nmips = 0;
-  std::memcpy(&ver, bytes.data() + 4, 4);
-  std::memcpy(&w, bytes.data() + 8, 2);
-  std::memcpy(&h, bytes.data() + 10, 2);
-  std::memcpy(&nmips, bytes.data() + 12, 2);
-  if (w == 0 || h == 0 || w > 1024 || h > 1024) return false;
-  const uint8_t *pix = reinterpret_cast<const uint8_t *>(bytes.data() + 164);
-  const size_t payload = bytes.size() - 164;
-  const size_t raw32 = size_t(w) * size_t(h) * 4;
-  const size_t dxt1 = size_t((w + 3) / 4) * size_t((h + 3) / 4) * 8;
-  out->w = w;
-  out->h = h;
-  if (payload >= raw32) {
-    out->rgba.resize(size_t(w) * size_t(h));
-    for (size_t i = 0; i < raw32; i += 4) {
-      out->rgba[i / 4] = pack_rgba(pix[i + 2], pix[i + 1], pix[i], pix[i + 3]);
-    }
-    (void)ver;
-    (void)nmips;
-    return true;
-  }
-  if (payload >= dxt1) {
-    (void)ver;
-    (void)nmips;
-    return decode_dxt1(pix, w, h, &out->rgba);
-  }
-  return false;
+static uint32_t blend(uint32_t base, uint32_t ink, int alpha) {
+  const auto mix = [&](int shift) {
+    return (((ink>>shift)&255)*alpha + ((base>>shift)&255)*(255-alpha) + 127)/255;
+  };
+  return pack_rgba(mix(0),mix(8),mix(16));
 }
 
 void lith_blit(uint32_t *dst, int dw, int dh, const LithImage &src, int dx, int dy,
@@ -163,9 +244,9 @@ void lith_blit(uint32_t *dst, int dw, int dh, const LithImage &src, int dx, int 
       const uint32_t p = src.rgba[size_t(y) * src.w + x];
       const int r = int(p & 255), g = int((p >> 8) & 255), b = int((p >> 16) & 255);
       const int a = int((p >> 24) & 255);
-      if (a < 16) continue;
       if (chroma_blue && b > 160 && b > r + 40 && b > g + 20) continue;
-      dst[oy * dw + ox] = p;
+      auto &pixel = dst[oy * dw + ox];
+      pixel = blend(pixel,p,chroma_blue ? 255 : a);
     }
   }
 }
@@ -182,92 +263,43 @@ void lith_fill(uint32_t *dst, int dw, int dh, int x, int y, int w, int h,
   }
 }
 
-// 8x8 ASCII 32-90 (space through Z). Enough for official menu strings.
-static const uint8_t kFont8[59][8] = {
-    {0,0,0,0,0,0,0,0}, // space
-    {0x18,0x18,0x18,0x18,0x18,0x00,0x18,0x00}, // !
-    {0x6c,0x6c,0x24,0x00,0x00,0x00,0x00,0x00},
-    {0x6c,0xfe,0x6c,0x6c,0xfe,0x6c,0x00,0x00},
-    {0x18,0x3e,0x60,0x3c,0x06,0x7c,0x18,0x00},
-    {0x62,0x66,0x0c,0x18,0x30,0x66,0x46,0x00},
-    {0x38,0x6c,0x38,0x70,0xde,0xcc,0x76,0x00},
-    {0x18,0x18,0x10,0x00,0x00,0x00,0x00,0x00},
-    {0x0c,0x18,0x30,0x30,0x30,0x18,0x0c,0x00},
-    {0x30,0x18,0x0c,0x0c,0x0c,0x18,0x30,0x00},
-    {0x00,0x66,0x3c,0xff,0x3c,0x66,0x00,0x00},
-    {0x00,0x18,0x18,0x7e,0x18,0x18,0x00,0x00},
-    {0x00,0x00,0x00,0x00,0x00,0x18,0x18,0x30},
-    {0x00,0x00,0x00,0x7e,0x00,0x00,0x00,0x00},
-    {0x00,0x00,0x00,0x00,0x00,0x18,0x18,0x00},
-    {0x02,0x06,0x0c,0x18,0x30,0x60,0x40,0x00},
-    {0x3c,0x66,0x6e,0x76,0x66,0x66,0x3c,0x00}, // 0
-    {0x18,0x38,0x18,0x18,0x18,0x18,0x7e,0x00},
-    {0x3c,0x66,0x06,0x1c,0x30,0x66,0x7e,0x00},
-    {0x3c,0x66,0x06,0x1c,0x06,0x66,0x3c,0x00},
-    {0x0c,0x1c,0x3c,0x6c,0x7e,0x0c,0x0c,0x00},
-    {0x7e,0x60,0x7c,0x06,0x06,0x66,0x3c,0x00},
-    {0x1c,0x30,0x60,0x7c,0x66,0x66,0x3c,0x00},
-    {0x7e,0x66,0x0c,0x18,0x18,0x18,0x18,0x00},
-    {0x3c,0x66,0x66,0x3c,0x66,0x66,0x3c,0x00},
-    {0x3c,0x66,0x66,0x3e,0x06,0x0c,0x38,0x00},
-    {0x00,0x18,0x18,0x00,0x00,0x18,0x18,0x00},
-    {0x00,0x18,0x18,0x00,0x00,0x18,0x18,0x30},
-    {0x0c,0x18,0x30,0x60,0x30,0x18,0x0c,0x00},
-    {0x00,0x00,0x7e,0x00,0x7e,0x00,0x00,0x00},
-    {0x30,0x18,0x0c,0x06,0x0c,0x18,0x30,0x00},
-    {0x3c,0x66,0x06,0x0c,0x18,0x00,0x18,0x00},
-    {0x3c,0x66,0x6e,0x6e,0x60,0x62,0x3c,0x00},
-    {0x18,0x3c,0x66,0x66,0x7e,0x66,0x66,0x00}, // A
-    {0x7c,0x66,0x66,0x7c,0x66,0x66,0x7c,0x00},
-    {0x3c,0x66,0x60,0x60,0x60,0x66,0x3c,0x00},
-    {0x78,0x6c,0x66,0x66,0x66,0x6c,0x78,0x00},
-    {0x7e,0x60,0x60,0x7c,0x60,0x60,0x7e,0x00},
-    {0x7e,0x60,0x60,0x7c,0x60,0x60,0x60,0x00},
-    {0x3c,0x66,0x60,0x6e,0x66,0x66,0x3c,0x00},
-    {0x66,0x66,0x66,0x7e,0x66,0x66,0x66,0x00},
-    {0x7e,0x18,0x18,0x18,0x18,0x18,0x7e,0x00},
-    {0x06,0x06,0x06,0x06,0x66,0x66,0x3c,0x00},
-    {0x66,0x6c,0x78,0x70,0x78,0x6c,0x66,0x00},
-    {0x60,0x60,0x60,0x60,0x60,0x60,0x7e,0x00},
-    {0x63,0x77,0x7f,0x6b,0x63,0x63,0x63,0x00},
-    {0x66,0x76,0x7e,0x7e,0x6e,0x66,0x66,0x00},
-    {0x3c,0x66,0x66,0x66,0x66,0x66,0x3c,0x00},
-    {0x7c,0x66,0x66,0x7c,0x60,0x60,0x60,0x00},
-    {0x3c,0x66,0x66,0x66,0x6a,0x6c,0x36,0x00},
-    {0x7c,0x66,0x66,0x7c,0x6c,0x66,0x66,0x00},
-    {0x3c,0x66,0x60,0x3c,0x06,0x66,0x3c,0x00},
-    {0x7e,0x18,0x18,0x18,0x18,0x18,0x18,0x00},
-    {0x66,0x66,0x66,0x66,0x66,0x66,0x3c,0x00},
-    {0x66,0x66,0x66,0x66,0x66,0x3c,0x18,0x00},
-    {0x63,0x63,0x63,0x6b,0x7f,0x77,0x63,0x00},
-    {0x66,0x66,0x3c,0x18,0x3c,0x66,0x66,0x00},
-    {0x66,0x66,0x66,0x3c,0x18,0x18,0x18,0x00},
-};
+bool lith_decode_font(const std::string &bytes, LithFont *out) {
+  if (!out || !lith_decode_pcx(bytes,&out->atlas)) return false;
+  const auto &atlas = out->atlas;
+  // Font_Title stores ASCII ! through ~ with black separator columns.
+  int count=0, start=-1;
+  for (int x=0; x<=atlas.w; ++x) {
+    bool ink = false;
+    if (x<atlas.w) for (int y=0; y<atlas.h; ++y)
+      if (atlas.rgba[y*atlas.w+x]&255) { ink=true; break; }
+    if (ink && start<0) start=x;
+    else if (!ink && start>=0) {
+      if (count>=94) return false;
+      out->starts[count]=start;
+      out->widths[count++]=x-start;
+      start=-1;
+    }
+  }
+  return count==94;
+}
 
-void lith_draw_text(uint32_t *dst, int dw, int dh, const LithImage &,
+void lith_draw_text(uint32_t *dst, int dw, int dh, const LithFont &font,
                     const char *text, int x, int y, uint32_t rgba) {
   if (!dst || !text) return;
-  const int s = 2;
-  for (const char *p = text; *p; ++p) {
-    char ch = *p;
-    if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 32);
-    int idx = -1;
-    if (ch >= 32 && ch <= 90) idx = ch - 32;
-    if (idx < 0 || idx >= 59) idx = '?' - 32;
-    for (int gy = 0; gy < 8; ++gy) {
-      const uint8_t bits = kFont8[idx][gy];
-      for (int gx = 0; gx < 8; ++gx) {
-        if (!(bits & (0x80 >> gx))) continue;
-        for (int oy = 0; oy < s; ++oy) {
-          for (int ox = 0; ox < s; ++ox) {
-            const int px = x + gx * s + ox;
-            const int py = y + gy * s + oy;
-            if (px >= 0 && px < dw && py >= 0 && py < dh) dst[py * dw + px] = rgba;
-          }
-        }
+  const auto &atlas = font.atlas;
+  for (const char *p=text; *p; ++p) {
+    if (*p==' ') { x+=8; continue; }
+    const int i=(*p>='!' && *p<='~' ? *p : '?')-'!';
+    for (int yy=0; yy<atlas.h; ++yy) {
+      if (y+yy<0 || y+yy>=dh) continue;
+      for (int xx=0; xx<font.widths[i]; ++xx) {
+        if (x+xx<0 || x+xx>=dw) continue;
+        const int alpha=atlas.rgba[yy*atlas.w+font.starts[i]+xx]&255;
+        auto &pixel=dst[(y+yy)*dw+x+xx];
+        pixel=blend(pixel,rgba,alpha);
       }
     }
-    x += 8 * s + 2;
+    x+=font.widths[i]+2;
   }
 }
 

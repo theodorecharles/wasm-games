@@ -1,0 +1,208 @@
+diff --git a/src/PC/gfx_d3d/r_init.c b/src/PC/gfx_d3d/r_init.c
+index 9f1f463..3f11bd8 100644
+--- a/src/PC/gfx_d3d/r_init.c
++++ b/src/PC/gfx_d3d/r_init.c
+@@ -150,7 +150,7 @@ static inline void R_SafeRelease(void **objPtr)
+     if (*objPtr) {
+         do {
+             void *obj = *objPtr;
+-            ((void (*)(void *))((*(void ***)obj)[2]))(obj);
++            ((unsigned long (*)(void *))((*(void ***)obj)[2]))(obj);
+             *objPtr = NULL;
+         } while (*(int *)&alwaysfails);
+     }
+diff --git a/src/PC/gfx_d3d/r_material.c b/src/PC/gfx_d3d/r_material.c
+index 763f079..ad4470c 100644
+--- a/src/PC/gfx_d3d/r_material.c
++++ b/src/PC/gfx_d3d/r_material.c
+@@ -379,7 +379,7 @@ void Material_ReleaseAll(void)
+                 do {
+                     void *obj = *pObj;
+                     void **vtable = *(void ***)obj;
+-                    ((void (*)(void *))vtable[2])(obj);
++                    ((unsigned long (*)(void *))vtable[2])(obj);
+                     *pObj = NULL;
+                 } while (*(int *)&alwaysfails);
+             }
+@@ -391,7 +391,7 @@ void Material_ReleaseAll(void)
+         if (shader) {
+             void *obj = *(void **)&((MaterialShader *)shader)->u;
+             void **vtable = *(void ***)obj;
+-            ((void (*)(void *))vtable[2])(obj);
++            ((unsigned long (*)(void *))vtable[2])(obj);
+         }
+     }
+ }
+@@ -658,7 +658,7 @@ void Material_Shutdown(void)
+                 do {
+                     void *obj = *pObj;
+                     void **vtable = *(void ***)obj;
+-                    ((void (*)(void *))vtable[2])(obj);
++                    ((unsigned long (*)(void *))vtable[2])(obj);
+                     *pObj = NULL;
+                 } while (*(int *)&alwaysfails);
+             }
+@@ -672,7 +672,7 @@ void Material_Shutdown(void)
+         if (shader) {
+             void *obj = *(void **)&((MaterialShader *)shader)->u;
+             void **vtable = *(void ***)obj;
+-            ((void (*)(void *))vtable[2])(obj);
++            ((unsigned long (*)(void *))vtable[2])(obj);
+         }
+     }
+ #endif
+diff --git a/src/PC/gfx_d3d/r_material_load_obj.c b/src/PC/gfx_d3d/r_material_load_obj.c
+index 5473376..867d148 100644
+--- a/src/PC/gfx_d3d/r_material_load_obj.c
++++ b/src/PC/gfx_d3d/r_material_load_obj.c
+@@ -1070,7 +1070,7 @@ succeed:
+ fail:
+     success = 0;
+ cleanup:
+-    ((void (D3DVTCC *)(void *))((*(void ***)constants)[2]))(constants);   /* was (int**)[2] -- truncated vtable ptr on x64 */
++    ((unsigned long (D3DVTCC *)(void *))((*(void ***)constants)[2]))(constants);   /* was (int**)[2] -- truncated vtable ptr on x64 */
+     return success;
+ }
+ 
+diff --git a/src/PC/gfx_d3d/r_screenshot.c b/src/PC/gfx_d3d/r_screenshot.c
+index c22312f..11c38cc 100644
+--- a/src/PC/gfx_d3d/r_screenshot.c
++++ b/src/PC/gfx_d3d/r_screenshot.c
+@@ -80,7 +80,7 @@ void R_BeginCubemapShot(const int pixelWidthHeight, const int pixelBorder)
+         device = (void *)dx->device;
+         vtable = *(int **)device;
+ 
+-        ((void(D3DVTCC *)(void *, int, int, int, int, float, int))vtable[0xAC / 4])(device, 0, 0, 7, 0xFFFF00FF, 1.0f, 0);
++        ((HRESULT(D3DVTCC *)(void *, int, int, int, int, float, int))vtable[0xAC / 4])(device, 0, 0, 7, 0xFFFF00FF, 1.0f, 0);
+     } while (*(volatile int *)&alwaysfails != 0);
+ }
+ 
+diff --git a/src/PC/gfx_d3d/r_staticmodelcache.c b/src/PC/gfx_d3d/r_staticmodelcache.c
+index 82da689..a59bf01 100644
+--- a/src/PC/gfx_d3d/r_staticmodelcache.c
++++ b/src/PC/gfx_d3d/r_staticmodelcache.c
+@@ -863,7 +863,7 @@ void R_SkinStaticModelCachedCmd(SkinStaticModelCachedCmd *skinCmd, SkinBuffers *
+ 
+             do {
+                 vtable = *(void ***)vb;
+-                ((void(D3DVTCC *)(void *))vtable[0x30 / 4])(vb);
++                ((HRESULT(D3DVTCC *)(void *))vtable[0x30 / 4])(vb);
+             } while (*(volatile int *)&alwaysfails != 0);
+         }
+     } else {
+@@ -1010,7 +1010,7 @@ void R_SkinStaticModelCachedCmd(SkinStaticModelCachedCmd *skinCmd, SkinBuffers *
+ 
+             do {
+                 vtable = *(void ***)vb;
+-                ((void(D3DVTCC *)(void *))vtable[0x30 / 4])(vb);
++                ((HRESULT(D3DVTCC *)(void *))vtable[0x30 / 4])(vb);
+             } while (*(volatile int *)&alwaysfails != 0);
+         }
+     }
+diff --git a/src/PC/gfx_d3d/rb_backend.c b/src/PC/gfx_d3d/rb_backend.c
+index 4f02e12..06002c1 100644
+--- a/src/PC/gfx_d3d/rb_backend.c
++++ b/src/PC/gfx_d3d/rb_backend.c
+@@ -511,7 +511,7 @@ void RB_SetGammaRamp(const GfxGammaRamp *gammaTable)
+     dx = (byte *)imp_dx;
+     dev = ((DxGlobals *)dx)->device;
+     vt = *(void ***)dev;
+-    ((void(D3DVTCC *)(void *, int, int, void *))vt[0x54 / 4])(dev, ((DxGlobals *)dx)->targetWindowIndex, 0, d3dGammaRamp);
++    ((unsigned long(D3DVTCC *)(void *, int, int, void *))vt[0x54 / 4])(dev, ((DxGlobals *)dx)->targetWindowIndex, 0, d3dGammaRamp);
+ }
+ 
+ static void RB_TouchAllImagesCmd(GfxRenderCommandExecState *execState)
+diff --git a/src/PC/gfx_d3d/rb_shade.c b/src/PC/gfx_d3d/rb_shade.c
+index f776c01..9c02d99 100644
+--- a/src/PC/gfx_d3d/rb_shade.c
++++ b/src/PC/gfx_d3d/rb_shade.c
+@@ -1142,7 +1142,7 @@ static BM_NOINLINE void __attribute_regparm__(3) RB_DrawSingleTechnique(Material
+                     do {
+                         byte *dev = *(byte **)(dx + 8);
+                         void **vt = *(void ***)dev;
+-                        ((void(D3DVTCC *)(void *, int, int))vt[0xe4 / 4])(dev, 0x89,
++                        ((HRESULT(D3DVTCC *)(void *, int, int))vt[0xe4 / 4])(dev, 0x89,
+                                                                           passNormalize ? 1 : 0);
+                     } while (*af);
+                     dxState.gridLighting = passNormalize;
+@@ -1157,7 +1157,7 @@ static BM_NOINLINE void __attribute_regparm__(3) RB_DrawSingleTechnique(Material
+                     do {
+                         byte *dev = *(byte **)(dx + 8);
+                         void **vt = *(void ***)dev;
+-                        ((void(D3DVTCC *)(void *, DWORD))vt[0x164 / 4])(dev, fvf);
++                        ((HRESULT(D3DVTCC *)(void *, DWORD))vt[0x164 / 4])(dev, fvf);
+                     } while (*af);
+                     dxState.fvf = fvf;
+                     dxState.vertexDecl = NULL;
+@@ -1167,7 +1167,7 @@ static BM_NOINLINE void __attribute_regparm__(3) RB_DrawSingleTechnique(Material
+                     do {
+                         byte *dev = *(byte **)(dx + 8);
+                         void **vt = *(void ***)dev;
+-                        ((void(D3DVTCC *)(void *, DWORD))vt[0x164 / 4])(dev, fvf);
++                        ((HRESULT(D3DVTCC *)(void *, DWORD))vt[0x164 / 4])(dev, fvf);
+                     } while (*af);
+                     dxState.fvf = fvf;
+                     dxState.vertexDecl = NULL;
+@@ -1388,7 +1388,7 @@ static BM_NOINLINE void __attribute_regparm__(3) RB_DrawSingleTechnique(Material
+                                 do {
+                                     byte *dev = *(byte **)(dx + 8);
+                                     void **vt = *(void ***)dev;
+-                                    ((void(D3DVTCC *)(void *, int, void *, int))vt[0x178 / 4])(
++                                    ((HRESULT(D3DVTCC *)(void *, int, void *, int))vt[0x178 / 4])(
+                                         dev, destIndex, data, 1);
+                                 } while (*af);
+                             }
+@@ -1429,7 +1429,7 @@ static BM_NOINLINE void __attribute_regparm__(3) RB_DrawSingleTechnique(Material
+                                 do {
+                                     byte *dev = *(byte **)(dx + 8);
+                                     void **vt = *(void ***)dev;
+-                                    ((void(D3DVTCC *)(void *, int, void *, int))vt[0x178 / 4])(
++                                    ((HRESULT(D3DVTCC *)(void *, int, void *, int))vt[0x178 / 4])(
+                                         dev, destIndex, (void *)matrixData, rowCount);
+                                 } while (*af);
+                             }
+@@ -1466,7 +1466,7 @@ static BM_NOINLINE void __attribute_regparm__(3) RB_DrawSingleTechnique(Material
+                                 do {
+                                     byte *dev = *(byte **)(dx + 8);
+                                     void **vt = *(void ***)dev;
+-                                    ((void(D3DVTCC *)(void *, int, void *, int))vt[0x178 / 4])(
++                                    ((HRESULT(D3DVTCC *)(void *, int, void *, int))vt[0x178 / 4])(
+                                         dev, destIndex, constData, rowCount2);
+                                 } while (*af);
+                             }
+@@ -1501,7 +1501,7 @@ static BM_NOINLINE void __attribute_regparm__(3) RB_DrawSingleTechnique(Material
+                             do {
+                                 byte *dev = *(byte **)(dx + 8);
+                                 void **vt = *(void ***)dev;
+-                                ((void(D3DVTCC *)(void *, int, void *, int))vt[0x1b4 / 4])(
++                                ((HRESULT(D3DVTCC *)(void *, int, void *, int))vt[0x1b4 / 4])(
+                                     dev, destIdx, data, 1);
+                             } while (*af);
+                         }
+@@ -1531,7 +1531,7 @@ static BM_NOINLINE void __attribute_regparm__(3) RB_DrawSingleTechnique(Material
+                                 do {
+                                     byte *dev = *(byte **)(dx + 8);
+                                     void **vt = *(void ***)dev;
+-                                    ((void(D3DVTCC *)(void *, int, void *, int))vt[0x1b4 / 4])(
++                                    ((HRESULT(D3DVTCC *)(void *, int, void *, int))vt[0x1b4 / 4])(
+                                         dev, destIdx, (void *)matrixData, rowCount);
+                                 } while (*af);
+                             }
+@@ -1569,7 +1569,7 @@ static BM_NOINLINE void __attribute_regparm__(3) RB_DrawSingleTechnique(Material
+                                 do {
+                                     byte *dev = *(byte **)(dx + 8);
+                                     void **vt = *(void ***)dev;
+-                                    ((void(D3DVTCC *)(void *, int, void *, int))vt[0x1b4 / 4])(
++                                    ((HRESULT(D3DVTCC *)(void *, int, void *, int))vt[0x1b4 / 4])(
+                                         dev, destIdx, constData, rowCount2);
+                                 } while (*af);
+                             }
+@@ -1914,7 +1914,7 @@ void RB_EndSurface(void)
+ 
+                         void *device = ((DxGlobals *)imp_dx)->device;
+                         void **vtable = *(void ***)device;
+-                        ((void(D3DVTCC *)(void *, int, void *))vtable[0x104 / 4])(device, 0, d3dTexture);
++                        ((HRESULT(D3DVTCC *)(void *, int, void *))vtable[0x104 / 4])(device, 0, d3dTexture);
+ 
+                         {
+                             unsigned int texID = *(unsigned int *)((byte *)d3dTexture + 0x54);

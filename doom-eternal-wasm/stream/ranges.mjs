@@ -57,7 +57,7 @@ export function createReader(entries, pull, budget = CACHE_BYTES) {
     if (!valid(size)) throw new RangeError('Invalid file size');
     return {size, next: -1, window: 1, networkBytes: 0, readBytes: 0};
   });
-  const counters = {hits: 0, requests: 0, networkBytes: 0, readBytes: 0,
+  const counters = {hits: 0, requests: 0, networkBytes: 0, readBytes: 0, persistentHits: 0, persistentBytes: 0,
     reads: 0, residentBytes: 0, peakBytes: 0, largestRequest: 0};
   const id = (file, offset) => file + '/' + offset;
   function getPage(file, start, demand) {
@@ -71,21 +71,39 @@ export function createReader(entries, pull, budget = CACHE_BYTES) {
       return page;
     }
     const ahead = state.next === start ? state.window * 2 : 1;
-    let count = Math.min(capacity, MAX_REPLY / PAGE, Math.max(ahead, Math.ceil(demand / PAGE)));
+    const wanted = Math.min(capacity, Math.ceil(demand / PAGE));
+    let count = Math.min(capacity, MAX_REPLY / PAGE, Math.max(ahead, wanted));
     // Do not download an already cached suffix on a backward seek.
     for (let i = 1; i < count; ++i) {
       if (pages.has(id(file, start + i * PAGE))) { count = i; break; }
     }
     const limit = Math.min(state.size, start + count * PAGE);
-    const bytes = pull(file, start, limit - 1, state.size);
+    const response = pull(file, start, limit - 1, state.size);
+    const bytes = response?.cached ? response.bytes : response;
     if (!(bytes instanceof Uint8Array) || bytes.length !== limit - start)
       throw new Error('Incomplete file read');
     counters.requests++;
-    counters.networkBytes += bytes.length;
+    if (response.cached) {
+      counters.persistentHits++;
+      counters.persistentBytes += bytes.length;
+    } else {
+      counters.networkBytes += bytes.length;
+      state.networkBytes += bytes.length;
+    }
     counters.largestRequest = Math.max(counters.largestRequest, bytes.length);
-    state.networkBytes += bytes.length;
     state.next = limit;
     state.window = count;
+    // Preserve pages needed by this read before making room for its prefix.
+    // Otherwise LRU eviction can force a second pull of the cached suffix.
+    if (pages.size + count > capacity) {
+      for (let i = count; i < wanted; ++i) {
+        const suffix = id(file, start + i * PAGE);
+        const page = pages.get(suffix);
+        if (!page) continue;
+        pages.delete(suffix);
+        pages.set(suffix, page);
+      }
+    }
     for (let i = 0; i < bytes.length; i += PAGE) {
       let page;
       if (pages.size === capacity) {
@@ -126,7 +144,7 @@ export function createReader(entries, pull, budget = CACHE_BYTES) {
   function stats() {
     const topReads = files.map((f, i) => [i, f.networkBytes, f.readBytes])
       .filter(([, n]) => n).sort((a, b) => b[1] - a[1]).slice(0, 6);
-    return {...counters, budget: capacity * PAGE, topReads};
+    return {...counters, networkRequests: counters.requests - counters.persistentHits, budget: capacity * PAGE, topReads};
   }
   return {read, stats};
 }

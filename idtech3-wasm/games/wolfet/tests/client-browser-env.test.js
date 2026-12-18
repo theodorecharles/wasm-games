@@ -35,7 +35,7 @@ describe('browser client scripts', () => {
     assert.equal(fs.existsSync(path.join(WEB, 'css', 'etjs.css')), false, 'WolfET must not fork the framework shell CSS');
     assert.equal(framework.version, '0.9.6');
     assert.equal(lock.version, '0.9.6');
-    assert.equal(lock.commit, 'ebb1ebe35ad8224a9080279a6529414db42d3284');
+    assert.equal(lock.commit, '5284c74a039f7854bc791a63dabfe19678a96c7a');
     assert.match(html, /id="launcher-form"/);
     assert.match(html, /id="launcher"/);
     assert.match(html, /id="player-name"/);
@@ -50,7 +50,7 @@ describe('browser client scripts', () => {
     assert.equal(config.adapter, '/game-adapter.js');
     assert.equal(config.fullscreen, true);
     assert.equal(config.persistence.root, '/persistent/wolfet');
-    assert.equal(config.controller.mode, 'disabled');
+    assert.equal(config.controller.mode, 'wasdMouse');
     assert.equal(config.pwa.icons.length, 2);
     assert.deepEqual(config.pwa.icons.map((icon) => icon.src), ['/img/et-192.png', '/img/et-512.png']);
     assert.match(html, /rel="manifest" href="\/app\.webmanifest"/);

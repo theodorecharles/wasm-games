@@ -1,0 +1,17 @@
+diff --git a/src/PC/ui_mp/ui_main_mp.c b/src/PC/ui_mp/ui_main_mp.c
+--- a/src/PC/ui_mp/ui_main_mp.c
++++ b/src/PC/ui_mp/ui_main_mp.c
+@@ -4078,7 +4078,13 @@
+     }
+ 
+     if (I_stricmp(name, "startSingleplayer") == 0) {
++#ifdef COD2_DOWNSTREAM_WASM
++        /* The retail menu launches a separate executable for the campaign. */
++        Dvar_SetStringByName("com_errorMessage", "This web version supports multiplayer only. The campaign requires the separate single-player game.");
++        Menus_OpenByName(uiInfo, "error_popmenu");
++#else
+         Cbuf_ExecuteText(2, "startSingleplayer\n");
++#endif
+         return;
+     }
+ 

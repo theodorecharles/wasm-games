@@ -1,0 +1,63 @@
+--- a/src/framework/async/MsgChannel.cpp
++++ b/src/framework/async/MsgChannel.cpp
+@@ -117,0 +118 @@
++	deferredBytes = 0;
+@@ -127,0 +129 @@
++	deferredBytes = 0;
+@@ -233,0 +236,6 @@
++	}
++
++	// Promote only after consuming the ACK. A cumulative ACK must never
++	// discard a message that has yet to receive a sequence number.
++	if ( deferredBytes ) {
++		PromoteReliableMessages();
+@@ -552,0 +561,26 @@
++// Keep the normal send path for small updates. One larger complete record
++// can travel alone. idMsgQueue prepends a two-byte size and four-byte ID.
++bool idMsgChannel::ReliableFits( int size ) const {
++	const int used = reliableSend.GetTotalSize();
++	return used == 0 || used + 6 + size <= RELIABLE_WINDOW;
++}
++
++void idMsgChannel::PromoteReliableMessages() {
++	int consumed = 0;
++	while ( consumed < deferredBytes ) {
++		const byte *record = deferredReliable + consumed;
++		const int size = record[0] | ( record[1] << 8 );
++		if ( !ReliableFits( size ) ) {
++			break;
++		}
++		if ( !reliableSend.Add( record + 2, size, true ) ) {
++			break;
++		}
++		consumed += 2 + size;
++	}
++	if ( consumed ) {
++		deferredBytes -= consumed;
++		memmove( deferredReliable, deferredReliable + consumed, deferredBytes );
++	}
++}
++
+@@ -570 +604,19 @@
+-	result = reliableSend.Add( msg.GetData(), msg.GetSize(), true );
++	const int size = msg.GetSize();
++	// Six bytes per sequenced record, eight for the channel and nine for
++	// a server ping. Reject any record that could never be transmitted.
++	if ( size <= 0 || size > MAX_MESSAGE_SIZE - 6 - 8 - 9 ) {
++		return false;
++	}
++	if ( deferredBytes || !ReliableFits( size ) ) {
++		if ( size + 2 > (int)sizeof( deferredReliable ) - deferredBytes ) {
++			common->Warning( "idMsgChannel: reliable backlog exhausted" );
++			return false;
++		}
++		byte *record = deferredReliable + deferredBytes;
++		record[0] = (byte)size;
++		record[1] = (byte)( size >> 8 );
++		memcpy( record + 2, msg.GetData(), size );
++		deferredBytes += 2 + size;
++		return true;
++	}
++	result = reliableSend.Add( msg.GetData(), size, true );
+@@ -599,0 +652 @@
++	deferredBytes = 0;

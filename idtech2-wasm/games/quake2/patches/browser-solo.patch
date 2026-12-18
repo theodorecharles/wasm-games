@@ -1,0 +1,94 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -808,40 +808,62 @@
+ 	target_include_directories(web_gles3 PRIVATE
+ 		${CMAKE_SOURCE_DIR}/src/client/refresh/gl3/glad-gles3/include)
+ 
+-	add_executable(quake2
++	add_library(web_client OBJECT
+ 		${Client-Source}
+ 		${Client-SDL-Source}
+ 		${Client-Header}
+ 		${Platform-Specific-Source}
+-		${Backends-Generic-Source}
+-		$<TARGET_OBJECTS:web_game>
+-		$<TARGET_OBJECTS:web_gles3>)
++		${Backends-Generic-Source})
++	target_compile_definitions(web_client PRIVATE YQ2_WEB=1)
+ 
+-	target_compile_definitions(quake2 PRIVATE
+-		YQ2_WEB=1)
+-	target_link_libraries(quake2 ${yquake2LinkerFlags})
+-	target_link_options(quake2 PRIVATE
+-		"-sUSE_SDL=2"
+-		"-sMIN_WEBGL_VERSION=2"
+-		"-sMAX_WEBGL_VERSION=2"
+-		"-sFULL_ES3=1"
+-		"-sALLOW_MEMORY_GROWTH=1"
+-		"-sINITIAL_MEMORY=268435456"
+-		"-sMAXIMUM_MEMORY=2147483648"
+-		"-sSTACK_SIZE=8388608"
+-		"-sFORCE_FILESYSTEM=1"
+-		"-sEXIT_RUNTIME=0"
+-		"-sMODULARIZE=1"
+-		"-sEXPORT_NAME=createQuake2Module"
+-		"-sENVIRONMENT=web"
+-		"-sEXPORTED_FUNCTIONS=['_main','_malloc','_free']"
+-		"-sEXPORTED_RUNTIME_METHODS=['FS','callMain']"
+-		"-lidbfs.js"
+-		"--pre-js=${CMAKE_SOURCE_DIR}/web/pre.js")
+-	set_target_properties(quake2 PROPERTIES
+-		SUFFIX ".js"
+-		LINK_DEPENDS "${CMAKE_SOURCE_DIR}/web/pre.js"
+-		RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/release)
++	function(link_web_quake2 target module factory)
++		add_executable(${target}
++			$<TARGET_OBJECTS:web_client>
++			$<TARGET_OBJECTS:${module}>
++			$<TARGET_OBJECTS:web_gles3>)
++		target_link_libraries(${target} ${yquake2LinkerFlags})
++		target_link_options(${target} PRIVATE
++			"-sUSE_SDL=2"
++			"-sMIN_WEBGL_VERSION=2"
++			"-sMAX_WEBGL_VERSION=2"
++			"-sFULL_ES3=1"
++			"-sALLOW_MEMORY_GROWTH=1"
++			"-sINITIAL_MEMORY=268435456"
++			"-sMAXIMUM_MEMORY=2147483648"
++			"-sSTACK_SIZE=8388608"
++			"-sFORCE_FILESYSTEM=1"
++			"-sEXIT_RUNTIME=0"
++			"-sMODULARIZE=1"
++			"-sEXPORT_NAME=${factory}"
++			"-sENVIRONMENT=web"
++			"-sEXPORTED_FUNCTIONS=['_main','_malloc','_free']"
++			"-sEXPORTED_RUNTIME_METHODS=['FS','callMain']"
++			"-lidbfs.js"
++			"--pre-js=${CMAKE_SOURCE_DIR}/web/pre.js")
++		set_target_properties(${target} PROPERTIES
++			SUFFIX ".js"
++			LINK_DEPENDS "${CMAKE_SOURCE_DIR}/web/pre.js"
++			RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/release)
++	endfunction()
++	link_web_quake2(quake2 web_game createQuake2Module)
++
++	# Mission packs provide independent game APIs and save formats. Keep the
++	# original client and renderer while linking one static game per loader.
++	if(IDTECH2_PACK_ROOT)
++		foreach(pack IN ITEMS xatrix rogue)
++			set(pack_src "${IDTECH2_PACK_ROOT}/${pack}/src")
++			if(NOT EXISTS "${pack_src}/savegame/savegame.c")
++				message(FATAL_ERROR "Missing ${pack} game sources")
++			endif()
++			file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${pack_src}/*.c")
++			list(FILTER sources EXCLUDE REGEX "/src/shared/")
++			add_library(web_${pack} OBJECT ${sources})
++			target_compile_definitions(web_${pack} PRIVATE
++				maxclients=game_maxclients dedicated=game_dedicated
++				Sys_Error=game_Sys_Error Com_Printf=game_Com_Printf)
++			link_web_quake2(quake2-${pack} web_${pack} createQuake2_${pack})
++		endforeach()
++	endif()
+ 	configure_file(web/game-adapter.js ${CMAKE_BINARY_DIR}/release/game-adapter.js COPYONLY)
+ 	configure_file(stuff/icon/Quake2.ico ${CMAKE_BINARY_DIR}/release/quake2.ico COPYONLY)
+ elseif(${CMAKE_SYSTEM_NAME} MATCHES "Windows")

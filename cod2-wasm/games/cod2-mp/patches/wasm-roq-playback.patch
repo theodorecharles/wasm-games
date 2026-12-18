@@ -1,0 +1,461 @@
+diff --git a/src/Mac/Main/mac_main.c b/src/Mac/Main/mac_main.c
+index 5c6f404..77e145e 100644
+--- a/src/Mac/Main/mac_main.c
++++ b/src/Mac/Main/mac_main.c
+@@ -270,7 +270,8 @@ static void Sys_WebFrame(void)
+     extern void Cod2_FrameCompleted(int state);
+     Cod2_FrameBegin();
+     Com_Frame();
+-    Cod2_FrameCompleted(clientConnections[0].state == CA_ACTIVE && !CL_GetKeyCatchers());
++    Cod2_FrameCompleted(clientConnections[0].state == CA_CINEMATIC ? 2 :
++                        clientConnections[0].state == CA_ACTIVE && !CL_GetKeyCatchers());
+ }
+ #endif
+ 
+diff --git a/src/PC/gfx_d3d/rb_backend.c b/src/PC/gfx_d3d/rb_backend.c
+index 06002c1..e009d58 100644
+--- a/src/PC/gfx_d3d/rb_backend.c
++++ b/src/PC/gfx_d3d/rb_backend.c
+@@ -847,6 +847,12 @@ static void RB_StretchRawCmd(GfxRenderCommandExecState *execState)
+     int cols = ((GfxCmdStretchRaw *)cmd)->cols;
+     int rows = ((GfxCmdStretchRaw *)cmd)->rows;
+     byte *data = ((GfxCmdStretchRaw *)cmd)->data;
++#ifdef COD2_DOWNSTREAM_WASM
++    /* This Mac D3D layer does not implement StretchRect. Submit the actual
++       decoded RGBA buffer to the worker at the same render-command slot. */
++    extern void Cod2_StretchRaw(int, int, int, int, int, int, const byte *, int);
++    Cod2_StretchRaw(x, y, w, h, cols, rows, data, ((GfxCmdStretchRaw *)cmd)->dirty);
++#else
+     void *rawTexture = NULL;
+     void *device;
+     void **devVtable;
+@@ -910,6 +916,7 @@ static void RB_StretchRawCmd(GfxRenderCommandExecState *execState)
+         ((ULONG (*)(void *))(*(void ***)surface)[0x08 / 4])(surface);
+         ((ULONG (*)(void *))(*(void ***)rawTexture)[0x08 / 4])(rawTexture);
+     }
++#endif
+ 
+     cmd = (byte *)execState->cmd;
+     execState->cmd = (const void *)(cmd + ((const GfxCmdHeader *)cmd)->byteCount);
+diff --git a/src/PC/win32/cinematics.c b/src/PC/win32/cinematics.c
+index c382bf2..2703ae9 100644
+--- a/src/PC/win32/cinematics.c
++++ b/src/PC/win32/cinematics.c
+@@ -69,6 +69,12 @@ static qboolean ROQ_SoundEnabled(void)
+     return sndGlob != NULL && *sndGlob != 0;
+ }
+ 
++static inline byte RoQ_Channel(long value)
++{
++    value >>= 6;
++    return value < 0 ? 0 : value > 255 ? 255 : (byte)value;
++}
++
+ static inline void RoQ_VQ2To4RGBA(unsigned int **a, unsigned int **b, unsigned int **c, unsigned int **d)
+ {
+     unsigned int *ap = *a;
+@@ -179,7 +185,9 @@ static void RoQShutdown(void)
+     void (*rendererCallback)(void);
+ 
+     h = currentHandle;
+-    if (cinTable[h].buf && cinTable[h].status != FMV_IDLE) {
++    if ((unsigned int)h < 16 && cinTable[h].status != FMV_IDLE) {
++        fprintf(stderr, "[cod2-stage] Closing %s after %ld frames\n",
++                cinTable[h].fileName, cinTable[h].numQuads);
+         Com_DPrintf("finished cinematic\n");
+         cinTable[currentHandle].status = FMV_IDLE;
+ 
+@@ -238,7 +246,7 @@ e_status ROQ_StopCinematicFromHandle(int handle)
+     }
+     currentHandle = handle;
+     Com_DPrintf("trFMV::stop(), closing %s\n", cinTable[currentHandle].fileName);
+-    if (!cinTable[currentHandle].buf) {
++    if (!cinTable[currentHandle].iFile) {
+         return FMV_EOF;
+     }
+     if (cinTable[currentHandle].alterGameState) {
+@@ -595,6 +603,7 @@ int ROQ_PlayCinematic(const char *arg, int x, int y, int w, int h, int systemBit
+     cin.currentHandle = -1;
+     handle = CIN_findHandle();
+     currentHandle = handle;
++    memset(&cinTable[handle], 0, sizeof(cin_cache));
+ 
+     strcpy(cinTable[handle].fileName, name);
+     cinTable[handle].ROQSize = 0;
+@@ -663,12 +672,14 @@ int ROQ_PlayCinematic(const char *arg, int x, int y, int w, int h, int systemBit
+         }
+     }
+ 
+-    FS_Read(cin.file, 16, cinTable[handle].iFile);
++    int headerBytes = FS_Read(cin.file, 16, cinTable[handle].iFile);
+ 
+     id = cin.file[0] | (cin.file[1] << 8);
+-    if (id != 0x1084) {
++    if (headerBytes != 16 || id != 0x1084) {
+         Com_DPrintf("trFMV::play(), invalid RoQ ID\n");
+-        RoQShutdown();
++        FS_FCloseFile(cinTable[handle].iFile);
++        memset(&cinTable[handle], 0, sizeof(cin_cache));
++        currentHandle = -1;
+         return -1;
+     }
+ 
+@@ -678,7 +689,7 @@ int ROQ_PlayCinematic(const char *arg, int x, int y, int w, int h, int systemBit
+         cinTable[currentHandle].startTime = t;
+         cinTable[currentHandle].lastTime = t;
+         cinTable[currentHandle].lastFrameTime = t;
+-        cinTable[currentHandle].RoQPlayed = 24;
++        cinTable[currentHandle].RoQPlayed = 16;
+ 
+         fps = cin.file[6] | (cin.file[7] << 8);
+         if (fps == 0)
+@@ -693,7 +704,9 @@ int ROQ_PlayCinematic(const char *arg, int x, int y, int w, int h, int systemBit
+     }
+ 
+     Sys_BeginStreamedFile(cinTable[currentHandle].iFile, 0x10000);
+-    cinTable[currentHandle].letterBox = 1;
++    cin.currentHandle = currentHandle;
++    cinTable[currentHandle].status = FMV_PLAY;
++    fprintf(stderr, "[cod2-stage] Opening %s at %d fps\n", name, fps);
+ 
+     Com_DPrintf("trFMV::play(), playing %s\n", arg);
+ 
+@@ -817,7 +830,7 @@ static void RoQReset(void)
+         cinTable[currentHandle].startTime = t;
+         cinTable[currentHandle].lastTime = t;
+         cinTable[currentHandle].lastFrameTime = t;
+-        cinTable[currentHandle].RoQPlayed = 0x18;
++        cinTable[currentHandle].RoQPlayed = 16;
+ 
+         fps = cin.file[6] | (cin.file[7] << 8);
+         if (fps == 0) {
+@@ -847,7 +860,7 @@ void ROQ_CloseAllVideos(void)
+         }
+         currentHandle = i;
+         Com_DPrintf("trFMV::stop(), closing %s\n", cinTable[currentHandle].fileName);
+-        if (!cinTable[currentHandle].buf) {
++        if (!cinTable[currentHandle].iFile) {
+             continue;
+         }
+         if (!cinTable[currentHandle].alterGameState || *ROQ_ConnectionState() == CA_CINEMATIC) {
+@@ -866,7 +879,7 @@ void ROQ_StopCinematic(void)
+         if (cinTable[h].status != FMV_EOF) {
+             currentHandle = h;
+             Com_DPrintf("trFMV::stop(), closing %s\n", cinTable[currentHandle].fileName);
+-            if (cinTable[currentHandle].buf) {
++            if (cinTable[currentHandle].iFile) {
+                 if (!cinTable[currentHandle].alterGameState || *ROQ_ConnectionState() == CA_CINEMATIC) {
+                     cinTable[currentHandle].status = FMV_EOF;
+                     RoQShutdown();
+@@ -883,11 +896,11 @@ extern void Com_Memcpy(void *dest, const void *src, int count);
+ e_status ROQ_RunCinematicFromHandle(int handle)
+ {
+     unsigned int thisTime;
+-    unsigned int start;
++    int chunksRemaining = 64;
+     int h;
+     unsigned int numFrames;
+     byte *framedata;
+-    short samplesBuf[16384];
++    static short samplesBuf[sizeof(cin.file)];
+ 
+     if ((unsigned int)handle > 0xf || cinTable[handle].status == FMV_EOF) {
+         return FMV_EOF;
+@@ -937,63 +950,45 @@ e_status ROQ_RunCinematicFromHandle(int handle)
+     }
+ 
+     handle = currentHandle;
+-    if (cinTable[handle].sound && ROQ_SoundEnabled()) {
+-        numFrames = 0;
+-    } else {
+-        numFrames = (unsigned int)((unsigned int)(thisTime - cinTable[handle].startTime) * (unsigned int)cinTable[handle].roqFPS) / 1000;
+-    }
+-    h = currentHandle;
+-
+-    if ((long int)numFrames <= cinTable[h].tfps) {
+-        if ((thisTime - cinTable[h].lastFrameTime) * (unsigned int)cinTable[h].roqFPS > 4000) {
+-            cinTable[h].status = FMV_EOF;
+-        }
+-        goto frame_done;
+-    }
++    /* The worker has no synchronous audio cursor. Tick video on the engine
++       clock, including silent passages, and yield between bounded batches. */
++    numFrames = 1 + (unsigned int)(((unsigned long long)(thisTime - cinTable[h].startTime)
++                                  * cinTable[h].roqFPS) / 1000);
++    if (numFrames > (unsigned int)(cinTable[h].numQuads + 2))
++        numFrames = cinTable[h].numQuads + 2;
+     cinTable[h].tfps = numFrames;
+-    cinTable[h].lastFrameTime = thisTime;
+-
+-    h = currentHandle;
+-    start = cinTable[h].startTime;
+ 
+ frame_loop:
+     h = currentHandle;
+-    if (cinTable[h].tfps == cinTable[h].numQuads) {
++    if (cinTable[h].numQuads >= cinTable[h].tfps ||
++        cinTable[h].status != FMV_PLAY || chunksRemaining-- <= 0)
+         goto frame_done_time;
+-    }
+ 
+-    if (cinTable[h].status != FMV_PLAY) {
+-        goto frame_done_time;
+-    }
+-
+-    if (handle < 0) {
+-        goto after_parse;
+-    }
+-
+-    Sys_StreamedRead(cin.file, cinTable[h].RoQFrameSize + 8, 1, cinTable[h].iFile);
+-    h = currentHandle;
+-
+-    if (cinTable[h].RoQPlayed >= cinTable[h].ROQSize) {
+-        if (cinTable[h].holdAtEnd) {
+-            cinTable[h].status = FMV_EOF;
+-            handle = currentHandle;
+-            goto after_parse;
+-        }
+-        if (cinTable[h].looping) {
++    /* Header for this packet was read with the preceding payload. A final
++       packet has no following header and must still reach the screen. */
++    long left = cinTable[h].ROQSize - cinTable[h].RoQPlayed;
++    unsigned int bytes = cinTable[h].RoQFrameSize;
++    if (left == 0) {
++        if (cinTable[h].holdAtEnd)
++            goto frame_done_time;
++        if (cinTable[h].looping)
+             RoQReset();
+-            h = currentHandle;
+-            handle = h;
+-            goto after_parse;
+-        } else {
++        else
+             cinTable[h].status = FMV_EOF;
+-            handle = currentHandle;
+-            goto after_parse;
+-        }
++        goto frame_done_time;
++    }
++    unsigned int header = left > (long)bytes ? 8 : 0;
++    if (left < 0 || bytes > sizeof(cin.file) - header ||
++        bytes + header > (unsigned long)left ||
++        Sys_StreamedRead(cin.file, bytes + header, 1, cinTable[h].iFile) != (int)(bytes + header)) {
++        fprintf(stderr, "[cod2-stage] Invalid or truncated packet in %s at %ld\n",
++                cinTable[h].fileName, cinTable[h].RoQPlayed);
++        cinTable[h].status = FMV_EOF;
++        goto frame_done_time;
+     }
+ 
+     framedata = cin.file;
+ 
+-parse_roq:
+     h = currentHandle;
+     {
+         unsigned int roqId = cinTable[h].roq_id;
+@@ -1015,8 +1010,7 @@ parse_roq:
+                     short accum = roqFlags;
+                     for (j = 0; j < frameSize; j++) {
+                         accum += cin.sqrTable[framedata[j]];
+-                        samplesBuf[j * 2 + 1] = accum;
+-                        samplesBuf[j * 2] = accum;
++                        samplesBuf[j] = accum;
+                     }
+                 }
+                 SND_RawSamples(frameSize, 0x5622, 2, 1, (byte *)samplesBuf);
+@@ -1029,6 +1023,10 @@ parse_roq:
+ 
+         case 0x1021:
+         {
++            if (bytes & 1) {
++                cinTable[h].status = FMV_EOF;
++                goto frame_done_time;
++            }
+             if (!cinTable[h].silent) {
+                 unsigned int frameSize = cinTable[h].RoQFrameSize;
+                 unsigned short roqFlags = (unsigned short)cinTable[h].roq_flags;
+@@ -1054,6 +1052,10 @@ parse_roq:
+ 
+         case 0x1011:
+         {
++            if (cinTable[h].numQuads < 0 || bytes < 2) {
++                cinTable[h].status = FMV_EOF;
++                goto frame_done_time;
++            }
+ 
+             {
+                 void (*rendererCb)(void) = ((refexport_t *)(void *)imp_re)->SyncRenderThread;
+@@ -1089,6 +1091,9 @@ parse_roq:
+             }
+ 
+             cinTable[h].numQuads++;
++            if (cinTable[h].numQuads == 1)
++                fprintf(stderr, "[cod2-stage] Decoded %s at %dx%d\n", cinTable[h].fileName,
++                        cinTable[h].CIN_WIDTH, cinTable[h].CIN_HEIGHT);
+             cinTable[h].dirty = 1;
+             handle = currentHandle;
+             goto do_packet_advance;
+@@ -1098,9 +1103,19 @@ parse_roq:
+         {
+             if (cinTable[h].numQuads == -1) {
+ 
++                if (bytes < 8) {
++                    cinTable[h].status = FMV_EOF;
++                    goto frame_done_time;
++                }
+                 if (h >= 0) {
+                     cinTable[h].xsize = framedata[0] | (framedata[1] << 8);
+                     cinTable[h].ysize = framedata[2] | (framedata[3] << 8);
++                    if (!cinTable[h].xsize || !cinTable[h].ysize ||
++                        (cinTable[h].xsize | cinTable[h].ysize) & 15 ||
++                        cinTable[h].xsize * cinTable[h].ysize > sizeof(cin.linbuf) / 8) {
++                        cinTable[h].status = FMV_EOF;
++                        goto frame_done_time;
++                    }
+                     cinTable[h].maxsize = framedata[4] | (framedata[5] << 8);
+                     cinTable[h].minsize = framedata[6] | (framedata[7] << 8);
+                     cinTable[h].CIN_HEIGHT = cinTable[h].ysize;
+@@ -1155,6 +1170,7 @@ parse_roq:
+                 h = currentHandle;
+                 cinTable[h].lastTime = thisTime;
+                 cinTable[h].startTime = thisTime;
++                cinTable[h].tfps = 1;
+             }
+             handle = currentHandle;
+             {
+@@ -1179,10 +1195,14 @@ parse_roq:
+                 numY = roqFlags >> 8;
+             }
+             numCb = roqFlags & 0xff;
+-            if (numCb == 0) {
++            if (roqFlags == 0) {
+                 numCb = 256;
+             }
+             numCb *= 2;
++            if (6 * numY + 2 * numCb > bytes) {
++                cinTable[h].status = FMV_EOF;
++                goto frame_done_time;
++            }
+ 
+             if (cinTable[h].half) {
+ 
+@@ -1257,34 +1277,15 @@ parse_roq:
+                             unsigned char crv = *input++;
+ 
+                             {
+-                                byte c0 = (byte)(ROQ_YY_tab[y0] + ROQ_UB_tab[cbv]);
+-                                byte c1 = (byte)(ROQ_YY_tab[y0] + ROQ_UG_tab[cbv] + ROQ_VG_tab[crv]);
+-                                byte c2 = (byte)(ROQ_YY_tab[y0] + ROQ_VR_tab[crv]);
+-                                byte c3 = (byte)(ROQ_YY_tab[y1] + ROQ_UB_tab[cbv]);
+-                                byte c4 = (byte)(ROQ_YY_tab[y1] + ROQ_UG_tab[cbv] + ROQ_VG_tab[crv]);
+-                                byte c5 = (byte)(ROQ_YY_tab[y1] + ROQ_VR_tab[crv]);
+-                                byte c6 = (byte)(ROQ_YY_tab[y2] + ROQ_UB_tab[cbv]);
+-                                byte c7 = (byte)(ROQ_YY_tab[y2] + ROQ_UG_tab[cbv] + ROQ_VG_tab[crv]);
+-                                byte c8 = (byte)(ROQ_YY_tab[y2] + ROQ_VR_tab[crv]);
+-                                byte c9 = (byte)(ROQ_YY_tab[y3] + ROQ_UB_tab[cbv]);
+-                                byte ca = (byte)(ROQ_YY_tab[y3] + ROQ_UG_tab[cbv] + ROQ_VG_tab[crv]);
+-                                byte cb2 = (byte)(ROQ_YY_tab[y3] + ROQ_VR_tab[crv]);
+-                                ((byte *)vq2p)[0] = c0;
+-                                ((byte *)vq2p)[1] = c1;
+-                                ((byte *)vq2p)[2] = c2;
+-                                ((byte *)vq2p)[3] = 255;
+-                                ((byte *)vq2p)[4] = c3;
+-                                ((byte *)vq2p)[5] = c4;
+-                                ((byte *)vq2p)[6] = c5;
+-                                ((byte *)vq2p)[7] = 255;
+-                                ((byte *)vq2p)[8] = c6;
+-                                ((byte *)vq2p)[9] = c7;
+-                                ((byte *)vq2p)[10] = c8;
+-                                ((byte *)vq2p)[11] = 255;
+-                                ((byte *)vq2p)[12] = c9;
+-                                ((byte *)vq2p)[13] = ca;
+-                                ((byte *)vq2p)[14] = cb2;
+-                                ((byte *)vq2p)[15] = 255;
++                                byte y[4] = {y0, y1, y2, y3};
++                                byte *rgba = (byte *)vq2p;
++                                for (int p = 0; p < 4; p++) {
++                                    long luma = ROQ_YY_tab[y[p]];
++                                    *rgba++ = RoQ_Channel(luma + ROQ_VR_tab[crv]);
++                                    *rgba++ = RoQ_Channel(luma + ROQ_UG_tab[cbv] + ROQ_VG_tab[crv]);
++                                    *rgba++ = RoQ_Channel(luma + ROQ_UB_tab[cbv]);
++                                    *rgba++ = 255;
++                                }
+                             }
+                             vq2p += 8;
+                         }
+@@ -1339,8 +1340,8 @@ parse_roq:
+ 
+ do_packet_advance:
+     h = currentHandle;
+-    cinTable[h].RoQPlayed += cinTable[h].RoQFrameSize + 8;
+-    if (cinTable[h].status != FMV_EOF) {
++    cinTable[h].RoQPlayed += bytes + header;
++    if (header && cinTable[h].status != FMV_EOF) {
+         byte *nextHeader = framedata + cinTable[h].RoQFrameSize;
+         cinTable[h].roq_id = nextHeader[0] | (nextHeader[1] << 8);
+         cinTable[h].RoQFrameSize = nextHeader[2] | (nextHeader[3] << 8) | (nextHeader[4] << 16);
+@@ -1348,25 +1349,7 @@ do_packet_advance:
+         cinTable[h].roqF0 = (signed char)nextHeader[7];
+         cinTable[h].roqF1 = (signed char)nextHeader[6];
+     }
+-    handle = h;
+-
+-after_parse:
+-    h = handle;
+-    if (cinTable[h].startTime != start) {
+-        thisTime = CL_ScaledMilliseconds();
+-        h = currentHandle;
+-        numFrames = (unsigned int)((unsigned int)(thisTime - cinTable[h].startTime) * (unsigned int)cinTable[h].roqFPS) / 1000;
+-        cinTable[h].tfps = numFrames;
+-        start = cinTable[h].startTime;
+-        h = currentHandle;
+-        if (cinTable[h].tfps != cinTable[h].numQuads) {
+-            if (cinTable[h].status == FMV_PLAY) {
+-                goto frame_loop;
+-            }
+-        }
+-    } else {
+-        h = currentHandle;
+-    }
++    goto frame_loop;
+ 
+ frame_done_time:
+     cinTable[h].lastTime = thisTime;
+@@ -1376,11 +1359,9 @@ frame_done_time:
+     }
+ 
+     if (cinTable[h].status == FMV_EOF) {
+-
++        RoQShutdown();
++        return FMV_EOF;
+     }
+-
+-frame_done:
+-    h = currentHandle;
+     return cinTable[h].status;
+ }
+ 
+@@ -1409,7 +1390,7 @@ void ROQ_PlayCinematic_f(void)
+             if (cinTable[h].status != FMV_EOF) {
+                 currentHandle = h;
+                 Com_DPrintf("trFMV::stop(), closing %s\n", cinTable[currentHandle].fileName);
+-                if (cinTable[currentHandle].buf) {
++                if (cinTable[currentHandle].iFile) {
+                     if (!cinTable[currentHandle].alterGameState || *ROQ_ConnectionState() == CA_CINEMATIC) {
+                         cinTable[currentHandle].status = FMV_EOF;
+                         RoQShutdown();
+@@ -1453,13 +1434,7 @@ void ROQ_PlayCinematic_f(void)
+     if (CL_handle >= 0) {
+         SND_StopSounds(0);
+         SND_FadeAllSounds(1.0f, 0);
+-        do {
+-            if ((unsigned int)CL_handle <= 0xf) {
+-                ROQ_RunCinematicFromHandle(CL_handle);
+-            }
+-            if (cinTable[currentHandle].buf) {
+-                break;
+-            }
+-        } while (cinTable[currentHandle].status == FMV_PLAY);
++        /* Never spin in Com_Init waiting for cls.realtime to advance. */
++        ROQ_RunCinematicFromHandle(CL_handle);
+     }
+ }

@@ -1,0 +1,71 @@
+diff --git i/src/PC/script/scr_variable.c w/src/PC/script/scr_variable.c
+index 85cd692..9420004 100644
+--- i/src/PC/script/scr_variable.c
++++ w/src/PC/script/scr_variable.c
+@@ -1709,7 +1709,7 @@ static void __attribute_regparm__(2)
+             unsigned int entryNextSiblingIndex = entryValue->nextSibling;
+             unsigned int swapPrevIndex = swapEntry->hash.u.prev;
+             unsigned int swapNextSiblingIndex = swapValue->nextSibling;
+-            unsigned int entryHash = *(unsigned int *)&entry->hash;
++            unsigned int entryHash;
+ 
+             swapValue->w.status = (swapValue->w.status & ~SCRVL_VAR_ALLOCATED) | SCRVL_VAR_HASH;
+ 
+@@ -1718,6 +1718,8 @@ static void __attribute_regparm__(2)
+             VG_PREV(entryNextSiblingIndex) = (unsigned short)swapIndex;
+             VG_NEXT_SIBLING(VG_ID(entryPrevIndex)) = (unsigned short)swapIndex;
+ 
++            /* Read entry->hash after sibling prev updates in case swapEntry -> entry were adjacent. */
++            entryHash = *(unsigned int *)&entry->hash;
+             *(unsigned int *)&entry->hash = *(unsigned int *)&swapEntry->hash;
+             *(unsigned int *)&swapEntry->hash = entryHash;
+ 
+diff --git i/src/PC/script/scr_vm.c w/src/PC/script/scr_vm.c
+index 0d56e06..15da371 100644
+--- i/src/PC/script/scr_vm.c
++++ w/src/PC/script/scr_vm.c
+@@ -479,7 +479,7 @@ static unsigned int VM_CurrentFrameLocalCacheCount(void)
+     unsigned int *frameBase;
+ 
+     if (scrVmPub.function_count > 1) {
+-        for (frameIndex = 0; frameIndex + 1 < (unsigned int)scrVmPub.function_count; frameIndex++) {
++        for (frameIndex = 1; frameIndex < (unsigned int)scrVmPub.function_count; frameIndex++) {
+             previousFrameLocals += scrVmPub.function_frame_start[frameIndex].fs.localVarCount;
+         }
+     }
+@@ -7946,18 +7946,21 @@ static void VM_Resume(unsigned int timeId)
+             unsigned int frameLocalId = localId;
+ 
+             for (frameIndex = (unsigned int)scrVmPub.function_count; frameIndex > 0; frameIndex--) {
+-                function_frame_t *frame = &scrVmPub.function_frame_start[frameIndex - 1];
++                function_frame_t *frame = &scrVmPub.function_frame_start[frameIndex];
+                 frame->fs.localId = frameLocalId;
++                frame->fs.top = NULL;
++                frame->fs.startTop = NULL;
++                frame->topType = 0;
+                 frameLocalId = GetParentLocalId(frameLocalId);
+             }
+ 
+-            for (i = 0; i + 1 < (unsigned int)scrVmPub.function_count; i++) {
++            for (i = 1; i < (unsigned int)scrVmPub.function_count; i++) {
+                 function_frame_t *frame = &scrVmPub.function_frame_start[i];
+                 frame->fs.localVarCount = VM_RestoreLocalVarsFromSibling(frame->fs.localId);
+             }
+ 
+             localVarCount = VM_RestoreArchivedLocalVars(stackValue);
+-            scrVmPub.function_frame_start[scrVmPub.function_count - 1].fs.localVarCount = localVarCount;
++            scrVmPub.function_frame_start[scrVmPub.function_count].fs.localVarCount = localVarCount;
+         } else {
+             localVarCount = VM_RestoreArchivedLocalVars(stackValue);
+         }
+@@ -8079,6 +8082,10 @@ __attribute__((noinline)) unsigned int __attribute_regparm__(3)
+     ++scrVmPub.function_count;
+     ++scrVmPub.function_frame;
+     scrVmPub.function_frame->fs.localId = threadId;
++    scrVmPub.function_frame->fs.localVarCount = 0;
++    scrVmPub.function_frame->fs.top = NULL;
++    scrVmPub.function_frame->fs.startTop = NULL;
++    scrVmPub.function_frame->topType = 0;
+ 
+     startTop->type = 8;
+     scrVmPub.inparamcount = 0;

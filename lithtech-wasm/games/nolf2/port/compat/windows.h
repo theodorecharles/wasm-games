@@ -718,7 +718,7 @@ static inline HWND FindWindowA(LPCSTR, LPCSTR) { return NULL; }
 static inline HWND FindWindow(LPCSTR a, LPCSTR b) { return FindWindowA(a, b); }
 static inline BOOL ShowWindow(HWND, int) { return TRUE; }
 static inline BOOL DestroyWindow(HWND) { return TRUE; }
-static inline int ShowCursor(BOOL) { return 0; }
+int ShowCursor(BOOL show);
 #ifndef IMAGE_CURSOR
 #define IMAGE_CURSOR 2
 #define LR_DEFAULTCOLOR 0
@@ -781,21 +781,12 @@ unsigned WINAPI FormatMessageA(unsigned flags, const void *src, unsigned msgId, 
 unsigned WINAPI FormatMessage(unsigned flags, const void *src, unsigned msgId, unsigned lang,
 	char *buf, unsigned size, va_list *args);
 
-static inline DWORD GetPrivateProfileStringA(LPCSTR app, LPCSTR key, LPCSTR def,
-	LPSTR out, DWORD size, LPCSTR file)
-{
-	(void)app; (void)key; (void)file;
-	if (!out || size == 0) return 0;
-	const char *src = def ? def : "";
-	strncpy(out, src, size - 1);
-	out[size - 1] = 0;
-	return (DWORD)strlen(out);
-}
+DWORD GetPrivateProfileStringA(LPCSTR app, LPCSTR key, LPCSTR def, LPSTR out, DWORD size, LPCSTR file);
 static inline DWORD GetPrivateProfileString(LPCSTR a, LPCSTR k, LPCSTR d, LPSTR o, DWORD n, LPCSTR f)
 {
 	return GetPrivateProfileStringA(a, k, d, o, n, f);
 }
-static inline BOOL WritePrivateProfileStringA(LPCSTR, LPCSTR, LPCSTR, LPCSTR) { return TRUE; }
+BOOL WritePrivateProfileStringA(LPCSTR app, LPCSTR key, LPCSTR value, LPCSTR file);
 static inline BOOL WritePrivateProfileString(LPCSTR a, LPCSTR k, LPCSTR s, LPCSTR f)
 {
 	return WritePrivateProfileStringA(a, k, s, f);
@@ -1179,7 +1170,7 @@ static inline DWORD WaitForSingleObject(HANDLE h, DWORD ms)
 	if (h && *(int *)h) return WAIT_OBJECT_0;
 	return WAIT_TIMEOUT;
 }
-static inline HANDLE CreateThread(LPSECURITY_ATTRIBUTES, size_t, void *, void *, DWORD, unsigned long *)
+static inline HANDLE CreateThread(LPSECURITY_ATTRIBUTES, size_t, unsigned long (WINAPI *)(void *), void *, DWORD, unsigned long *)
 { return NULL; }
 static inline BOOL DeleteObject(HGDIOBJ obj) { free(obj); return TRUE; }
 static inline HRESULT CoCreateGuid(GUID *g)

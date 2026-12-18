@@ -1,176 +1,286 @@
-/* global WasmGameAdapter, WasmGameFramework */
+/* global WasmGameFramework */
 'use strict';
 
-const STATES = Object.freeze([
-  'launcher', 'menu', 'loading', 'gameplay', 'paused', 'debrief', 'crashed'
-]);
+(() => {
+  const states = ['launcher', 'menu', 'loading', 'gameplay', 'paused', 'debrief', 'crashed'];
+  const archiveNames = {
+    nolf:'NOLF.REZ', nolf2:'NOLF2.REZ', nolfgoty:'NOLFGOTY.REZ',
+    nolfu003:'nolfu003.rez', nolfcres003:'NOLFCRES003.REZ'
+  };
+  const asset = name => WasmGameFramework.publicUrl('/' + name);
+  const held = new Set();
+  let engine, ctx;
+  let savePtr = 0;
+  let padMove = 0, padButtons = 0;
+  let failed = false, pointerDown = false;
+  let previous, lastFrame;
+  let image, canvas2d;
+  let dirty = false, notice, latched = 0, padLatch = 0;
+  let targetFps = 60, nextFrame = 0;
+  const movement = ['KeyW','KeyS','KeyD','KeyA'];
 
-let module = null;
-let captureIntent = false;
-
-function createOwnerData() {
-  return WasmGameFramework.createOwnerDataSet({
-    namespace: 'nolf-wasm',
-    version: 'goty-1003-rez-v1',
-    validator: {
-      module: '/data-validator.mjs',
-      export: 'validateLithRez',
-      version: 'rezmgr-v1',
-      maxReadBytes: 256,
-      maxTotalReadBytes: 2048
-    },
-    files: [
-      { key: 'nolf', name: 'NOLF.REZ', path: 'NOLF.REZ', size: 618254258 },
-      { key: 'nolf2', name: 'NOLF2.REZ', path: 'NOLF2.REZ', size: 300703727 },
-      { key: 'nolfgoty', name: 'NOLFGOTY.REZ', path: 'NOLFGOTY.REZ', size: 170190784 },
-      { key: 'nolfu003', name: 'nolfu003.rez', path: 'nolfu003.rez', size: 18194503 },
-      { key: 'nolfcres003', name: 'NOLFCRES003.REZ', path: 'NOLFCRES003.REZ', size: 745674 }
-    ]
-  });
-}
-
-function nativeState() {
-  if (!module || typeof module._lith_host_state !== 'function') return 'launcher';
-  return STATES[module._lith_host_state()] || 'crashed';
-}
-
-function paint() {
-  if (!module || typeof module._lith_present !== 'function') return;
-  module._lith_present();
-  const ptr = module._lith_frame();
-  const srcW = module._lith_host_frame_width();
-  const srcH = module._lith_host_frame_height();
-  const canvas = document.querySelector('canvas');
-  if (!canvas || !ptr) return;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return;
-  const src = new ImageData(new Uint8ClampedArray(module.HEAPU8.subarray(ptr, ptr + srcW * srcH * 4)), srcW, srcH);
-  if (canvas.width === srcW && canvas.height === srcH) {
-    ctx.putImageData(src, 0, 0);
-    return;
+  function nativeState() {
+    if (failed) return 'crashed';
+    return engine ? (states[engine._lith_host_state()] || 'crashed') : 'launcher';
   }
-  const off = document.createElement('canvas');
-  off.width = srcW;
-  off.height = srcH;
-  off.getContext('2d').putImageData(src, 0, 0);
-  ctx.drawImage(off, 0, 0, canvas.width, canvas.height);
-}
 
-function loop() {
-  if (!module) return;
-  if (typeof module._lith_host_tick === 'function') module._lith_host_tick(1 / 60);
-  paint();
-  requestAnimationFrame(loop);
-}
+  function fail(reason) {
+    if (failed) return;
+    failed = true;
+    try { clearInput(); } catch (_) {}
+    const message = String(reason?.message || reason || 'The viewer stopped unexpectedly.').slice(0,320);
+    ctx.log(message);
+    ctx.setEngineState('crashed',{message});
+  }
 
-globalThis.WasmGameAdapter = Object.freeze({
-  async init(context) {
-    context.log('NOLF 1 host init');
-  },
-
-  async start(context) {
-    context.showLoading();
-    context.setLoading('Validating NOLF GOTY archives…', '', 8);
-    const prepared = await context.dataClient.load(createOwnerData(), {
-      onProgress(detail) {
-        const pct = 8 + Math.min(50, Number(detail && detail.percent) || 0) * 0.5;
-        context.setLoading('Validating NOLF GOTY archives…', detail && detail.file || '', pct);
-      }
-    });
-
-    const factoryMod = await import('/nolf-game.mjs');
-    const factory = factoryMod.default || factoryMod.createNolfGame;
-    module = await factory({ noInitialRun: true });
-    if (context.persistence) {
-      await context.persistence.attach(module.FS, {
-        root: context.persistence.root,
-        allowUnsupported: !module.FS?.filesystems?.IDBFS
-      });
-    }
-    try { module.FS.mkdir('/game'); } catch (_e) {}
-    for (const entry of prepared.entries || []) {
-      const name = entry.mountName || entry.name || entry.file && entry.file.name;
-      const data = entry.bytes || entry.data;
-      if (!name) continue;
-      if (data) module.FS.writeFile('/game/' + name.replace(/^.*\//, ''), data);
-    }
-    if (typeof context.framework?.mountOwnerFiles === 'function') {
-      await context.framework.mountOwnerFiles(module, prepared, { root: '/game' });
-    }
-
-    const dirPtr = module.stringToNewUTF8 ? module.stringToNewUTF8('/game') : 0;
-    const ok = module._lith_host_init(dirPtr || module._lith_start('/game'));
-    if (dirPtr) module._free(dirPtr);
-    if (!ok && !module._lith_start('/game')) {
-      throw new Error('NOLF host failed to initialize official archives');
-    }
-    const held = new Set();
-    const syncKeys = () => {
-      if (!module || typeof module._lith_host_set_controls !== 'function') return;
-      let flags = 0;
-      if (held.has('KeyW') || held.has('ArrowUp')) flags |= 1;
-      if (held.has('KeyS') || held.has('ArrowDown')) flags |= 2;
-      if (held.has('KeyD') || held.has('ArrowRight')) flags |= 4;
-      if (held.has('KeyA') || held.has('ArrowLeft')) flags |= 8;
-      if (held.has('ShiftLeft') || held.has('ShiftRight')) flags |= 512;
-      module._lith_host_set_controls(flags);
+  function guarded(callback) {
+    return (...args) => {
+      if (failed) return;
+      try { return callback(...args); } catch (error) { fail(error); }
     };
-    window.addEventListener('keydown', (event) => {
-      if (!module) return;
-      held.add(event.code);
-      const playing = nativeState() === 'gameplay';
-      if (!playing) {
-        if (event.code === 'ArrowUp' || event.code === 'KeyW') {
-          if (module._lith_host_menu_move) module._lith_host_menu_move(-1);
-        }
-        if (event.code === 'ArrowDown' || event.code === 'KeyS') {
-          if (module._lith_host_menu_move) module._lith_host_menu_move(1);
-        }
-        if (event.code === 'Space' || event.code === 'Enter') {
-          if (module._lith_host_confirm) module._lith_host_confirm();
-          else module._lith_host_new_game();
-        }
-      }
-      if (event.code === 'Escape' || event.code === 'Backspace') {
-        if (module._lith_host_back) module._lith_host_back();
-        if (playing) captureIntent = false;
-      }
-      syncKeys();
-    });
-    window.addEventListener('keyup', (event) => {
-      held.delete(event.code);
-      syncKeys();
-    });
-    context.showRuntime(nativeState());
-    requestAnimationFrame(loop);
-  },
-
-  readEngineState() {
-    return nativeState();
-  },
-
-  readCaptureIntent() {
-    return captureIntent;
-  },
-
-  pointerButton(detail) {
-    if (!module || !detail || !detail.down) return;
-    if (nativeState() === 'menu') {
-      if (module._lith_host_confirm) module._lith_host_confirm();
-      else module._lith_host_new_game();
-      if (nativeState() === 'gameplay') captureIntent = true;
-    }
-  },
-
-  pointerMove(detail) {
-    if (!module || !detail) return;
-    if (detail.captured && nativeState() === 'gameplay') {
-      module._lith_host_look(detail.movementX * 0.004, -detail.movementY * 0.004);
-    }
-  },
-
-  captureLost() {
-    captureIntent = false;
-    if (module && nativeState() === 'gameplay') module._lith_host_set_controls(0);
   }
-});
+
+  function preferencesChanged(values) {
+    targetFps = [30,60,120].includes(Number(values?.targetFps)) ? Number(values.targetFps) : 60;
+    nextFrame = 0;
+    engine?._lith_set_detail(values?.qualityProfile === 'fast' ? 1 : 0);
+    dirty = true;
+  }
+
+  function configureKeys(context) {
+    const doc = context.elements.form?.ownerDocument;
+    const settings = doc?.getElementById('advanced-settings');
+    if (!settings) return;
+    const storageKey = 'nolf-wasm.viewer.keys.v1';
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey));
+      if (Array.isArray(saved) && saved.length === 4 && new Set(saved).size === 4 &&
+          saved.every(key => /^Key[A-Z]$/.test(key))) movement.splice(0,4,...saved);
+    } catch (_) {}
+    const selects = ['Forward','Back','Right','Left'].map((label,index) => {
+      const row = doc.createElement('label');
+      row.textContent = label+' ';
+      const select = doc.createElement('select');
+      for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') select.add(new Option(letter,'Key'+letter));
+      select.value = movement[index];
+      select.addEventListener('change',() => {
+        const previous = movement.indexOf(select.value);
+        if (previous >= 0) selects[previous].value = movement[previous] = movement[index];
+        movement[index] = select.value;
+        try { localStorage.setItem(storageKey,JSON.stringify(movement)); }
+        catch (_) { context.setStatus('Keyboard settings apply to this session only.',true); }
+      });
+      row.appendChild(select);
+      settings.appendChild(row);
+      return select;
+    });
+  }
+
+  function clearInput() {
+    latched = padLatch = 0;
+    held.clear();
+    padMove = padButtons = 0;
+    pointerDown = false;
+    engine?._lith_host_set_controls(0);
+  }
+
+  function syncControls() {
+    if (nativeState() !== 'gameplay') return;
+    let flags = padMove | latched | padLatch;
+    for (const key of held) flags |= direction(key);
+    if (held.has('ShiftLeft') || held.has('ShiftRight')) flags |= 512;
+    engine._lith_host_set_controls(flags);
+  }
+
+  function direction(code) {
+    const index = movement.indexOf(code);
+    if (index >= 0) return 1 << index;
+    return {ArrowUp:1,ArrowDown:2,ArrowRight:4,ArrowLeft:8}[code] || 0;
+  }
+
+  async function flush() {
+    try { await ctx.persistence.save(); notice.clear(); }
+    catch (error) { notice.error(error,flush); }
+  }
+
+  function change(action, event) {
+    if (!engine || failed) return;
+    const serial = engine._lith_host_save_serial();
+    const errors = engine._lith_host_save_errors();
+    action();
+    dirty = true;
+    const state = nativeState();
+    if (state !== previous) {
+      const isGesture = event?.type === 'keydown' && !event.repeat;
+      previous = state;
+      held.clear();
+      latched = padLatch = padMove = 0;
+      engine._lith_host_set_controls(0);
+      ctx.setEngineState(state, state === 'gameplay' && isGesture ? {capture:true, event} : undefined);
+    }
+    if (serial !== engine._lith_host_save_serial()) {
+      ctx.persistence.markDirty();
+      void flush();
+    } else if (errors !== engine._lith_host_save_errors()) {
+      notice.error('The previous view was preserved.',guarded(() => change(() => engine._lith_host_save(savePtr))));
+    }
+  }
+
+  function keydown(event) {
+    if (!engine || failed || event.ctrlKey || event.metaKey || event.altKey ||
+        event.isComposing || event.target !== ctx.elements.canvas) return;
+    const playing = nativeState() === 'gameplay';
+    const code = event.code;
+    if (['Escape','Backspace','Enter','Space','F6','F9'].includes(code)) {
+      event.preventDefault();
+      if (event.repeat) return;
+      if (code === 'Escape' || code === 'Backspace') change(() => engine._lith_host_back(), event);
+      else if (code === 'F6') change(() => engine._lith_host_save(savePtr), event);
+      else if (code === 'F9') change(() => engine._lith_host_load(savePtr), event);
+      else if (!playing) change(() => engine._lith_host_confirm(), event);
+      return;
+    }
+    if (!direction(code) && code !== 'ShiftLeft' && code !== 'ShiftRight') return;
+    event.preventDefault();
+    if (playing) {
+      if (!held.has(code) && !event.repeat) latched |= direction(code);
+      held.add(code);
+      syncControls();
+    } else if (direction(code) === 1) change(() => engine._lith_host_menu_move(-1));
+    else if (direction(code) === 2) change(() => engine._lith_host_menu_move(1));
+  }
+
+  function controllerFrame({actions, deltaMs}) {
+    if (!engine || failed || !actions) return;
+    const playing = nativeState() === 'gameplay';
+    const bit = (key, position) => actions[key] > .25 ? 1 << position : 0;
+    const keys = bit('forward',0) | bit('backward',1) | bit('right',2) | bit('left',3) |
+      bit('jump',4) | bit('crouch',5) | bit('menu',6) | bit('sprint',9);
+    const edges = keys & ~padButtons;
+    padButtons = keys;
+    if (edges & 64 || !playing && (edges & 32)) change(() => engine._lith_host_back());
+    else if (playing) {
+      padLatch |= edges & 15;
+      padMove = keys & 527;
+      syncControls();
+      const rate = Math.min(50, Math.max(0, deltaMs || 0)) * .0025;
+      engine._lith_host_look((actions.lookX || 0)*rate, -(actions.lookY || 0)*rate);
+    } else if (edges & 16) change(() => engine._lith_host_confirm());
+    else if (edges & 3) change(() => engine._lith_host_menu_move(edges & 1 ? -1 : 1));
+  }
+
+  const frame = guarded(time => {
+    if (!engine) return;
+    if (time + 1 < nextFrame) { requestAnimationFrame(frame); return; }
+    const period = 1000/targetFps;
+    if (!nextFrame || time-nextFrame >= period) nextFrame = time;
+    nextFrame += period;
+    const elapsed = lastFrame === undefined ? 0 : Math.max(0, (time - lastFrame)/1000);
+    lastFrame = time;
+    if (nativeState() === 'gameplay') {
+      engine._lith_host_tick(elapsed);
+      if (elapsed && (latched || padLatch)) { latched = padLatch = 0; syncControls(); }
+      dirty = true;
+    }
+    if (dirty) {
+      engine._lith_present();
+      const ptr = engine._lith_frame();
+      image.data.set(engine.HEAPU8.subarray(ptr, ptr + image.data.length));
+      canvas2d.putImageData(image, 0, 0);
+      dirty = false;
+    }
+    requestAnimationFrame(frame);
+  });
+
+  async function start(context) {
+    ctx = context;
+    failed = false;
+    lastFrame = undefined;
+    ctx.showLoading();
+    ctx.setLoading('Checking the GOTY archives…', '', 10);
+    try {
+      const status = await ctx.dataClient.status();
+      const required = Object.keys(archiveNames).map(key => status.files.find(file => file.key === key));
+      if (!status.ready || required.some(file => !file?.valid))
+        throw new Error('Install the five required NOLF GOTY archives.');
+      const [{default:createGame},runtime] = await Promise.all([
+        import(asset('nolf-game.mjs')), import(asset('lith-browser.mjs'))
+      ]);
+      notice = runtime.saveNotice(ctx);
+      const module = await createGame({
+        noInitialRun:true, locateFile:asset, print:ctx.log, printErr:ctx.log,
+        onAbort:fail
+      });
+      ctx.setLoading('Indexing NOLF archives…', '', 60);
+      await runtime.mountArchives({module,ctx,files:required,status,archiveNames,asset,host:globalThis,limit:64});
+      await ctx.persistence.attach(module.FS,{
+        onError(error) { if (engine) notice.error(error,flush); },
+        onStatus(status) { if (status.lastSavedAt && !status.dirty && !status.lastError) notice.clear(); }
+      });
+      const dir = module.stringToNewUTF8('/game');
+      try {
+        if (!module._lith_host_init(dir)) throw new Error('NOLF could not read the GOTY mission data.');
+      } finally { module._free(dir); }
+      savePtr = module.stringToNewUTF8(ctx.persistence.root + '/explore.view');
+      module._lith_host_set_save_path(savePtr);
+      const canvas = ctx.elements.canvas;
+      canvas.width = module._lith_host_frame_width();
+      canvas.height = module._lith_host_frame_height();
+      canvas2d = canvas.getContext('2d', {alpha:false});
+      if (!canvas2d) throw new Error('NOLF needs a two-dimensional presentation canvas.');
+      image = canvas2d.createImageData(canvas.width,canvas.height);
+      engine = module;
+      preferencesChanged(ctx.preferences?.values?.());
+      dirty = true;
+      previous = nativeState();
+      ctx.showRuntime(previous);
+      canvas.focus();
+      requestAnimationFrame(frame);
+    } catch (error) {
+      engine = null;
+      failed = true;
+      ctx.persistence.discard?.();
+      throw error;
+    }
+  }
+
+  globalThis.WasmGameAdapter = Object.freeze({
+    init(context) {
+      configureKeys(context);
+      context.elements.canvas.addEventListener('keydown', guarded(keydown));
+      window.addEventListener('keyup', guarded(event => { if (held.delete(event.code)) syncControls(); }));
+      window.addEventListener('blur', guarded(clearInput));
+      window.addEventListener('pointercancel', () => { pointerDown = false; });
+    },
+    start,
+    readEngineState: nativeState,
+    readCaptureIntent: () => nativeState() === 'gameplay',
+    preferencesChanged: guarded(preferencesChanged),
+    pointerMove: guarded(detail => {
+      if (!engine || failed) return;
+      if (detail.captured && nativeState() === 'gameplay')
+        engine._lith_host_look(detail.movementX * .004, -detail.movementY * .004);
+      else if (detail.inside !== false && engine._lith_host_menu_point(detail.x,detail.y)) dirty = true;
+    }),
+    pointerButton: guarded(detail => {
+      if (!engine || failed || detail.button !== 0) return;
+      const hit = detail.inside !== false && engine._lith_host_menu_point(detail.x,detail.y);
+      if (detail.pressed) pointerDown = Boolean(hit);
+      else {
+        if (pointerDown && hit) change(() => engine._lith_host_confirm());
+        pointerDown = false;
+      }
+    }),
+    controllerFrame: guarded(controllerFrame),
+    controllerChanged: guarded(detail => {
+      if (detail.activeIndex == null || detail.selection === 'disabled') {
+        padLatch = padMove = padButtons = 0;
+        syncControls();
+      }
+    }),
+    captureLost: guarded(() => {
+      clearInput();
+      if (nativeState() === 'gameplay') change(() => engine._lith_host_back());
+    })
+  });
+})();

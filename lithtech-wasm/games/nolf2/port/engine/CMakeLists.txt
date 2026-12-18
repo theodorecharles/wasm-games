@@ -95,7 +95,9 @@ target_include_directories(Lib_UI PUBLIC
   ${RT}/client/src
 )
 target_compile_definitions(Lib_UI PRIVATE _LINUX __LINUX _FINAL _NOMFC)
-target_include_directories(Lib_UI PRIVATE /usr/include/freetype2 /usr/include/libpng16)
+if(NOT EMSCRIPTEN)
+  target_include_directories(Lib_UI PRIVATE /usr/include/freetype2 /usr/include/libpng16)
+endif()
 target_compile_options(Lib_UI PRIVATE ${LT_CXX_FLAGS}
   -include ${ENG_INC}/nolf2_engine_port.h
   -Wno-unused-variable -Wno-unused-function -Wno-sign-compare)
@@ -105,6 +107,7 @@ set(NOLF2_ENGINE_SOURCES
   linux_dsi.cpp
   sdl_input.cpp
   sdl_render.cpp
+  sdl_renderstyle.cpp
   sdl_drawprim.cpp
   sdl_sound.cpp
   engine_linux_stubs.cpp
@@ -273,10 +276,22 @@ set(NOLF2_ENGINE_SOURCES
   ${RT}/kernel/src/sys/linux/linuxperfcountermanager.cpp
 )
 
-add_executable(nolf2_engine ${NOLF2_ENGINE_SOURCES})
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(resource_dir "${LT}/NOLF2/ClientRes")
+set(table_generator "${CMAKE_CURRENT_SOURCE_DIR}/../cres/generate-table.py")
+set(string_table "${CMAKE_CURRENT_BINARY_DIR}/nolf2_resource_strings.inc")
+add_custom_command(OUTPUT "${string_table}"
+  COMMAND "${Python3_EXECUTABLE}" "${table_generator}" "${resource_dir}" "${string_table}"
+  DEPENDS "${table_generator}"
+          "${resource_dir}/Shared/ClientResShared.h" "${resource_dir}/Shared/Lang/EN/ClientResShared.rc"
+          "${resource_dir}/TO2/ClientRes.h" "${resource_dir}/TO2/Lang/EN/ClientRes.rc"
+  VERBATIM)
+add_executable(nolf2_engine ${NOLF2_ENGINE_SOURCES} "${string_table}")
+target_include_directories(nolf2_engine PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+set_source_files_properties(sdl_sound.cpp PROPERTIES COMPILE_OPTIONS "-std=gnu++11")
 set_target_properties(nolf2_engine PROPERTIES
   OUTPUT_NAME nolf2_engine
-  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../build-port"
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/dist"
 )
 
 target_include_directories(nolf2_engine PRIVATE
@@ -354,15 +369,38 @@ target_link_libraries(nolf2_engine PRIVATE
   Lib_Info
   Lib_ILTSound
   Lib_UI
-  ${SDL2_ROOT}/lib/libSDL2.so
-  GL
-  freetype
-  pthread
-  dl
   m
 )
 
-if(TARGET nolf2_object)
+if(EMSCRIPTEN)
+  # ObjectDLL's parser references stdin; the client never does. Keep that
+  # data symbol available for the module opened at mission start.
+  target_link_options(nolf2_engine PRIVATE "-Wl,--undefined=stdin")
+  set_target_properties(nolf2_engine PROPERTIES SUFFIX ".js")
+  find_program(NOLF2_NODE_EXECUTABLE node REQUIRED)
+  add_custom_command(TARGET nolf2_engine POST_BUILD
+    COMMAND "${NOLF2_NODE_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/fix-legacy-gl-signatures.mjs"
+      "$<TARGET_FILE:nolf2_engine>"
+    VERBATIM)
+
+  target_link_options(nolf2_engine PRIVATE
+    "-sUSE_SDL=2" "-sUSE_FREETYPE=1" "-sLEGACY_GL_EMULATION=1"
+    "-sMODULARIZE=1" "-sEXPORT_NAME=createNolf2Engine" "-sMAIN_MODULE=1"
+    "-sALLOW_MEMORY_GROWTH=1" "-sINITIAL_MEMORY=268435456"
+    "-sMAXIMUM_MEMORY=2147483648" "-sSTACK_SIZE=8388608"
+    "-sASSERTIONS=1" "-sFORCE_FILESYSTEM=1"
+    "-sEXPORTED_RUNTIME_METHODS=['FS','IDBFS','callMain','HEAPU8']" "-lidbfs.js"
+    "-sINVOKE_RUN=0" "-sEXIT_RUNTIME=0"
+    "--profiling-funcs" "--emit-symbol-map"
+    "-Wl,--allow-multiple-definition"
+  )
+else()
+  target_link_libraries(nolf2_engine PRIVATE
+    ${SDL2_ROOT}/lib/libSDL2.so GL freetype pthread dl)
+endif()
+
+if(TARGET nolf2_object AND NOT EMSCRIPTEN)
   target_link_libraries(nolf2_engine PRIVATE
     -Wl,--whole-archive nolf2_object -Wl,--no-whole-archive
   )
@@ -378,9 +416,11 @@ set_source_files_properties(
   PROPERTIES COMPILE_DEFINITIONS NO_PROFILE
 )
 
+if(NOT EMSCRIPTEN)
 target_link_options(nolf2_engine PRIVATE
   -pthread
   -rdynamic
   -Wl,--allow-multiple-definition
   "-Wl,-rpath,${SDL2_ROOT}/lib"
 )
+endif()

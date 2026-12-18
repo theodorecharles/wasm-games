@@ -36,13 +36,36 @@ apply_followup_patches() {
   apply_named_patch "$ETJS_UI_PATCH"
 }
 
+# The UI patch edits context used by the earlier client patches. Once it
+# lands, testing those patches individually in reverse gives false negatives.
+# Replay the complete stack against the pin in a disposable index instead.
+matches_complete_stack() (
+  scratch="$(mktemp -d)" || exit 1
+  trap 'find "$scratch" -depth -delete' EXIT
+  objects="$(git -C "$ETLEGACY_DIR" rev-parse --absolute-git-dir)" || exit 1
+  mkdir "$scratch/objects" || exit 1
+  export GIT_INDEX_FILE="$scratch/index"
+  export GIT_OBJECT_DIRECTORY="$scratch/objects"
+  export GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects/objects"
+  git -C "$ETLEGACY_DIR" read-tree "$UPSTREAM_REF" || exit 1
+  for patch in "$ETJS_PATCH" "$ETJS_MODES_PATCH" "$ETJS_ETH32_PATCH" "$ETJS_SLOT_PATCH" "$ETJS_UI_PATCH"; do
+    git -C "$ETLEGACY_DIR" apply --cached "$patch" || exit 1
+  done
+  # Limit the comparison to patch paths. Other developer edits and an
+  # intentionally sparse source checkout do not affect the engine delta.
+  git -C "$ETLEGACY_DIR" diff --cached --name-only --no-renames -z "$UPSTREAM_REF" > "$scratch/paths" || exit 1
+  test -s "$scratch/paths" && xargs -0 git -C "$ETLEGACY_DIR" diff --quiet -- < "$scratch/paths"
+)
+
 install_eth32nix() {
   for f in eth32nix.h eth32nix.c eth32nix_aim.c eth32nix_vis.c eth32nix_gui.c eth32nix_luts.h; do
     if [ ! -f "$ETH32_SRC/$f" ]; then
       echo "missing ETH32NIX source $ETH32_SRC/$f" >&2
       exit 1
     fi
-    install -m 0644 "$ETH32_SRC/$f" "$ETLEGACY_DIR/src/cgame/$f"
+    if ! cmp -s "$ETH32_SRC/$f" "$ETLEGACY_DIR/src/cgame/$f"; then
+      install -m 0644 "$ETH32_SRC/$f" "$ETLEGACY_DIR/src/cgame/$f"
+    fi
   done
 }
 
@@ -59,6 +82,13 @@ ACTUAL_REF="$(git -C "$ETLEGACY_DIR" rev-parse HEAD)"
 if [ "$ACTUAL_REF" != "$UPSTREAM_REF" ]; then
   echo "ET: Legacy is at $ACTUAL_REF; ETJS requires $UPSTREAM_REF" >&2
   exit 1
+fi
+
+if git -C "$ETLEGACY_DIR" apply --reverse --check "$ETJS_UI_PATCH" >/dev/null 2>&1 &&
+   matches_complete_stack; then
+  install_eth32nix
+  echo "ETJS engine patches are already applied at $ETLEGACY_DIR"
+  exit 0
 fi
 
 if git -C "$ETLEGACY_DIR" apply --reverse --check "$ETJS_ETH32_PATCH" >/dev/null 2>&1; then

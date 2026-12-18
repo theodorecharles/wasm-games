@@ -21,15 +21,23 @@ if [[ "${actual_origin}" != "${repository}" || "${actual_commit}" != "${commit}"
   exit 1
 fi
 
+patches=()
 while IFS= read -r patch_name; do
   [[ -z "${patch_name}" || "${patch_name}" == \#* ]] && continue
-  patch_file="${game_root}/patches/${patch_name}"
-  if git -C "${source_dir}" apply --reverse --check "${patch_file}" 2>/dev/null; then
-    continue
-  fi
-  git -C "${source_dir}" apply --check "${patch_file}"
-  git -C "${source_dir}" apply "${patch_file}"
+  patches+=("${game_root}/patches/${patch_name}")
 done < "${series_file}"
+
+# A later patch revises the original browser presenter. Check the complete
+# series in reverse before trying individual patches on an older checkout.
+if ! cat "${patches[@]}" | git -C "${source_dir}" apply --reverse --check - 2>/dev/null; then
+  for patch_file in "${patches[@]}"; do
+    if git -C "${source_dir}" apply --reverse --check "${patch_file}" 2>/dev/null; then
+      continue
+    fi
+    git -C "${source_dir}" apply --check "${patch_file}"
+    git -C "${source_dir}" apply "${patch_file}"
+  done
+fi
 
 if [[ -n "$(git -C "${source_dir}" status --short --untracked-files=no | sed -n '/^[^ M]/p')" ]]; then
   printf 'OpenRCT2 checkout contains changes outside the applied patch.\n' >&2

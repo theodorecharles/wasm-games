@@ -1,0 +1,126 @@
+--- a/src/i_browser.c
++++ b/src/i_browser.c
+@@ -14,6 +14,7 @@
+ #include "SDL.h"
+ 
+ #include "i_browser.h"
++#include "m_config.h"
+ 
+ #include "net_client.h"
+ #if defined(CRISPY_WASM_GAME_DOOM)
+@@ -40,8 +41,29 @@
+ static void BrowserFrame(void *unused)
+ {
+     (void) unused;
+-    browser_frame_count++;
+     browser_frame();
++}
++
++// SDL's GLES renderer requests a swap interval during initialization.
++// In Emscripten this changes main-loop timing before a loop exists.
++// The browser scheduler installs RAF at startup. Keep later native changes.
++int __real_SDL_GL_SetSwapInterval(int interval);
++int __wrap_SDL_GL_SetSwapInterval(int interval)
++{
++    return browser_frame ? __real_SDL_GL_SetSwapInterval(interval) : 0;
++}
++
++void I_BrowserFramePresented(void)
++{
++    ++browser_frame_count;
++}
++
++EMSCRIPTEN_KEEPALIVE void I_BrowserSaveDefaults(void)
++{
++    if (browser_frame)
++    {
++        M_SaveDefaults();
++    }
+ }
+ 
+ EMSCRIPTEN_KEEPALIVE unsigned int I_BrowserFrameCount(void)
+--- a/src/i_browser.h
++++ b/src/i_browser.h
+@@ -15,6 +15,8 @@
+ // Hand the native engine's single-frame function to the browser scheduler.
+ // This keeps the JavaScript event loop alive without Asyncify.
+ void I_BrowserSetMainLoop(browser_frame_fn frame);
++void I_BrowserFramePresented(void);
++void I_BrowserSaveDefaults(void);
+ 
+ // Framework runtime-state values: menu, gameplay, paused, debrief.
+ unsigned int I_BrowserRuntimeState(void);
+--- a/src/i_video.c
++++ b/src/i_video.c
+@@ -25,6 +25,7 @@
+ 
+ #ifdef __EMSCRIPTEN__
+ #include <emscripten/html5.h>
++#include "i_browser.h"
+ #endif
+ 
+ #ifdef _WIN32
+@@ -219,8 +220,10 @@
+ // Window resize state.
+ 
+ static boolean need_resize = false;
++#ifndef CRISPY_WASM
+ static unsigned int last_resize_time;
+ #define RESIZE_DELAY 500
++#endif
+ 
+ // Gamma correction level to use
+ 
+@@ -395,7 +398,9 @@
+ 
+         case SDL_WINDOWEVENT_RESIZED:
+             need_resize = true;
++#ifndef CRISPY_WASM
+             last_resize_time = SDL_GetTicks();
++#endif
+             break;
+ 
+         // Don't render the screen when the window is minimized:
+@@ -793,6 +798,14 @@
+ 
+     if (need_resize)
+     {
++#ifdef CRISPY_WASM
++        // A canvas resize clears its drawing buffer. Redraw on this frame,
++        // leaving the CSS aspect and viewport to the framework. The desktop
++        // timer would skip every present until resizing stopped for 500 ms.
++        CreateUpscaledTexture(false);
++        need_resize = false;
++        palette_to_set = true;
++#else
+         if (SDL_GetTicks() > last_resize_time + RESIZE_DELAY)
+         {
+             int flags;
+@@ -816,6 +829,7 @@
+         {
+             return;
+         }
++#endif
+     }
+ 
+     UpdateGrab();
+@@ -935,6 +949,9 @@
+     // Draw!
+ 
+     SDL_RenderPresent(renderer);
++#ifdef CRISPY_WASM
++    I_BrowserFramePresented();
++#endif
+ 
+ #ifndef CRISPY_WASM
+     if (crispy->uncapped && !singletics)
+@@ -1628,6 +1645,9 @@
+     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+     SDL_RenderClear(renderer);
+     SDL_RenderPresent(renderer);
++#ifdef CRISPY_WASM
++    I_BrowserFramePresented();
++#endif
+ 
+ #ifndef CRISPY_TRUECOLOR
+     // Create the 8-bit paletted and the 32-bit RGBA screenbuffer surfaces.

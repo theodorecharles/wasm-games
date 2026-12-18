@@ -1,0 +1,61 @@
+--- a/src/backends/web/network.c
++++ b/src/backends/web/network.c
+@@ -98,29 +98,31 @@
+ EM_JS(int, Q2Web_OpenSocket, (), {
+-	var url = Module.quake2WebSocketUrl || "";
+-	if (!url) return 0;
+-	if (Module.__quake2WebSocket && Module.__quake2WebSocket.readyState <= 1) {
+-		if (Module.__quake2WebSocket.readyState === 1) Module._Q2Web_NetworkOpened();
+-		return 1;
+-	}
+-	var socket = new WebSocket(url);
+-	var pending = [];
+-	socket.binaryType = 'arraybuffer';
+-	Module.__quake2WebSocket = socket;
+-	Module.__quake2WebSocketPending = pending;
+-	socket.onopen = function () {
+-		Module._Q2Web_NetworkOpened();
+-		for (var index = 0; index < pending.length; index++) socket.send(pending[index]);
+-		pending.length = 0;
+-	};
+-	socket.onmessage = function (event) {
+-		var bytes = new Uint8Array(event.data);
+-		if (!bytes.length) return;
+-		var pointer = Module._malloc(bytes.length);
+-		HEAPU8.set(bytes, pointer);
+-		Module._Q2Web_NetworkReceive(pointer, bytes.length);
+-		Module._free(pointer);
+-	};
+-	socket.onclose = function () { Module._Q2Web_NetworkClosed(); };
+-	socket.onerror = function () { Module._Q2Web_NetworkClosed(); };
+-	return 1;
++	var url = Module.quake2WebSocketUrl || "";
++	if (!url) return 0;
++	if (Module.__quake2WebSocket && Module.__quake2WebSocket.readyState <= 1) {
++		if (Module.__quake2WebSocket.readyState === 1) Module._Q2Web_NetworkOpened();
++		return 1;
++	}
++	var socket = new WebSocket(url);
++	var pending = [];
++	socket.binaryType = 'arraybuffer';
++	Module.__quake2WebSocket = socket;
++	Module.__quake2WebSocketPending = pending;
++	socket.onopen = function () {
++		if (Module.__quake2WebSocket !== socket) return;
++		Module._Q2Web_NetworkOpened();
++		for (var index = 0; index < pending.length; index++) socket.send(pending[index]);
++		pending.length = 0;
++	};
++	socket.onmessage = function (event) {
++		if (Module.__quake2WebSocket !== socket) return;
++		var bytes = new Uint8Array(event.data);
++		if (!bytes.length) return;
++		var pointer = Module._malloc(bytes.length);
++		HEAPU8.set(bytes, pointer);
++		Module._Q2Web_NetworkReceive(pointer, bytes.length);
++		Module._free(pointer);
++	};
++	socket.onclose = function () { if (Module.__quake2WebSocket === socket) Module._Q2Web_NetworkClosed(); };
++	socket.onerror = function () { if (Module.__quake2WebSocket === socket) Module._Q2Web_NetworkClosed(); };
++	return 1;
+ });

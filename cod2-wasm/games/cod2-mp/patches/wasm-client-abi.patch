@@ -1,0 +1,350 @@
+diff --git i/src/Mac/Main/mac_main.c w/src/Mac/Main/mac_main.c
+index 0f7e836..3eeb278 100644
+--- i/src/Mac/Main/mac_main.c
++++ w/src/Mac/Main/mac_main.c
+@@ -296,7 +296,9 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int n
+                             COD2_VERSION_DATE, lpCmdLine);
+ #endif
+     { extern int atexit(void (*)(void)); atexit(cr_atexit_diag); }
++#ifndef __EMSCRIPTEN__
+     _set_invalid_parameter_handler(cr_inv_param);
++#endif
+ 
+     Sys_InitMainThread();
+     Win_InitLocalization();
+diff --git i/src/PC/bgame/bg_misc.c w/src/PC/bgame/bg_misc.c
+index 1b46067..5502c47 100644
+--- i/src/PC/bgame/bg_misc.c
++++ w/src/PC/bgame/bg_misc.c
+@@ -1116,6 +1116,7 @@ void BG_EvaluateTrajectory(const trajectory_t *tr, int atTime, vec_t *result)
+         return;
+ 
+     default: {
++#ifndef __EMSCRIPTEN__
+         void *_ReturnAddress(void);
+         void *__stdcall GetModuleHandleA(const char *);
+         void *ra = _ReturnAddress();
+@@ -1126,6 +1127,7 @@ void BG_EvaluateTrajectory(const trajectory_t *tr, int atTime, vec_t *result)
+         { static int once; if (once++ < 3)
+             Com_Printf("[trajerr] number=%d eType=%d caller_rva=0x%llx bytes@pos='%s' (DEGRADING to stationary)\n",
+                        es[0], es[1], (unsigned long long)((char *)ra - (char *)GetModuleHandleA(0)), dump); }
++#endif
+         BG_Vec3Copy(tr->trBase, result); /* DIAGNOSTIC: don't ERR_DROP, treat unknown as stationary */
+         return;
+     }
+diff --git i/src/PC/cgame_mp/cg_draw_mp.c w/src/PC/cgame_mp/cg_draw_mp.c
+index bb91af0..da85e8b 100644
+--- i/src/PC/cgame_mp/cg_draw_mp.c
++++ w/src/PC/cgame_mp/cg_draw_mp.c
+@@ -1200,7 +1200,7 @@ static void __attribute_regparm__(2) CG_CalcCrosshairPosition(float *x, float *y
+     *y = vert / (forward * (float)tan((double)cg->refdef.fov_y * 0.008726646259971648)) * -240.0f;
+ }
+ 
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) || defined(COD2_DOWNSTREAM_WASM)
+ static float CG_DrawFPS(float y)
+ {
+     int i;
+diff --git i/src/PC/cgame_mp/cg_event_mp.c w/src/PC/cgame_mp/cg_event_mp.c
+index eb63405..b958e56 100644
+--- i/src/PC/cgame_mp/cg_event_mp.c
++++ w/src/PC/cgame_mp/cg_event_mp.c
+@@ -18,8 +18,8 @@ extern void Com_Error(int level, const char *msg, ...);
+ extern void *BG_GetWeaponDef(int weapon);
+ extern int BG_WeaponIsClipOnly(int weapon);
+ extern void CG_PlayEntitySoundAlias(int entNum, int alias);
+-extern void CG_PlaySoundAlias(int entNum, void *origin, int alias);
+-extern void CG_PlaySoundAliasByName(int entNum, void *origin, const char *name);
++extern int CG_PlaySoundAlias(int entNum, const vec_t *origin, snd_alias_list_t *alias);
++extern int CG_PlaySoundAliasByName(int entNum, const vec_t *origin, const char *name);
+ extern void CG_PlaySoundAliasAsMasterByName(int entNum, void *origin, const char *name);
+ extern void CG_FireWeapon(centity_t *cent, int weaponId, int hand);
+ extern void CG_EjectWeaponBrass(entityState_t *es, int weaponId);
+diff --git i/src/PC/cgame_mp/cg_main_mp.c w/src/PC/cgame_mp/cg_main_mp.c
+index 67c9081..3b2915b 100644
+--- i/src/PC/cgame_mp/cg_main_mp.c
++++ w/src/PC/cgame_mp/cg_main_mp.c
+@@ -722,7 +722,7 @@ void CG_GetDObjOrientation(int dobjHandle, orientation_t *orient)
+     AxisCopy((vec3_t *)&cg->viewModelAxis[0][0], orient->axis);
+ }
+ 
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) || defined(COD2_DOWNSTREAM_WASM)
+ static inline __attribute__((always_inline)) byte *CG_FindSmokeGrenadeEntityState(int minTime, int gametime)
+ {
+     byte *snap = (byte *)cg->nextSnap;
+diff --git i/src/PC/cgame_mp/cg_servercmds_mp.c w/src/PC/cgame_mp/cg_servercmds_mp.c
+index 775e0d7..69c5192 100644
+--- i/src/PC/cgame_mp/cg_servercmds_mp.c
++++ w/src/PC/cgame_mp/cg_servercmds_mp.c
+@@ -147,7 +147,7 @@ void CG_ParseCodinfo(void)
+     }
+ }
+ 
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) || defined(COD2_DOWNSTREAM_WASM)
+ static void __attribute_regparm__(1) CG_AddToTeamChat(const char *str)
+ {
+     int chatHeight;
+diff --git i/src/PC/cgame_mp/cg_weapons.c w/src/PC/cgame_mp/cg_weapons.c
+index ecc1d9f..2da7e99 100644
+--- i/src/PC/cgame_mp/cg_weapons.c
++++ w/src/PC/cgame_mp/cg_weapons.c
+@@ -144,7 +144,7 @@ COD2_ASSERT_FIELD(centity_t, bMuzzleFlash,   0x1e2);
+ static void __attribute_regparm__(3) CG_PlayADSAnim(void *unused, void *pAnimTree, int animIndex);
+ static inline __attribute__((always_inline)) qboolean CG_CanCycleWeapon(cg_t **cgOut, int *serverTimeOut);
+ int CG_WeaponDObjHandle(int weaponNum);
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) || defined(COD2_DOWNSTREAM_WASM)
+ void CG_Weapons_SetToDefault(int weaponNum, DObjModel_s *dobjModels);
+ #else
+ void CG_Weapons_SetToDefault(int weaponNum, weaponInfo_s (*dobjModels)[4]);
+@@ -335,7 +335,7 @@ static void CG_ResetViewWeaponOffsets(cg_t *cg)
+     cg->gunZOfs = 0.0f;
+ }
+ 
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) || defined(COD2_DOWNSTREAM_WASM)
+ void CG_Weapons_SetToDefault(int weaponNum, DObjModel_s *dobjModels)
+ {
+     WeaponDef *weapDef;
+diff --git i/src/PC/cgame_mp/offhandweapons_mp.c w/src/PC/cgame_mp/offhandweapons_mp.c
+index c6925b3..4a8fc71 100644
+--- i/src/PC/cgame_mp/offhandweapons_mp.c
++++ w/src/PC/cgame_mp/offhandweapons_mp.c
+@@ -12,7 +12,7 @@ extern float CG_FadeHudMenu(void *hud, int val, int time);
+ extern void UI_DrawText(const char *text, int maxChars, void *font, float x, float y, int horzAlign, int vertAlign, float scale, const float *color, int textStyle);
+ extern const char *UI_SafeTranslateString(const char *str);
+ extern void CG_PlayEntitySoundAlias(int entNum, int soundAlias);
+-extern void CG_PlaySoundAlias(int entNum, float *origin, int soundAlias);
++extern int CG_PlaySoundAlias(int entNum, const vec_t *origin, snd_alias_list_t *soundAlias);
+ extern qboolean CG_DObjGetWorldTagPos(void *cent, void *dobj, unsigned short tag, float *origin);
+ extern int CG_DObjGetViewModelTagPos(void *dobj, unsigned short tag, float *origin);
+ extern void BG_EvaluateTrajectory(void *trajectory, int time, float *result);
+diff --git i/src/PC/client_mp/cl_console_mp.c w/src/PC/client_mp/cl_console_mp.c
+index 951b6aa..8f91f1c 100644
+--- i/src/PC/client_mp/cl_console_mp.c
++++ w/src/PC/client_mp/cl_console_mp.c
+@@ -134,7 +134,7 @@ void Con_Bottom(void);
+ static void Con_Dump_f(void);
+ void Con_Shutdown(void);
+ static void __attribute_regparm__(3) Con_UpdateMessageWindowLine(MessageWindow *msgwnd, qboolean linefeed, int duration);
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) || defined(COD2_DOWNSTREAM_WASM)
+ static inline __attribute__((always_inline)) short Con_FillChar(void)
+ {
+     return (short)((ColorIndex(0x37) << 8) | 0x20);
+@@ -397,7 +397,7 @@ static void Con_UpdateMessageWindowLine_impl(MessageWindow *msgwnd, qboolean lin
+     }
+ }
+ 
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) || defined(COD2_DOWNSTREAM_WASM)
+ static void __attribute_regparm__(3) Con_UpdateMessageWindowLine(MessageWindow *msgwnd, qboolean linefeed, int duration)
+ {
+     Con_UpdateMessageWindowLine_impl(msgwnd, linefeed, duration);
+diff --git i/src/PC/client_mp/cl_main_mp.c w/src/PC/client_mp/cl_main_mp.c
+index 1fcf5d7..d3037b8 100644
+--- i/src/PC/client_mp/cl_main_mp.c
++++ w/src/PC/client_mp/cl_main_mp.c
+@@ -142,7 +142,7 @@ extern int FS_FileExists(const char *path);
+ extern int FS_FOpenFileWrite(const char *path);
+ extern int FS_FOpenFileRead(const char *path, int *file, int uniqueFILE);
+ extern int FS_Read(void *buffer, int len, int f);
+-extern void FS_ConditionalRestart(int checksumFeed);
++extern qboolean FS_ConditionalRestart(int checksumFeed);
+ extern void FS_Restart(int checksumFeed);
+ extern const char *FS_ReferencedIwdPureChecksums(void);
+ extern int FS_CompareIwds(char *buf, int bufLen, int flag);
+diff --git i/src/PC/game_mp/g_main_mp.c w/src/PC/game_mp/g_main_mp.c
+index d389df6..3fadbb0 100644
+--- i/src/PC/game_mp/g_main_mp.c
++++ w/src/PC/game_mp/g_main_mp.c
+@@ -213,6 +213,7 @@ unsigned int g_lastop_dbg;
+ /* write-watchpoint: make ent#439's page read-only so the corrupting write faults with an exact rip */
+ void dbg_protect_439(void)
+ {
++#ifndef __EMSCRIPTEN__
+     static int done;
+     void *__stdcall GetModuleHandleA(const char *);
+     void *__stdcall GetProcAddress(void *, const char *);
+@@ -234,6 +235,7 @@ void dbg_protect_439(void)
+         vp((void *)(uintptr_t)page, 0x1000, 2 /*PAGE_READONLY*/, &oldp);
+         Com_Printf("[wp] protected ent#439 page %p (ent at %p)\n", (void *)(uintptr_t)page, (void *)base);
+     }
++#endif
+ }
+ void dbg_end_probe(int step)
+ {
+@@ -263,6 +265,7 @@ void dbg_check439_pre(unsigned int idx)
+ }
+ void dbg_check439(void)
+ {
++#ifndef __EMSCRIPTEN__
+     static int rep;
+     if (!rep && (unsigned int)g_entities[439].s.pos.trType > 20u) {
+         void *__stdcall GetModuleHandleA(const char *);
+@@ -271,6 +274,7 @@ void dbg_check439(void)
+                    (unsigned int)g_entities[439].s.pos.trType, g_dbg_lastBuiltin,
+                    (unsigned long long)((char *)g_dbg_lastBuiltinFn - (char *)GetModuleHandleA(0)));
+     }
++#endif
+ }
+ 
+ int G_GetSavePersist(void)
+diff --git i/src/PC/gfx_d3d/r_jpeg.c w/src/PC/gfx_d3d/r_jpeg.c
+index d93e317..7202171 100644
+--- i/src/PC/gfx_d3d/r_jpeg.c
++++ w/src/PC/gfx_d3d/r_jpeg.c
+@@ -7,7 +7,7 @@ extern void jpeg_CreateCompress(j_compress_ptr cinfo, int version, size_t struct
+ extern void jpeg_set_defaults(j_compress_ptr cinfo);
+ extern void jpeg_set_quality(j_compress_ptr cinfo, int quality, int force_baseline);
+ extern void jpeg_start_compress(j_compress_ptr cinfo, int write_all_tables);
+-extern void jpeg_write_scanlines(j_compress_ptr cinfo, byte **scanlines, int num_lines);
++extern unsigned int jpeg_write_scanlines(j_compress_ptr cinfo, byte **scanlines, unsigned int num_lines);
+ extern void jpeg_finish_compress(j_compress_ptr cinfo);
+ extern void jpeg_destroy_compress(j_compress_ptr cinfo);
+ extern void jpeg_CreateDecompress(void *cinfo, int version, int structsize);
+@@ -17,9 +17,9 @@ extern void jpeg_memory_src(void *cinfo, byte *data, int size);
+ extern void jpeg_mem_src(void *cinfo, const unsigned char *data, unsigned long size);
+ #endif
+ extern int jpeg_read_header(void *cinfo, int require_image);
+-extern void jpeg_start_decompress(void *cinfo);
+-extern void jpeg_read_scanlines(void *cinfo, byte **scanlines, int num_lines);
+-extern void jpeg_finish_decompress(void *cinfo);
++extern int jpeg_start_decompress(void *cinfo);
++extern unsigned int jpeg_read_scanlines(void *cinfo, byte **scanlines, unsigned int num_lines);
++extern int jpeg_finish_decompress(void *cinfo);
+ extern void jpeg_destroy_decompress(void *cinfo);
+ 
+ extern byte r_limits_ptr[];
+@@ -27,16 +27,22 @@ extern refimport_t ri;
+ 
+ static int hackSize;
+ 
++#ifdef COD2_DOWNSTREAM_WASM
++// Emscripten aligns the bundled JPEG 6b double fields on 8-byte boundaries.
++#define JPEG_COMPRESS_STRUCT_SIZE 376
++#define JPEG_C_NEXT_SCANLINE 0xe0
++#else
+ #define JPEG_COMPRESS_STRUCT_SIZE 372
++#define JPEG_C_NEXT_SCANLINE 0xdc
++#endif
+ #define JPEG_C_ERR 0x00
+ #define JPEG_C_DEST 0x18
+ #define JPEG_C_IMAGE_WIDTH 0x1c
+ #define JPEG_C_IMAGE_HEIGHT 0x20
+ #define JPEG_C_INPUT_COMPONENTS 0x24
+ #define JPEG_C_IN_COLOR_SPACE 0x28
+-#define JPEG_C_NEXT_SCANLINE 0xdc
+ 
+-#if COD2_FEATURE_MODERN_LIBS
++#if COD2_FEATURE_MODERN_LIBS || defined(COD2_DOWNSTREAM_WASM)
+ #    define JPEG_D_STRUCT_SIZE 0x1d0
+ #    define JPEG_D_OUTPUT_WIDTH 0x70
+ #    define JPEG_D_OUTPUT_HEIGHT 0x74
+diff --git i/src/PC/server_mp/sv_snapshot_mp.c w/src/PC/server_mp/sv_snapshot_mp.c
+index ffd798d..e7b1265 100644
+--- i/src/PC/server_mp/sv_snapshot_mp.c
++++ w/src/PC/server_mp/sv_snapshot_mp.c
+@@ -413,7 +413,7 @@ cleanup:
+     return cachedFrame;
+ }
+ 
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) || defined(COD2_DOWNSTREAM_WASM)
+ 
+ static int signedMod512(int x)
+ {
+diff --git i/src/PC/ui_mp/ui_main_mp.c w/src/PC/ui_mp/ui_main_mp.c
+index 18f906c..7dfb709 100644
+--- i/src/PC/ui_mp/ui_main_mp.c
++++ w/src/PC/ui_mp/ui_main_mp.c
+@@ -4202,6 +4202,8 @@ int UI_FeederCount(float feederID)
+     return 0;
+ }
+ 
++#endif
++#if !defined(__EMSCRIPTEN__) || defined(COD2_DOWNSTREAM_WASM)
+ static void UI_DrawCenteredText(const char *text, FontHandle font, float scale, float y, const vec_t *color, int style)
+ {
+     float actualScale = CL_NormalizedTextScale(font, scale);
+@@ -4535,7 +4537,8 @@ check_connection_state: {
+     }
+ }
+ }
+-#else
++#endif
++#ifdef __EMSCRIPTEN__
+ static int UI_PlayerProfilesQsortCompare(const void *arg1, const void *arg2)
+ {
+     int idx1 = *(const int *)arg1;
+diff --git i/src/PC/universal/com_files.c w/src/PC/universal/com_files.c
+index bd3b1c8..94eddf1 100644
+--- i/src/PC/universal/com_files.c
++++ w/src/PC/universal/com_files.c
+@@ -520,7 +520,7 @@ void FS_FCloseFile(fileHandle_t h)
+     Com_Memset(entry, 0, sizeof(fileHandleData_t));
+ }
+ 
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) || defined(COD2_DOWNSTREAM_WASM)
+ void FS_Shutdown(qboolean closemfp)
+ {
+     int i;
+diff --git i/src/PC/universal/com_sndalias_load_obj.c w/src/PC/universal/com_sndalias_load_obj.c
+index 5f9d0c3..919b690 100644
+--- i/src/PC/universal/com_sndalias_load_obj.c
++++ w/src/PC/universal/com_sndalias_load_obj.c
+@@ -310,7 +310,7 @@ front_exhausted:
+     return result;
+ }
+ 
+-#ifndef __EMSCRIPTEN__
++#if !defined(__EMSCRIPTEN__) || defined(COD2_DOWNSTREAM_WASM)
+ static snd_alias_build_t *COM_REGPARM3 Com_SortTempSoundAliases_r(snd_alias_build_t *pAliasList, int *piAliasCount, int (*test)(snd_alias_build_t *, snd_alias_build_t *), int isRemovingDups)
+ {
+     return Com_SortTempSoundAliases_r_impl(pAliasList, piAliasCount, test, isRemovingDups);
+diff --git i/src/unix/linux_input.c w/src/unix/linux_input.c
+index 7be7c8f..3bbc643 100644
+--- i/src/unix/linux_input.c
++++ w/src/unix/linux_input.c
+@@ -256,9 +256,11 @@ int SDL_PumpInputEvents(void)
+ 
+ void IN_Frame(void)
+ {
++#ifndef __EMSCRIPTEN__
+     LinuxInputEvent event;
+     int eventCount;
+     static int suppressNativeInputFrames;
++#endif
+ 
+     {
+         extern void *imp_cl;
+@@ -275,15 +277,20 @@ void IN_Frame(void)
+         }
+     }
+ 
++#ifdef __EMSCRIPTEN__
++    SDL_PumpInputEvents();
++#else
+     if (SDL_PumpInputEvents() > 0) {
+         suppressNativeInputFrames = 12;
+     }
++#endif
+ 
+ #if COD2_FEATURE_GAMEPAD
+ 
+     CL_Gamepad_Frame();
+ #endif
+ 
++#ifndef __EMSCRIPTEN__
+     if (suppressNativeInputFrames > 0) {
+ 
+         for (eventCount = 0;
+@@ -326,4 +333,5 @@ void IN_Frame(void)
+         }
+         }
+     }
++#endif
+ }

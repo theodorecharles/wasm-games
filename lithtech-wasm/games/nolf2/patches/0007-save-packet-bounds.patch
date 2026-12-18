@@ -1,0 +1,268 @@
+--- a/runtime/server/src/game_serialize.cpp
++++ b/runtime/server/src/game_serialize.cpp
+@@ -301,8 +301,28 @@
+ namespace
+ {
+ 
+-// Objects larger than this size are considered "suspicious" and spit out a warning.
+-const uint32 	k_nSuspiciousObjectSize = 0x10000; // 64k
++// Packet sizes on disk are in bits. Only buffers and stream transfers use bytes.
++// Keep the two messages separately byte-aligned and avoid adding 7 to a uint32.
++const uint32 k_nDefaultSaveBufferBytes = 64u * 1024u;
++
++uint32 SavePacketBytes(uint32 bits)
++{
++    return bits / 8u + ((bits & 7u) != 0u);
++}
++
++bool SaveEffectFits(uint32 bits)
++{
++    if (bits <= 0xffffu)
++        return true;
++    dsi_ConsolePrint("SAVE ERROR: Effect packet needs %u bits, maximum 65535.", bits);
++    return false;
++}
++
++bool ShouldSaveObject(LTObject *pObj)
++{
++    return !cb_IsClassFlagSet(&g_pServerMgr->m_ClassMgr.m_ClassModule,
++        pObj->sd->m_pClass, CF_ALWAYSLOAD) && !(pObj->m_InternalFlags & IFLAG_OBJECTGOINGAWAY);
++}
+ 
+ //////////////////////////////////////////////////////////////////////////////
+ // Internal serialization buffer
+@@ -310,7 +330,7 @@
+ // avoid allocations from the stack without having to constantly hit the heap
+ 
+ uint8* 			s_pTempBuffer 		= NULL;
+-unsigned		s_nTempBufferSize 	= k_nSuspiciousObjectSize;
++unsigned		s_nTempBufferSize 	= k_nDefaultSaveBufferBytes;
+ 
+ void DeleteTempBuffer()
+ {
+@@ -352,15 +372,31 @@
+ // Internal helpers.
+ // ----------------------------------------------------------------------------- //
+ 
+-static void sm_SaveObjectData(LTObject *pObj, ILTStream *pStream, uint32 dwParam)
++// Reject an unrepresentable effect before opening the destination for writing.
++bool sm_CanSaveObjectEffects(ObjectList *pList)
++{
++    if (!pList)
++        return false;
++    for (ObjectLink *link = pList->m_pFirstLink; link; link = link->m_pNext)
++    {
++        LTObject *object = HandleToServerObj(link->m_hObject);
++        if (!object || (ShouldSaveObject(object) && !SaveEffectFits(object->sd->m_cSpecialEffectMsg.Size())))
++            return false;
++    }
++    return true;
++}
++
++static LTRESULT sm_SaveObjectData(LTObject *pObj, ILTStream *pStream, uint32 dwParam)
+ {
+     // Make space for the 'next object' indicator.
+     uint32 curPos = 0;
+ 
+-    uint32 nextPos = pStream->GetPos();
++    uint32 nextPos;
++    if (pStream->GetPos(&nextPos) != LT_OK) return LT_ERROR;
+     GS_STREAM_WRITE(curPos);
+ 
+-    uint32 objDataPos = pStream->GetPos();
++    uint32 objDataPos;
++    if (pStream->GetPos(&objDataPos) != LT_OK) return LT_ERROR;
+     GS_STREAM_WRITE(curPos);
+ 
+     // Get the save message from the object
+@@ -374,10 +410,16 @@
+ 	uint32 nSpecialEffectLen = pObj->sd->m_cSpecialEffectMsg.Size();
+ 	uint32 nObjectMsgLen = cSaveMessage.Size();
+ 
+-	if ((nSpecialEffectLen + nObjectMsgLen) > k_nSuspiciousObjectSize)
+-	{
+-		dsi_ConsolePrint("Warning!  Suspiciously large object save encountered!");
+-	}
++    // OnSave may have changed the effect since preflight. Never narrow it silently.
++    if (!SaveEffectFits(nSpecialEffectLen))
++        return LT_ERROR;
++    const uint32 nSpecialEffectBytes = SavePacketBytes(nSpecialEffectLen);
++    const uint32 nObjectMsgBytes = SavePacketBytes(nObjectMsgLen);
++    if (nSpecialEffectBytes + nObjectMsgBytes > k_nDefaultSaveBufferBytes)
++    {
++        dsi_ConsolePrint("Large save payload: object %u bytes (%u bits), effect %u bytes (%u bits).",
++            nObjectMsgBytes, nObjectMsgLen, nSpecialEffectBytes, nSpecialEffectLen);
++    }
+ 
+     // Save the object state.
+     pStream->WriteString(pObj->sd->m_pClass->m_ClassName);
+@@ -494,15 +536,14 @@
+     GS_STREAM_WRITE(bSpecialEffectMessage);
+     if (bSpecialEffectMessage)
+ 	{
+-		ASSERT(pObj->sd->m_cSpecialEffectMsg.Size() < 0x10000);
+ 		uint16 nTemp = (uint16)nSpecialEffectLen;
+         GS_STREAM_WRITE(nTemp);
+ 
+ 		// Make sure our buffer is large enough.
+-		AdjustTempBufferSize(nSpecialEffectLen);
++		AdjustTempBufferSize(nSpecialEffectBytes);
+ 
+ 		pObj->sd->m_cSpecialEffectMsg.PeekData(s_pTempBuffer, nSpecialEffectLen);
+-        pStream->Write(s_pTempBuffer, (nSpecialEffectLen + 7) / 8);
++        pStream->Write(s_pTempBuffer, nSpecialEffectBytes);
+     }
+ 
+ 	//write out the animation trackers if applicable
+@@ -579,27 +620,28 @@
+     }
+ 
+     // Set the 'object data position' indicator.
+-    curPos = pStream->GetPos();
+-    pStream->SeekTo(objDataPos);
++    if (pStream->GetPos(&curPos) != LT_OK) return LT_ERROR;
++    if (pStream->SeekTo(objDataPos) != LT_OK) return LT_ERROR;
+     GS_STREAM_WRITE(curPos);
+-    pStream->SeekTo(curPos);
++    if (pStream->SeekTo(curPos) != LT_OK) return LT_ERROR;
+ 
+ 	// Make sure our buffer is large enough.
+-	AdjustTempBufferSize(nObjectMsgLen);
++	AdjustTempBufferSize(nObjectMsgBytes);
+ 
+ 	// Write out the object save packet
+ 	CPacket_Read cSaveMessage_Read(cSaveMessage.GetPacket());
+ 	cSaveMessage_Read.ReadData(s_pTempBuffer, nObjectMsgLen);
+ 	GS_STREAM_WRITE(nObjectMsgLen);
+-	pStream->Write(s_pTempBuffer, (nObjectMsgLen + 7) / 8);
++	pStream->Write(s_pTempBuffer, nObjectMsgBytes);
+ 
+     pStream->WriteVal((uint32)GAMESERIALIZE_CRC);
+ 
+     // Store the 'next object position' indicator.
+-    curPos = pStream->GetPos();
+-    pStream->SeekTo(nextPos);
++    if (pStream->GetPos(&curPos) != LT_OK) return LT_ERROR;
++    if (pStream->SeekTo(nextPos) != LT_OK) return LT_ERROR;
+     GS_STREAM_WRITE(curPos);
+-    pStream->SeekTo(curPos);
++    if (pStream->SeekTo(curPos) != LT_OK) return LT_ERROR;
++    return pStream->ErrorStatus();
+ }
+ 
+ // ------------------------------------------------------------------------
+@@ -746,9 +788,8 @@
+         GS_STREAM_READ(messageLen);
+ 
+ 		// Make sure our buffer is large enough.
+-		AdjustTempBufferSize(messageLen);
+-
+-		uint32 nMessageBytes = (messageLen + 7) / 8;
++		const uint32 nMessageBytes = SavePacketBytes(messageLen);
++		AdjustTempBufferSize(nMessageBytes);
+ 		pStream->Read(s_pTempBuffer, nMessageBytes);
+ 		CPacket_Write cTempMsg;
+ 		cTempMsg.WriteData(s_pTempBuffer, messageLen);
+@@ -899,9 +940,8 @@
+ 	GS_STREAM_READ(nObjectMsgLen);
+ 
+ 	// Make sure our buffer is large enough.
+-	AdjustTempBufferSize(nObjectMsgLen);
+-
+-	uint32 nObjectMsgBytes = (nObjectMsgLen + 7) / 8;
++	const uint32 nObjectMsgBytes = SavePacketBytes(nObjectMsgLen);
++	AdjustTempBufferSize(nObjectMsgBytes);
+ 	pStream->Read(s_pTempBuffer, nObjectMsgBytes);
+ 	CPacket_Write cTempMsg;
+ 	cTempMsg.WriteData(s_pTempBuffer, nObjectMsgLen);
+@@ -1088,7 +1128,7 @@
+ // ----------------------------------------------------------------------------- //
+ 
+ 
+-void sm_SaveObjects(ILTStream *pStream, ObjectList *pList, uint32 dwParam, uint32 flags)
++LTRESULT sm_SaveObjects(ILTStream *pStream, ObjectList *pList, uint32 dwParam, uint32 flags)
+ {
+     unsigned long terminator;
+     LTObject *pObj;
+@@ -1112,7 +1152,7 @@
+ 		// Free the temporary buffer.
+ 		DeleteTempBuffer();
+ 
+-		return;
++		return LT_OUTOFMEMORY;
+ 	}
+ 
+     nObjects = 0;
+@@ -1120,13 +1160,8 @@
+ 	{
+         pObj = HandleToServerObj(pLink->m_hObject);
+ 
+-		// Skip the always load objects.
+-        if( cb_IsClassFlagSet( &g_pServerMgr->m_ClassMgr.m_ClassModule, pObj->sd->m_pClass, CF_ALWAYSLOAD ))
+-			continue;
+-
+-		// Skip objects that are flagged to go away.
+-		if( pObj->m_InternalFlags & IFLAG_OBJECTGOINGAWAY )
+-			continue;
++        if (!ShouldSaveObject(pObj))
++            continue;
+ 
+ 		pObjects[nObjects++] = pObj;
+     }
+@@ -1180,7 +1215,13 @@
+ 
+     for (i=0; i < nObjects; i++)
+ 	{
+-        sm_SaveObjectData(pObjects[i], pStream, dwParam);
++        const LTRESULT result = sm_SaveObjectData(pObjects[i], pStream, dwParam);
++        if (result != LT_OK)
++        {
++            delete [] pObjects;
++            DeleteTempBuffer();
++            return result;
++        }
+     }
+ 
+     // Write the terminator.
+@@ -1201,6 +1242,7 @@
+ 
+ 	// Free the temporary buffer.
+ 	DeleteTempBuffer();
++    return pStream->ErrorStatus();
+ }
+ 
+ LTRESULT sm_RestoreConsoleVars(ILTStream *pStream)
+--- a/runtime/server/src/game_serialize.h
++++ b/runtime/server/src/game_serialize.h
+@@ -10,7 +10,8 @@
+ class ILTStream;
+ 
+ // Save object states into a stream.
+-void sm_SaveObjects(ILTStream *pStream, ObjectList *pList, uint32 dwParam, uint32 flags);
++bool sm_CanSaveObjectEffects(ObjectList *pList);
++LTRESULT sm_SaveObjects(ILTStream *pStream, ObjectList *pList, uint32 dwParam, uint32 flags);
+ 
+ // Restore an object list from a stream.
+ LTRESULT sm_RestoreObjects(ILTStream *pStream, uint32 dwParam, uint32 flags);
+--- a/runtime/server/src/serverde_impl.cpp
++++ b/runtime/server/src/serverde_impl.cpp
+@@ -2939,13 +2939,17 @@
+ 
+ LTRESULT si_SaveObjects(const char *pszSaveFileName, ObjectList *pList, uint32 dwParam, uint32 flags) 
+ {
++    if (!sm_CanSaveObjectEffects(pList))
++    {
++        return LT_ERROR;
++    }
+ 	ILTStream *pStream = streamsim_Open(pszSaveFileName, "wb");
+ 	if (!pStream) 
+ 		RETURN_ERROR(2, ILTPhysics::SaveObjects, LT_ERROR);
+ 
+-	sm_SaveObjects(pStream, pList, dwParam, flags);
++	const LTRESULT result = sm_SaveObjects(pStream, pList, dwParam, flags);
+ 	pStream->Release();
+-	return LT_OK;
++	return result;
+ }
+ 
+ LTRESULT si_RestoreObjects(const char *pszRestoreFileName, uint32 dwParam, uint32 flags) 

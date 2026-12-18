@@ -1,0 +1,18 @@
+--- a/src/framework/async/MsgChannel.h
++++ b/src/framework/async/MsgChannel.h
+@@ -118,0 +119,5 @@
++
++					// Send a carrier before a snapshot that depends on deferred state.
++	bool			NeedsReliableFlush() const {
++		return deferredBytes != 0 || reliableSend.GetTotalSize() > RELIABLE_WINDOW;
++	}
+@@ -158,0 +164,9 @@
++	// The managed dedicated server may queue several full match views while a
++	// joining client processes its initial game state. Only a complete prefix
++	// enters the retransmit queue. The protocol's 16 KiB packet stays unchanged.
++	static const int RELIABLE_WINDOW = MAX_MESSAGE_SIZE / 2;
++	byte			deferredReliable[4 * MAX_MESSAGE_SIZE];
++	int				deferredBytes = 0;
++	bool			ReliableFits( int size ) const;
++	void			PromoteReliableMessages( void );
++

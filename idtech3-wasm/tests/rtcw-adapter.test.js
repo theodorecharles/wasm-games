@@ -9,6 +9,7 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const adapterSource = fs.readFileSync(process.argv[2] || path.join(root, 'games/rtcw/site/game-adapter.js'), 'utf8');
 const arena = require('../games/rtcw/server/arena');
+const testFramePacing = require('./fixtures/rtcw-frame-loop');
 
 function createDocument(env) {
   const dataset = {};
@@ -70,6 +71,9 @@ async function testVariant(variant, basePath = '/', protocol = 'http:') {
     document
   };
   const shown = [];
+  const controller = [];
+  const quality = [];
+  let defaults = 0;
   const engine = {
     _RTCW_BrowserJoinTarget: () => 1,
     _RTCW_BrowserJoinRequested: () => 0,
@@ -84,8 +88,12 @@ async function testVariant(variant, basePath = '/', protocol = 'http:') {
     },
     _RTCW_BrowserSetPlayerName: () => 1,
     _RTCW_BrowserRuntimeState: () => runtimeState,
-    _RTCW_BrowserConfigureControls: () => 1,
-    _RTCW_BrowserApplyPreferences: () => 1,
+    _RTCW_BrowserConfigureControls: () => { defaults++; },
+    _RTCW_BrowserControllerKey: (key, down) => controller.push([key, down]),
+    _RTCW_BrowserControllerReleaseAll: () => controller.push(['release']),
+    _RTCW_BrowserControllerLook: (x, y) => controller.push(['look', x, y]),
+    pauseMainLoop() { context.paused = true; },
+    _RTCW_BrowserApplyPreferences: (level, fps) => quality.push([level, fps]),
     _RTCW_BrowserWriteConfiguration: () => 1,
     _RTCW_BrowserResize: () => 1,
     _RTCW_BrowserRenderWidth: () => 1280,
@@ -98,11 +106,18 @@ async function testVariant(variant, basePath = '/', protocol = 'http:') {
       return engine.strings.length;
     },
     _free() {},
-    FS: {},
+    FS: {
+      stat(file) {
+        engine.configFile = file;
+        if (basePath === '/') throw new Error('First launch');
+        return { size: 256 };
+      }
+    },
     callMain(args) { engine.args = Array.from(args); }
   };
 
-  let wakeStatus = { state: 'running', map: 'mp_depot', gametype: 5 };
+  let wakeChecks = 0;
+  let unavailable = false;
   const captureRequests = [];
   const context = {
     variant,
@@ -111,6 +126,7 @@ async function testVariant(variant, basePath = '/', protocol = 'http:') {
     setLoading() {},
     setEngineState(state, options) {
       context.state = state;
+      context.message = options?.message;
       if (options?.capture) captureRequests.push({ state, event: options.event });
     },
     showRuntime(state) { shown.push(state); context.surface = state; },
@@ -118,7 +134,8 @@ async function testVariant(variant, basePath = '/', protocol = 'http:') {
       root: `/save/${variant}`,
       attach: async () => ({}),
       markDirty() {},
-      save: async () => true
+      async save() { context.saved = true; },
+      async destroy() { context.destroyed = true; }
     },
     preferences: {
       values: () => ({ playerName: 'Paloooz', qualityProfile: 'balanced', targetFps: 60, dynamicQuality: false })
@@ -131,7 +148,12 @@ async function testVariant(variant, basePath = '/', protocol = 'http:') {
       createOwnerDataSet: () => ({}),
       createWakeClient() {
         return {
-          ensureRunning: async () => wakeStatus
+          async ensureRunning(detail) {
+            assert.equal(detail.variant, 'rtcw-mp');
+            wakeChecks++;
+            if (unavailable) throw new Error('test match unavailable');
+            return { state: 'running', map: 'mp_depot', gametype: 5 };
+          }
         };
       },
       createQualityController() {
@@ -196,7 +218,14 @@ async function testVariant(variant, basePath = '/', protocol = 'http:') {
   sandbox.globalThis.Module = engine;
   Object.assign(engine, sandbox.globalThis.Module);
   sandbox.globalThis.Module = engine;
+  const load = context.dataClient.load;
+  context.dataClient.load = async () => { throw new Error('interrupted download'); };
+  await assert.rejects(adapter.start(), /interrupted download/);
+  assert.equal(context.destroyed, true);
+  context.dataClient.load = load;
   await adapter.start();
+  assert.equal(engine.configFile, `/save/${variant}/main/${variant === 'rtcw-sp' ? 'wolfconfig.cfg' : 'wolfconfig_mp.cfg'}`);
+  assert.equal(defaults, basePath === '/' ? 1 : 0, 'preserve restored native bindings and sensitivity');
   const suffix = variant === 'rtcw-sp' ? 'sp' : 'mp';
   assert.deepEqual(env.requests.sort(), ['wasm-game-data.json', `iowolf${suffix}.js`,
     `menus/${suffix}_wasm.pk3`, ...['cgame', 'qagame', 'ui'].map(name => `qvm/${suffix}/${name}.${suffix}.qvm`)]
@@ -211,17 +240,41 @@ async function testVariant(variant, basePath = '/', protocol = 'http:') {
   assert.equal(argument('r_ignoreFastPath'), variant === 'rtcw-sp' ? '0' : '1');
   assert.equal(argument('r_primitives'), '2');
   assert.equal(argument('vm_ui'), '2');
+  assert.equal(argument('com_maxfps'), '60');
+  if (basePath === '/') {
+    runtimeState = 1;
+    testFramePacing({
+      suffix, adapter, document, quality, module: sandbox.Module,
+      clock: elapsed => (now += elapsed)
+    });
+    runtimeState = 0;
+  }
 
+  assert.equal(wakeChecks, 0, 'launching the menu must not wake an arena');
   if (variant === 'rtcw-mp') {
-    await adapter.pointerButton({ button: 0, pressed: true }, { type: 'pointerup' });
-    for (let i = 0; i < 20 && !engine.joined; i += 1) {
-      await new Promise(resolve => setTimeout(resolve, 25));
-    }
+    const join = () => adapter.pointerButton({ button: 0, pressed: true }, { type: 'pointerdown' });
+    await Promise.all([join(), join()]);
+    assert.equal(wakeChecks, 1, 'coalesce overlapping Join presses');
     assert.equal(engine.joined, arena.MANAGED_CONNECT);
     assert.equal(arena.joinKeepsRuntime(shown), true);
     assert.ok(!shown.includes('launcher'));
 
-    console.log('RTCW MP adapter JOIN stays off the launcher');
+    runtimeState = 1;
+    assert.equal(adapter.readEngineState(), 'gameplay');
+    runtimeState = 0;
+    assert.equal(adapter.readEngineState(), 'menu');
+    engine.joined = null;
+    unavailable = true;
+    await join();
+    assert.equal(wakeChecks, 2, 'recheck the arena after leaving a match');
+    assert.equal(engine.joined, null, 'do not send native packets while unavailable');
+    assert.equal(context.state, 'menu');
+    assert.equal(adapter.readCaptureIntent(), false);
+    unavailable = false;
+    await join();
+    assert.equal(wakeChecks, 3);
+    assert.equal(engine.joined, arena.MANAGED_CONNECT);
+    console.log('RTCW MP Join waits for an explicit wake and allows a fresh retry from the menu');
   }
 
   async function frame(elapsed = 16) {
@@ -278,6 +331,54 @@ async function testVariant(variant, basePath = '/', protocol = 'http:') {
   await Promise.resolve();
   await frame();
   assert.equal(captureRequests.length, 0, 'opening the pause menu must not recapture');
+  const pad = (actions = {}) => adapter.controllerFrame({ actions, deltaMs: 16 });
+  pad();
+  pad({ right: 1, jump: 1 });
+  pad({ right: 1, jump: 1 });
+  assert.deepEqual(controller.splice(0), [[1004, 1], [13, 1]], 'send only active native key edges');
+  runtimeState = 1;
+  pad({ jump: 1 });
+  assert.deepEqual(controller.splice(0), [['release']], 'menu confirm must not leak into gameplay');
+  pad();
+  pad({ forward: 1, attack: 1, lookX: 0.25, lookY: -0.125 });
+  assert.deepEqual(controller.splice(0), [[119, 1], [1020, 1], ['look', 4, -2]]);
+  runtimeState = 2;
+  pad({ attack: 1 });
+  assert.deepEqual(controller.splice(0), [['release']], 'pause releases trigger and suppresses accidental accept');
+  pad();
+  pad({ backward: 1 });
+  adapter.controllerChanged({ activeIndex: null });
+  assert.deepEqual(controller.splice(0), [[1002, 1], ['release']]);
+  runtimeState = 1;
+  pad({ weapon: 1, nextWeapon: 1 });
+  adapter.controllerChanged({ activeIndex: 0, selection: 'disabled' });
+  assert.deepEqual(controller.splice(0), [[101, 1], [1031, 1], ['release']]);
+  runtimeState = 4;
+  pad({ forward: 1, jump: 1, attack: 1 });
+  assert.deepEqual(controller, [], 'no controller input while loading');
+  runtimeState = 1;
+  if (basePath === '/') {
+    let finishSave;
+    context.persistence.save = () => new Promise(resolve => {
+      context.saved = true;
+      finishSave = resolve;
+    });
+    adapter.contextLost();
+    assert.ok(context.paused && context.saved);
+    assert.equal(adapter.readEngineState(), 'paused');
+    const restoration = adapter.contextRestored();
+    await Promise.resolve();
+    assert.equal(context.state, 'paused', 'do not discard a queued IDBFS write on immediate restore');
+    finishSave();
+    await restoration;
+    assert.match(context.message, /restart/);
+  } else sandbox.Module.onAbort('VM test');
+  assert.equal(context.state, 'crashed');
+  assert.equal(adapter.readEngineState(), 'crashed');
+  assert.equal(adapter.readCaptureIntent(), false);
+  assert.equal(sandbox.Module.preMainLoop(), false, 'do not advance a stopped engine');
+  pad({ forward: 1 });
+  assert.deepEqual(controller, [], 'cannot dispatch to a stopped runtime');
   console.log(`${variant} delayed native Resume preserves capture without trapping menu input`);
   timers.forEach(clearInterval);
   console.log(`${variant} renderer arguments preserve its GL backend`);

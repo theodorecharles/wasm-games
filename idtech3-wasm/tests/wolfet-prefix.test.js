@@ -9,6 +9,7 @@ const http = require('node:http');
 const { fork } = require('node:child_process');
 const { once } = require('node:events');
 const vm = require('node:vm');
+const { createHash } = require('node:crypto');
 
 const game = path.resolve(__dirname, '../games/wolfet');
 const framework = path.resolve(process.env.WASM_GAME_PREFIX_FRAMEWORK_DIR ||
@@ -17,6 +18,8 @@ const clientSource = fs.readFileSync(path.join(game, 'web/js/client.js'), 'utf8'
 const adapterSource = fs.readFileSync(path.join(game, 'web/game-adapter.js'), 'utf8');
 const shellSource = fs.readFileSync(path.join(framework, 'dist/wasm-game-framework.js'), 'utf8');
 const manifest = JSON.parse(fs.readFileSync(path.join(game, 'web/wasm-game-data.json')));
+const revisioned = typeof require(path.join(framework, 'server/pwa.js')).createSiteServiceWorkerSource === 'function';
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function request(port, pathname, options = {}) {
   return new Promise((resolve, reject) => {
@@ -37,6 +40,8 @@ for (const basePath of ['/', '/wolfet/', '/arena/wolfet/']) {
     const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'wolfet-http-test-'));
     const dataRoot = path.join(temporary, 'data');
     t.after(() => fs.rmSync(temporary, { recursive: true, force: true }));
+    const shellRoot = path.join(temporary, 'shell');
+    fs.cpSync(path.join(framework, 'dist'), shellRoot, { recursive: true, dereference: true });
     for (const file of manifest.files) {
       const destination = path.join(dataRoot, file.path);
       fs.mkdirSync(path.dirname(destination), { recursive: true });
@@ -56,7 +61,7 @@ for (const basePath of ['/', '/wolfet/', '/arena/wolfet/']) {
     const child = fork(path.join(__dirname, 'fixtures/wolfet-http-host.cjs'), [], {
       env: { ...process.env, ETJS_DATA_ROOT: dataRoot,
         WASM_GAME_BASE_PATH: basePath,
-        WASM_GAME_FRAMEWORK_WEB_ROOT: path.join(framework, 'dist'),
+        WASM_GAME_FRAMEWORK_WEB_ROOT: shellRoot,
         WASM_GAME_FRAMEWORK_RUNTIME_ROOT: path.join(framework, 'server'),
         WASM_GAME_PASSWORD: 'fixture-password', WASM_GAME_SESSION_SECRET: require('node:crypto').randomBytes(32).toString('base64url'),
         ETJS_TRUST_PROXY: '0', ETJS_ADMIN_IPS: '' },
@@ -110,17 +115,46 @@ for (const basePath of ['/', '/wolfet/', '/arena/wolfet/']) {
     const worker = await get('service-worker.js');
     assert.equal(worker.headers['service-worker-allowed'], basePath);
     const listeners = {}, deletions = [];
-    const ownCache = `wasm-game-shell-0.9.6:${encodeURIComponent(basePath)}`;
-    const staleCache = `wasm-game-shell-0.9.5:${encodeURIComponent(basePath)}`;
+    const scope = ':' + encodeURIComponent(basePath);
+    const oldName = 'wasm-game-shell-0.9.6' + scope;
+    const staleCaches = ['wasm-game-shell-0.9.1' + scope];
+    let ownCache = oldName;
+    if (revisioned) {
+      const digests = { [basePath]: sha(html.body) };
+      for (const rel of ['shared-shell/wasm-game-framework.css', 'shared-shell/wasm-game-framework.js',
+        'shared-shell/wasm-game-bootstrap.js', 'wasm-game.json']) {
+        const asset = await get(rel);
+        assert.equal(asset.status, 200);
+        assert.equal(asset.headers['cache-control'], 'no-cache');
+        digests[basePath + rel] = sha(asset.body);
+      }
+      digests[basePath + 'game-adapter.js'] = sha(adapterSource);
+      ownCache = 'wasm-game-shell-0.9.6-' + sha(JSON.stringify(['wolfet', '', digests])) + scope;
+      assert.ok(worker.body.toString().includes(JSON.stringify(ownCache)));
+      staleCaches.push(oldName, 'wasm-game-shell-0.9.6-' + '0'.repeat(64) + scope);
+      // Bind mounts can change bytes without changing size, path or version.
+      const css = path.join(shellRoot, 'wasm-game-framework.css');
+      const original = fs.readFileSync(css);
+      const changed = Buffer.from(original);
+      changed[0] ^= 1;
+      fs.writeFileSync(css, changed);
+      const revised = await get('service-worker.js');
+      digests[basePath + 'shared-shell/wasm-game-framework.css'] = sha(changed);
+      const next = 'wasm-game-shell-0.9.6-' + sha(JSON.stringify(['wolfet', '', digests])) + scope;
+      assert.notEqual(next, ownCache);
+      assert.ok(revised.body.toString().includes(JSON.stringify(next)));
+      fs.writeFileSync(css, original);
+      assert.deepEqual((await get('service-worker.js')).body, worker.body);
+    }
     vm.runInNewContext(worker.body.toString(), {
       self: { addEventListener: (name, fn) => { listeners[name] = fn; }, clients: { claim() {} } },
-      caches: { keys: async () => [ownCache, staleCache, 'wasm-game-shell-0.9.5:%2Fsibling%2F'],
+      caches: { keys: async () => [ownCache, ...staleCaches, 'wasm-game-shell-0.9.5:%2Fsibling%2F'],
         delete: async key => { deletions.push(key); } }
     });
     let activation;
     listeners.activate({ waitUntil: promise => { activation = promise; } });
     await activation;
-    assert.deepEqual(deletions, [staleCache], 'activation must not evict sibling game caches');
+    assert.deepEqual(deletions, staleCaches, 'activation must not evict sibling game caches');
     assert.equal((await get('%63onfig.json')).status, 401, 'encoded path cannot bypass authentication');
     assert.equal((await get('game-data/status')).status, 401);
     const login = await get('auth/login', { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -128,6 +162,7 @@ for (const basePath of ['/', '/wolfet/', '/arena/wolfet/']) {
     assert.equal(login.status, 200);
     assert.ok(login.headers['set-cookie'][0].includes(`Path=${basePath};`));
     const headers = { cookie: login.headers['set-cookie'][0].split(';')[0] };
+    assert.equal((await get('game-adapter.js', { headers })).headers['cache-control'], 'no-store');
     const config = JSON.parse((await get('config.json', { headers })).body);
     assert.equal(config.variant, 'wolfet');
     assert.equal(config.wsPath, basePath + 'ws');

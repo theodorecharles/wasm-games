@@ -1,0 +1,134 @@
+--- a/src/client/menu/menu.c
++++ b/src/client/menu/menu.c
+@@ -6410,6 +6410,108 @@
+ 	}
+ }
+ 
++#ifdef YQ2_WEB
++#include <emscripten.h>
++
++// Match qmenu.c's drawing coordinates. Bitmap positions are both scaled.
++// Text menus use pixel X origins and scaled Y origins.
++static int
++Q2Web_HitItem(menuframework_s *menu, float x, float y, int *key)
++{
++	float scale = SCR_GetMenuScale();
++	for (int i = 0; i < menu->nitems; i++)
++	{
++		menucommon_s *item = menu->items[i];
++		if (!item || item->type == MTYPE_SEPARATOR || (item->flags & QMF_INACTIVE))
++			continue;
++
++		*key = K_ENTER;
++		if (item->type == MTYPE_BITMAP)
++		{
++			int w, h;
++			if (!item->name || !item->callback)
++				continue;
++			Draw_GetPicSize(&w, &h, (char *)item->name);
++			if (x >= item->x * scale && x < (item->x + w) * scale &&
++				y >= item->y * scale && y < (item->y + h) * scale)
++				return i;
++			continue;
++		}
++
++		float top = (menu->y + item->y) * scale;
++		if (y < top || y >= top + 8 * scale)
++			continue;
++
++		float origin = menu->x + item->x;
++		float label = origin + LCOLUMN_OFFSET * scale;
++		float width = item->name ? strlen(item->name) * 8 * scale : 0;
++		float left = item->type == MTYPE_ACTION && (item->flags & QMF_LEFT_JUSTIFY)
++			? label : label + 8 * scale - width;
++		float right = left + width;
++		float value = origin + RCOLUMN_OFFSET * scale;
++		if (item->type == MTYPE_FIELD)
++		{
++			right = value + (((menufield_s *)item)->visible_length + 2) * 8 * scale;
++			*key = 0;  // focus the edit field without committing it
++		}
++		else if (item->type == MTYPE_SLIDER)
++		{
++			right = value + 96 * scale;
++			*key = x < value + 48 * scale ? K_LEFTARROW : K_RIGHTARROW;
++		}
++		else if (item->type == MTYPE_SPINCONTROL)
++		{
++			const menulist_s *list = (const menulist_s *)item;
++			if (!list->itemnames)
++				continue;
++			int j = 0;
++			while (j < list->curvalue && list->itemnames[j])
++				j++;
++			if (!list->itemnames[j])
++				continue;
++			right = value + strlen(list->itemnames[j]) * 8 * scale;
++			*key = x < value ? K_LEFTARROW : K_RIGHTARROW;
++		}
++		else if (item->type != MTYPE_ACTION)
++			continue;
++		if (x >= left && x < right)
++			return i;
++	}
++	return -1;
++}
++
++// The shell delivers normalized coordinates on the trusted event stack.
++// Activate only when the down and up land on the same live menu entry.
++EMSCRIPTEN_KEEPALIVE int
++Q2Web_MenuPointer(double nx, double ny, int phase)
++{
++	static menuframework_s *pressed_menu;
++	static int pressed_item;
++	menuframework_s *menu = M_GetActiveMenu();
++	menuframework_s *previous_menu = pressed_menu;
++	int key = 0;
++	if (phase)
++		pressed_menu = NULL;
++	if (cls.key_dest != key_menu || !menu || menukeyitem_bind || Menu_PopupActive(&m_popup) ||
++		nx < 0 || nx >= 1 || ny < 0 || ny >= 1)
++		return 0;
++	int index = Q2Web_HitItem(menu, nx * viddef.width, ny * viddef.height, &key);
++	if (index < 0)
++		return 0;
++	if (phase == 2 && (previous_menu != menu || pressed_item != index))
++		return 0;
++	menu->cursor = index;
++	if (phase == 1)
++	{
++		pressed_menu = menu;
++		pressed_item = index;
++	}
++	else if (phase == 2 && key)
++		M_Keydown(key);
++	return 1;
++}
++#endif
++
+ void
+ M_Free(void)
+ {
+--- a/src/client/input/sdl2.c
++++ b/src/client/input/sdl2.c
+@@ -106,6 +106,8 @@
+ {
+ 	mouse_x = mouse_y = old_mouse_x = old_mouse_y = 0;
+ 	SDL_FlushEvent(SDL_MOUSEMOTION);
++	SDL_FlushEvent(SDL_MOUSEBUTTONDOWN);
++	SDL_FlushEvent(SDL_MOUSEBUTTONUP);
+ }
+ 
+ EMSCRIPTEN_KEEPALIVE void
+@@ -887,6 +889,11 @@
+ 
+ 			case SDL_MOUSEBUTTONDOWN:
+ 			case SDL_MOUSEBUTTONUP:
++#ifdef YQ2_WEB
++				// Uncaptured clicks are handled once by the shell's absolute pointer hook.
++				if (!q2web_input_captured || cls.key_dest == key_menu)
++					break;
++#endif
+ 				switch (event.button.button)
+ 				{
+ 					case SDL_BUTTON_LEFT:

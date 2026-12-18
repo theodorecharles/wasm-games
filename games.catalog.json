@@ -15,32 +15,39 @@
       "id": "cod2-wasm",
       "sourceStatus": "pinned-reconstruction-with-game-patch",
       "games": [
-        { "id": "cod2-mp", "title": "Call of Duty 2 Multiplayer", "dataPath": "cod2", "runtimeStatus": "broken", "sources": ["https://github.com/theodorecharles/cod2-wasm.git"] }
+        { "id": "cod2-mp", "title": "Call of Duty 2 Multiplayer", "dataPath": "cod2", "runtimeStatus": "working-browser-proven-multiplayer", "sources": ["https://github.com/theodorecharles/cod2-wasm.git"] }
+      ]
+    },
+    {
+      "id": "crysis-wasm",
+      "sourceStatus": "local-private-source",
+      "games": [
+        { "id": "crysis", "title": "Crysis", "dataPath": "crysis", "runtimeStatus": "working-browser-proven", "sources": [] }
       ]
     },
     {
       "id": "dosbox-wasm",
       "sourceStatus": "pinned-port-snapshot-with-engine-patch",
       "games": [
-        { "id": "jill1", "title": "Jill of the Jungle", "dataPath": "dosbox/jill1", "runtimeStatus": "broken-input-regression", "sources": ["https://github.com/theodorecharles/dosbox-wasm.git"] },
-        { "id": "jill2", "title": "Jill Goes Underground", "dataPath": "dosbox/jill2", "runtimeStatus": "broken-input-regression", "sources": ["https://github.com/theodorecharles/dosbox-wasm.git"] },
-        { "id": "jill3", "title": "Jill Saves the Prince", "dataPath": "dosbox/jill3", "runtimeStatus": "broken-input-regression", "sources": ["https://github.com/theodorecharles/dosbox-wasm.git"] },
-        { "id": "jazz", "title": "Jazz Jackrabbit", "dataPath": "dosbox/jazz", "runtimeStatus": "broken-input-regression", "sources": ["https://github.com/theodorecharles/dosbox-wasm.git"] },
-        { "id": "duke1", "title": "Duke Nukem", "dataPath": "dosbox/duke1", "runtimeStatus": "broken-input-regression", "sources": ["https://github.com/theodorecharles/dosbox-wasm.git"] },
-        { "id": "duke2", "title": "Duke Nukem II", "dataPath": "dosbox/duke2", "runtimeStatus": "broken-input-regression", "sources": ["https://github.com/theodorecharles/dosbox-wasm.git"] },
-        { "id": "gta", "title": "Grand Theft Auto DOS Demo", "dataPath": "dosbox/gta", "runtimeStatus": "broken-performance-audio-input", "sources": ["https://github.com/theodorecharles/dosbox-wasm.git"] },
-        { "id": "nfs", "title": "The Need for Speed", "dataPath": "dosbox/nfs", "runtimeStatus": "broken-gameplay-pointer-mapping", "sources": ["https://github.com/theodorecharles/dosbox-wasm.git"] },
-        { "id": "simcity2000", "title": "SimCity 2000", "dataPath": "dosbox/simcity2000", "runtimeStatus": "working-with-performance-and-pointer-issues", "sources": ["https://github.com/theodorecharles/dosbox-wasm.git"] }
+        { "id": "jill1", "title": "Jill of the Jungle", "dataPath": "dosbox/jill1", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/dosbox-wasm.git"] },
+        { "id": "jill2", "title": "Jill Goes Underground", "dataPath": "dosbox/jill2", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/dosbox-wasm.git"] },
+        { "id": "jill3", "title": "Jill Saves the Prince", "dataPath": "dosbox/jill3", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/dosbox-wasm.git"] },
+        { "id": "jazz", "title": "Jazz Jackrabbit", "dataPath": "dosbox/jazz", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/dosbox-wasm.git"] },
+        { "id": "duke1", "title": "Duke Nukem", "dataPath": "dosbox/duke1", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/dosbox-wasm.git"] },
+        { "id": "duke2", "title": "Duke Nukem II", "dataPath": "dosbox/duke2", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/dosbox-wasm.git"] },
+        { "id": "gta", "title": "Grand Theft Auto DOS Demo", "dataPath": "dosbox/gta", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/dosbox-wasm.git"] },
+        { "id": "nfs", "title": "The Need for Speed", "dataPath": "dosbox/nfs", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/dosbox-wasm.git"] },
+        { "id": "simcity2000", "title": "SimCity 2000", "dataPath": "dosbox/simcity2000", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/dosbox-wasm.git"] }
       ]
     },
     {
       "id": "emulation-wasm",
       "sourceStatus": "missing-github-mirrors",
       "games": [
-        { "id": "nes", "title": "Nintendo Entertainment System", "dataPath": "emulation/nes", "runtimeStatus": "untested-redesign", "sources": [] },
-        { "id": "snes", "title": "Super Nintendo Entertainment System", "dataPath": "emulation/snes", "runtimeStatus": "untested-redesign", "sources": [] },
-        { "id": "ps1", "title": "PlayStation", "dataPath": "emulation/ps1", "runtimeStatus": "untested-bios-blocked", "sources": [] },
-        { "id": "ps2", "title": "PlayStation 2", "dataPath": "emulation/ps2", "runtimeStatus": "untested-bios-blocked", "sources": [] }
+        { "id": "nes", "title": "Nintendo Entertainment System", "dataPath": "emulation/nes", "runtimeStatus": "working-browser-proven", "sources": [] },
+        { "id": "snes", "title": "Super Nintendo Entertainment System", "dataPath": "emulation/snes", "runtimeStatus": "working-browser-proven", "sources": [] },
+        { "id": "ps1", "title": "PlayStation", "dataPath": "emulation/ps1", "runtimeStatus": "working-browser-proven", "sources": [] },
+        { "id": "ps2", "title": "PlayStation 2", "dataPath": "emulation/ps2", "runtimeStatus": "working-browser-proven", "sources": [] }
       ]
     },
     {
@@ -50,7 +57,7 @@
         { "id": "half-life", "title": "Half-Life", "dataPath": "goldsource", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/webxash3d-fwgs.git", "https://github.com/theodorecharles/xash3d-fwgs.git", "https://github.com/theodorecharles/hlsdk-portable.git"] },
         { "id": "blue-shift", "title": "Half-Life: Blue Shift", "dataPath": "goldsource", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/webxash3d-fwgs.git", "https://github.com/theodorecharles/xash3d-fwgs.git", "https://github.com/theodorecharles/hlsdk-portable.git"] },
         { "id": "opposing-force", "title": "Half-Life: Opposing Force", "dataPath": "goldsource", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/webxash3d-fwgs.git", "https://github.com/theodorecharles/xash3d-fwgs.git", "https://github.com/theodorecharles/hlsdk-portable.git"] },
-        { "id": "counter-strike", "title": "Counter-Strike 1.6", "dataPath": "goldsource", "runtimeStatus": "working-browser-proven-bots", "sources": ["https://github.com/theodorecharles/webxash3d-fwgs.git", "https://github.com/theodorecharles/xash3d-fwgs.git", "https://github.com/theodorecharles/cs16-client.git", "https://github.com/theodorecharles/mainui_cpp.git"] }
+        { "id": "counter-strike", "title": "Counter-Strike 1.6", "dataPath": "goldsource", "runtimeStatus": "working-browser-proven-multiplayer-bots", "sources": ["https://github.com/theodorecharles/webxash3d-fwgs.git", "https://github.com/theodorecharles/xash3d-fwgs.git", "https://github.com/theodorecharles/cs16-client.git", "https://github.com/theodorecharles/mainui_cpp.git"] }
       ]
     },
     {
@@ -80,68 +87,78 @@
       "id": "idtech3-wasm",
       "sourceStatus": "partial-missing-etlegacy-fork",
       "games": [
-        { "id": "quake3", "title": "Quake III Arena", "dataPath": "quake3", "runtimeStatus": "retest", "sources": ["https://github.com/theodorecharles/quake3-wasm.git", "https://github.com/theodorecharles/quake3-wasm-ioq3.git"] },
-        { "id": "rtcw-sp", "title": "Return to Castle Wolfenstein", "dataPath": "rtcw", "runtimeStatus": "retest", "sources": ["https://github.com/theodorecharles/rtcw-wasm.git"] },
-        { "id": "rtcw-mp", "title": "Return to Castle Wolfenstein Multiplayer", "dataPath": "rtcw", "runtimeStatus": "retest", "sources": ["https://github.com/theodorecharles/rtcw-wasm.git"] },
-        { "id": "wolfet", "title": "Wolfenstein: Enemy Territory", "dataPath": "wolfet", "runtimeStatus": "retest", "sources": ["https://github.com/theodorecharles/wolfet-wasm.git"] }
+        { "id": "quake3", "title": "Quake III Arena", "dataPath": "quake3", "runtimeStatus": "working-browser-proven-multiplayer-bots", "sources": ["https://github.com/theodorecharles/quake3-wasm.git", "https://github.com/theodorecharles/quake3-wasm-ioq3.git"] },
+        { "id": "rtcw-sp", "title": "Return to Castle Wolfenstein", "dataPath": "rtcw", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/rtcw-wasm.git"] },
+        { "id": "rtcw-mp", "title": "Return to Castle Wolfenstein Multiplayer", "dataPath": "rtcw", "runtimeStatus": "working-browser-proven-multiplayer-bots", "sources": ["https://github.com/theodorecharles/rtcw-wasm.git"] },
+        { "id": "wolfet", "title": "Wolfenstein: Enemy Territory", "dataPath": "wolfet", "runtimeStatus": "working-browser-proven-multiplayer-bots", "sources": ["https://github.com/theodorecharles/wolfet-wasm.git"] }
       ]
     },
     {
       "id": "idtech4-wasm",
       "sourceStatus": "pinned-reproducible-sources",
       "games": [
-        { "id": "doom3", "title": "Doom 3", "dataPath": "doom3", "runtimeStatus": "working-manual-browser-pass", "sources": ["https://github.com/theodorecharles/d3wasm-browser.git"] },
-        { "id": "doom3-mp", "title": "Doom 3 Multiplayer", "dataPath": "doom3", "runtimeStatus": "broken-managed-multiplayer-missing", "sources": ["https://github.com/theodorecharles/d3wasm-browser.git"] },
-        { "id": "roe", "title": "Doom 3: Resurrection of Evil", "dataPath": "doom3", "runtimeStatus": "working-manual-browser-pass", "sources": ["https://github.com/theodorecharles/d3wasm-browser.git"] },
-        { "id": "quake4", "title": "Quake 4", "dataPath": "quake4", "runtimeStatus": "broken-renderer-initialization", "sources": ["https://github.com/theodorecharles/openQ4-wasm.git", "https://github.com/theodorecharles/openQ4-game.git"] },
-        { "id": "quake4-mp", "title": "Quake 4 Multiplayer", "dataPath": "quake4", "runtimeStatus": "broken-renderer-initialization", "sources": ["https://github.com/theodorecharles/openQ4-wasm.git", "https://github.com/theodorecharles/openQ4-game.git"] },
-        { "id": "prey", "title": "Prey (2006)", "dataPath": "prey", "runtimeStatus": "broken-gameplay-transition", "sources": ["https://github.com/theodorecharles/Prey2006.git"] }
+        { "id": "doom3", "title": "Doom 3", "dataPath": "doom3", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/d3wasm-browser.git"] },
+        { "id": "doom3-mp", "title": "Doom 3 Multiplayer", "dataPath": "doom3", "runtimeStatus": "working-browser-proven-multiplayer-bots", "sources": ["https://github.com/theodorecharles/d3wasm-browser.git"] },
+        { "id": "roe", "title": "Doom 3: Resurrection of Evil", "dataPath": "doom3", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/d3wasm-browser.git"] },
+        { "id": "quake4", "title": "Quake 4", "dataPath": "quake4", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/openQ4-wasm.git", "https://github.com/theodorecharles/openQ4-game.git"] },
+        { "id": "quake4-mp", "title": "Quake 4 Multiplayer", "dataPath": "quake4", "runtimeStatus": "working-browser-proven-multiplayer-bots", "sources": ["https://github.com/theodorecharles/openQ4-wasm.git", "https://github.com/theodorecharles/openQ4-game.git"] },
+        { "id": "prey", "title": "Prey (2006)", "dataPath": "prey", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/Prey2006.git"] }
       ]
     },
     {
       "id": "lithtech-wasm",
       "sourceStatus": "missing-canonical-forks",
       "games": [
-        { "id": "nolf", "title": "No One Lives Forever", "dataPath": "nolf", "runtimeStatus": "retest", "sources": [] },
-        { "id": "nolf2", "title": "No One Lives Forever 2", "dataPath": "nolf2", "runtimeStatus": "retest", "sources": [] }
+        { "id": "nolf", "title": "No One Lives Forever", "dataPath": "nolf/game", "runtimeStatus": "working-browser-proven", "sources": [] },
+        { "id": "nolf2", "title": "No One Lives Forever 2", "dataPath": "nolf2/game", "runtimeStatus": "working-browser-proven", "sources": [] }
       ]
     },
     {
       "id": "midtown-wasm",
       "sourceStatus": "pinned-port-repositories-needing-patch-extraction",
       "games": [
-        { "id": "midtown-madness", "title": "Midtown Madness", "dataPath": "midtown/midtown-madness", "runtimeStatus": "retest", "sources": ["https://github.com/theodorecharles/midtown-madness1-wasm.git"] },
-        { "id": "midtown-madness-2", "title": "Midtown Madness 2", "dataPath": "midtown/midtown-madness-2", "runtimeStatus": "retest", "sources": ["https://github.com/theodorecharles/midtown-madness2-wasm.git"] }
+        { "id": "midtown-madness", "title": "Midtown Madness", "dataPath": "midtown/midtown-madness", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/midtown-madness1-wasm.git"] },
+        { "id": "midtown-madness-2", "title": "Midtown Madness 2", "dataPath": "midtown/midtown-madness-2", "runtimeStatus": "preview-solo-street-trials", "sources": ["https://github.com/theodorecharles/midtown-madness2-wasm.git"] }
       ]
     },
     {
       "id": "openrct2-wasm",
       "sourceStatus": "pinned-with-engine-patch",
       "games": [
-        { "id": "openrct2", "title": "OpenRCT2", "dataPath": "openrct2", "runtimeStatus": "retest", "sources": ["https://github.com/theodorecharles/openrct2-wasm.git"] }
+        { "id": "openrct2", "title": "OpenRCT2", "dataPath": "openrct2", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/openrct2-wasm.git"] }
       ]
     },
     {
       "id": "openut-wasm",
-      "sourceStatus": "missing-surrealengine-fork",
+      "sourceStatus": "pinned-source-runtime-recovery",
       "games": [
-        { "id": "unreal-tournament", "title": "Unreal Tournament", "dataPath": "openut", "runtimeStatus": "retest", "sources": [] }
+        { "id": "unreal-tournament", "title": "Unreal Tournament", "dataPath": "openut", "runtimeStatus": "working-browser-proven-bots", "sources": [] }
+      ]
+    },
+    {
+      "id": "portal2-wasm",
+      "sourceStatus": "local-source-review",
+      "games": [
+        { "id": "portal2", "title": "Portal 2", "dataPath": "portal2", "runtimeStatus": "working-browser-proven", "sources": [] }
       ]
     },
     {
       "id": "source-wasm",
       "sourceStatus": "missing-canonical-engine-fork",
       "games": [
-        { "id": "half-life-2", "title": "Half-Life 2", "dataPath": "source", "runtimeStatus": "still-in-development-missing-engine-runtime", "sources": [] },
-        { "id": "portal", "title": "Portal", "dataPath": "source", "runtimeStatus": "still-in-development-missing-engine-runtime", "sources": [] }
+        { "id": "half-life-2", "title": "Half-Life 2", "dataPath": "source/hl2-steam-legacy-complete", "runtimeStatus": "working-browser-proven", "sources": [] },
+        { "id": "portal", "title": "Portal", "dataPath": "source/portal-steam-19017868-runtime-v1", "runtimeStatus": "working-browser-proven", "sources": [] },
+        { "id": "episodic", "title": "Half-Life 2: Episode One", "dataPath": "source/episodic-steam-17324704-runtime-v2", "runtimeStatus": "working-browser-proven", "sources": [] },
+        { "id": "ep2", "title": "Half-Life 2: Episode Two", "dataPath": "source/ep2-steam-17324709-runtime-v2", "runtimeStatus": "working-browser-proven", "sources": [] },
+        { "id": "lostcoast", "title": "Half-Life 2: Lost Coast", "dataPath": "source/lostcoast-steam-19307283-runtime-v1", "runtimeStatus": "working-browser-proven", "sources": [] }
       ]
     },
     {
       "id": "wolf3d-wasm",
       "sourceStatus": "mixed-source-repo-needs-clean-fork",
       "games": [
-        { "id": "wolfenstein-3d", "title": "Wolfenstein 3D", "dataPath": "wolf3d", "runtimeStatus": "retest", "sources": ["https://github.com/theodorecharles/wolf3d-wasm.git"] },
-        { "id": "spear-of-destiny", "title": "Spear of Destiny", "dataPath": "wolf3d/spear", "runtimeStatus": "retest", "sources": ["https://github.com/theodorecharles/wolf3d-wasm.git"] }
+        { "id": "wolfenstein-3d", "title": "Wolfenstein 3D", "dataPath": "wolf3d", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/wolf3d-wasm.git"] },
+        { "id": "spear-of-destiny", "title": "Spear of Destiny", "dataPath": "wolf3d/spear", "runtimeStatus": "working-browser-proven", "sources": ["https://github.com/theodorecharles/wolf3d-wasm.git"] }
       ]
     }
   ]

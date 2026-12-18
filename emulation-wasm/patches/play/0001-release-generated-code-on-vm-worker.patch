@@ -1,0 +1,27 @@
+diff --git i/Source/PS2VM.cpp w/Source/PS2VM.cpp
+index 5c8ded9..b9e0d75 100644
+--- i/Source/PS2VM.cpp
++++ w/Source/PS2VM.cpp
+@@ -332,7 +332,9 @@ void CPS2VM::Destroy()
+ {
+ 	m_mailBox.SendCall(std::bind(&CPS2VM::DestroyImpl, this));
+ 	m_thread.join();
++#ifndef __EMSCRIPTEN__
+ 	DestroyVM();
++#endif
+ }
+ 
+ fs::path CPS2VM::GetStateDirectoryPath()
+@@ -1009,6 +1011,12 @@ void CPS2VM::EmuThread()
+ 		}
+ 	}
+ 	static_cast<CEeExecutor*>(m_ee->m_EE.m_executor.get())->RemoveExceptionHandler();
++#ifdef __EMSCRIPTEN__
++	// Generated functions belong to the Emscripten worker that registered them.
++	DestroyVM();
++	m_iop.reset();
++	m_ee.reset();
++#endif
+ #ifdef __ANDROID__
+ 	Framework::CJavaVM::DetachCurrentThread();
+ #endif

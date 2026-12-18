@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenMM2 · Street Trials</title>
+  <link rel="stylesheet" href="./hud.css">
+  <style>
+    :root { color-scheme: dark; font: 16px/1.55 system-ui, sans-serif; color: #f0f4ff; background: #0d1622; }
+    body { max-width: 1120px; margin: auto; padding: 32px 6vw; }
+    h1 { margin: 0; font-size: clamp(2.1rem, 5vw, 3.6rem); font-style: italic; letter-spacing: -.05em; line-height: 1.1; }
+    h1 span { color: #8defd1; }
+    .eyebrow { display: block; color: #91adc8; font-size: .72rem; font-weight: 700; letter-spacing: .18em; margin-bottom: .45rem; }
+    p { color: #bacce1; }
+    button, summary { cursor: pointer; }
+    button, select { border: 1px solid #42617e; border-radius: 6px; background: #17293c; color: #e8f4ff; }
+    button:hover { border-color: #78cbd5; }
+    button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid #8defd1; }
+    summary { font-weight: 650; color: #9ec1dd; }
+    details { padding: .75rem 0; border-top: 1px solid #294457; }
+    #choices { display: flex; gap: .75rem; flex-wrap: wrap; margin: 12px 0; }
+    #choices label { display: grid; flex: 1 1 10em; min-width: 0; color: #bbd7eb; }
+    #choices label:first-child { flex-grow: 3; }
+    #choices select { margin: .25rem 0 0; }
+    #gates, #record, #storage, #audioInfo { color: #afcce1; font-size: .9rem; }
+    #record { font-variant-numeric: tabular-nums; color: #ffbf77; padding-left: .5rem; }
+    #panelActions { margin: .4rem 0 1rem; }
+    #runtime p { margin: .5rem 0; }
+    #runtime button, #runtime select { margin: 4px; }
+    #telemetry, #viewStatus { font-size: .85rem; }
+    input, select, button { max-width: 100%; font: inherit; }
+    button, select { padding: 6px 12px; margin: 8px; }
+    canvas { display: block; width: 100%; height: auto; border: 1px solid #48657e; background: #101e2d; cursor: crosshair; }
+    #room, #position { display: block; min-height: 2em; margin: 8px 0; color: #ffe887; }
+    #position { color: #9ee2ff; }
+    #map:focus-visible { outline: 3px solid #9ee2ff; }
+    #status[data-error] { color: #ffafa3; }
+    [hidden] { display: none !important; }
+    #bench { border-block: 1px solid #48657e; padding: 12px 0; }
+    #bench h2 { font-size: 1.25rem; margin: 0; color: #b0e4ff; }
+    #views { display: grid; gap: 12px; grid-template-columns: 2fr 1fr; align-items: center; }
+    #views.mapOnly { grid-template-columns: minmax(0, 620px); justify-content: center; }
+    #views:focus-visible { outline: 2px solid #b0e4ff; outline-offset: 4px; }
+    #telemetry { display: block; color: #affeec; font-variant-numeric: tabular-nums; }
+    #viewStatus { font-size: 0.9rem; }
+    #feedback { color: #ffe887; }
+    #feedback:empty { display: none; }
+    #touch button { touch-action: none; user-select: none; }
+    #timed { background: #97f3de; color: #0b3027; border: 0; font-weight: 700; margin-left: 0; padding: 10px 22px; }
+    button:disabled { opacity: .55; }
+    @media (max-width: 740px) {
+      #views { grid-template-columns: 1fr; }
+      #local { max-width: 260px; margin: 0 auto; }
+      button, select { margin: 4px; padding: 6px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <span class="eyebrow">OPENMM2 · EXPERIMENTAL BUILD</span>
+    <h1>Street <span>Trials</span></h1>
+    <p>Race the clock on routes from your local files. This build uses original time-trial rules and a separate driving model. Traffic and the original game simulation are unavailable.</p>
+    <label>Choose a local <code>MM2CORE.AR</code> file
+      <input id="archive" type="file" accept=".ar,application/octet-stream">
+    </label>
+    <p id="status" role="status">Files stay in this browser tab.</p>
+    <section id="inspector" hidden>
+      <label>City <select id="city"></select></label>
+      <button id="close" type="button">Close archive</button>
+      <section id="bench" hidden>
+        <div id="setup">
+          <h2 id="cityTitle">Solo events</h2>
+          <div id="choices">
+            <label>Course <select id="event"></select></label>
+            <label>Vehicle <select id="vehicle"></select></label>
+            <label id="presetControl" hidden>Rules <select id="preset"></select></label>
+            <label id="lapsControl">Laps <select id="laps">
+              <option>1</option><option>2</option><option>3</option><option>4</option>
+            </select></label>
+          </div>
+          <div><span id="gates"></span><span id="record"></span></div>
+          <p id="presetNote" hidden></p>
+          <p id="carInfo" hidden></p>
+          <details>
+            <summary>Vehicle paint and city textures</summary>
+            <p>Select MM2TEX.AR for vehicle paint, streets, buildings and the event sky. Street and building texture placement is estimated. Practice and free trials use the amateur sky.</p>
+            <input type="file" id="textureFiles" aria-label="Local texture archive" accept=".ar,application/octet-stream">
+            <button id="clearPaint" type="button">Remove textures</button>
+            <label>Paint <select id="paintStyle" disabled></select></label>
+            <p id="paintInfo" role="status"></p>
+          </details>
+          <p>Pass through each green ring in order. The amber marker points to the next gate. Finish a circuit by returning to the start.</p>
+          <p>Blue dots suggest a route across connected ground. Watch for curbs, tight turns and obstacles.</p>
+          <div id="panelActions">
+            <button id="timed" type="button" disabled>Start time trial</button>
+            <button id="watch" type="button" hidden>Replay best</button>
+            <button id="resumeRun" type="button" hidden>Load run</button>
+            <button id="resumePreset" type="button" hidden>Load event</button>
+            <span id="storage"></span>
+          </div>
+          <div id="recovery" hidden>
+            <p id="recoveryMessage" role="status"></p>
+            <button id="recoverRun" type="button">Load corrected copy</button>
+            <button id="cancelRecovery" type="button">Cancel</button>
+          </div>
+          <details>
+            <summary>How to drive</summary>
+            <p>Press V to switch between chase and driver views on vehicles with a matching fixed camera. In driver view, follow your ghost on the map.</p>
+            <p>Steer with A/D or the left and right arrows. W or Up accelerates. S or Down brakes. Use Space for the handbrake and R at rest to shift between forward and reverse.</p>
+            <p>Pan the camera with Q/E. Press P or Escape to pause. Select Save run to pause and keep one unfinished time trial.</p>
+            <p>With a standard controller, steer with the left stick. RT accelerates, LT brakes and the bottom face button applies the handbrake. The right stick pans the camera.</p>
+          </details>
+          <details>
+            <summary>Driving settings</summary>
+            <p><label><input type="checkbox" id="showGhost" checked> Show your best ghost</label> · Replays record up to ten minutes.</p>
+            <label>Stick dead zone <select id="deadZone"><option value="0.05">5%</option><option value="0.15">15%</option><option value="0.25">25%</option></select></label>
+            <label>Perspective view <select id="resolution"><option value="640">640 × 360</option><option value="960">960 × 540</option><option value="1280">1280 × 720</option></select></label>
+            <p>For engine and horn sounds, select MM2AUD.AR. You can include MM2AUDEX.AR for alternate samples. Hold H while driving to sound the vehicle's horn where available.</p>
+            <input id="soundFiles" aria-label="Optional local audio archives" type="file" accept=".ar,application/octet-stream" multiple>
+            <button id="clearSound" type="button">Remove audio</button>
+            <p>Your settings, course records, one time trial and one event save stay in this browser. Reopen the same archive and city to load a run.</p>
+          </details>
+          <details>
+            <summary>Free practice</summary>
+            <p>Practice checks the ground and vehicle clearance. It may adjust your heading or use a nearby spot inside the marker, including a roadside start when the lane is out of reach. Timed courses stay unchanged.</p>
+            <label>Place at <select id="startPoint"></select></label>
+            <button id="startTest" type="button" disabled>Start practice</button>
+            <p><label><input id="guard" type="checkbox"> Stop at projected boundary lines</label> · Experimental. Ignores wall height and may block bridges.</p>
+          </details>
+        </div>
+        <div id="runtime" hidden>
+          <strong id="subject"></strong>
+          <label id="markerControl">Map marker <select id="marker"></select></label>
+          <button id="pauseTest" type="button">Pause</button>
+          <button id="gear" type="button">Shift D / R</button>
+          <button id="cameraView" type="button" hidden>Driver view · V</button>
+          <button id="saveRun" type="button">Save run</button>
+          <button id="resetTest" type="button">Restart</button>
+          <button id="stopTest" type="button">Exit</button>
+          <div id="challengeHud" hidden></div>
+          <div id="views" tabindex="0" role="group" aria-label="Driving controls">
+            <canvas id="perspective" width="960" height="540" aria-label="Perspective geometry"></canvas>
+            <canvas id="local" width="420" height="420" aria-label="Local map with vehicle and marker"></canvas>
+          </div>
+          <div id="touch">
+            <button type="button" data-key="ArrowLeft">Left</button>
+            <button type="button" data-key="ArrowRight">Right</button>
+            <button type="button" data-key="ArrowDown">Brake</button>
+            <button type="button" data-key="ArrowUp">Throttle</button>
+            <button type="button" data-key="Space">Handbrake</button>
+            <button id="signal" type="button" data-key="KeyH" hidden>Horn</button>
+          </div>
+          <p>Focus the view and use WASD or arrows. Space applies the handbrake. R shifts at rest. P pauses. Q and E pan the camera. Controllers use the left stick and triggers.</p>
+          <div id="telemetry"></div>
+          <p id="viewStatus"></p>
+        </div>
+        <label>Engine volume <input id="volume" type="range" min="0" max="100" value="50"></label>
+        <span id="audioInfo" role="status"></span>
+        <p id="feedback" role="status"></p>
+      </section>
+      <div id="planPanel">
+      <p>Roads appear in light gray. Brown areas mark median footprints with unknown height. Point at a room to read the upper surface height and highlight its connected neighbors in teal.</p>
+      <div id="routes" hidden>
+        <label>Opponent path <select id="route"></select></label>
+        <label>Wheel geometry <select id="model"></select></label>
+        <p>Choose a path to inspect its recorded positions. Use the buttons or focus the map and press the left and right arrow keys. Wheel probes use the estimated heading at each position.</p>
+        <button id="previous" type="button">Previous point</button>
+        <button id="next" type="button">Next point</button>
+        <output id="position"></output>
+      </div>
+      <canvas id="map" width="1120" height="700" tabindex="0" aria-label="City roads, terrain and room boundaries"></canvas>
+      <output id="room"></output>
+      </div>
+    </section>
+  </main>
+  <script type="module">
+    import { installInspector } from './inspector.mjs';
+    installInspector(document);
+  </script>
+</body>
+</html>

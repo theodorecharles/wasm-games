@@ -1,0 +1,15 @@
+diff --git a/src/gl/texture_params.c b/src/gl/texture_params.c
+--- a/src/gl/texture_params.c
++++ b/src/gl/texture_params.c
+@@ -923,6 +923,11 @@
+                 glstate->actual_tex2d[i] = t;
+             }
+         }
++#ifdef __EMSCRIPTEN__
++        // Binding zero unbinds the WebGL texture. Mipmaps and sampler
++        // parameters only exist on actual WebGL texture objects.
++        if (!t) continue;
++#endif
+         // check, if drawing, if mipmap needs some special care...
+         if(drawing) {
+             if((globals4es.automipmap==3) || ((globals4es.automipmap==1) && (tex->mipmap_auto==0)) || (tex->compressed && (tex->mipmap_auto==0)))

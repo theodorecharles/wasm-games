@@ -15,6 +15,12 @@ try {
   execFileSync('tar',['-x','-C',temporary],{input:execFileSync('git',['-C',source,'archive',commit],{maxBuffer:32*1024*1024})});
   const files=new Set();
   const series=fs.readFileSync(path.join(root,'patches/series'),'utf8').split('\n').map(x=>x.trim()).filter(x=>x && !x.startsWith('#'));
+  for(const game of ['wolfenstein-3d','spear-of-destiny']) {
+    const manifest=JSON.parse(fs.readFileSync(path.join(root,'games',game,'sources.json'),'utf8'));
+    const engine=manifest.repositories.find(repo=>repo.name==='wolf4sdl');
+    assert.equal(engine.commit,commit);
+    assert.deepEqual(engine.patches,series.map(name=>'../../patches/'+name),game+' patch list differs from patches/series');
+  }
   for(const patch of series) {
     const file=path.join(root,'patches',patch);
     execFileSync('git',['apply','--check',file],{cwd:temporary});

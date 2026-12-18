@@ -18,7 +18,8 @@ function extract(text,name) {
   assert.equal(depth,0);return text.slice(match.index,end);
 }
 const table=menu.match(/static const char\* const ScanNames\[SDLK_LAST\][\s\S]*?\};/)[0];
-const names=extract(menu,'IN_GetScanName'),controller=extract(input,'WolfWasm_BrowserControllerKey');
+const names=extract(menu,'IN_GetScanName'),controller=input.slice(input.indexOf('static bool WebPhysical'),
+  input.indexOf('extern "C" EMSCRIPTEN_KEEPALIVE void WolfWasm_BrowserControllerKey'))+extract(input,'WolfWasm_BrowserControllerKey');
 const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'wolf-key-bindings-')),results={};
 try {
   const headers=stageNativeKeyHeaders(temporary);

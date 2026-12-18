@@ -42,6 +42,7 @@ class FakeAudioContext {
     this.currentTime = 1;
     this.destination = {};
     this.starts = [];
+    this.sources = [];
   }
   addEventListener() {}
   createBuffer(channels, length, sampleRate) {
@@ -50,7 +51,14 @@ class FakeAudioContext {
   }
   createBufferSource() {
     const context = this;
-    return { connect() {}, start(time) { context.starts.push(time); } };
+    const source = {
+      connect() { this.connected = true; },
+      disconnect() { this.connected = false; },
+      start(time) { context.starts.push(time); },
+      stop() { this.stopped = true; }
+    };
+    this.sources.push(source);
+    return source;
   }
   async resume() { this.state = 'running'; }
   async suspend() { this.state = 'suspended'; }
@@ -70,8 +78,23 @@ assert.equal(sink.snapshot().buffers, 3);
 assert.equal(sink.snapshot().frames, 768);
 assert(sink.snapshot().highWaterQueuedSeconds > 0.08);
 
+// No clock advance during a suspended AudioContext. If old buffers were
+// still connected, the first resumed buffer would overlap the first queue.
+const previous = sink.context.sources.slice();
+previous[0].onended();
+await sink.suspend();
+assert.equal(sink.snapshot().queuedSeconds, 0);
+assert.equal(previous[0].stopped, undefined, 'completed sources are removed');
+assert.ok(previous.every(source => !source.connected));
+assert.ok(previous.slice(1).every(source => source.stopped));
+assert.equal(sink.enqueue(transferred[3].message), false);
+await sink.resume();
+assert.equal(sink.enqueue({ ...transferred[2].message, sequence: 11 }), true);
+assert.equal(sink.context.starts.at(-1), sink.context.starts[0]);
+assert.equal(sink.snapshot().sequenceGaps, 0, 'intentional pause is not producer loss');
+
 sink.context.currentTime = 2;
-assert.equal(sink.enqueue(transferred[3].message), true);
+assert.equal(sink.enqueue({ ...transferred[3].message, sequence: 12 }), true);
 assert.equal(sink.snapshot().underruns, 1, 'late producer delivery must be measured');
 assert(sink.snapshot().underrunSeconds > 0);
 

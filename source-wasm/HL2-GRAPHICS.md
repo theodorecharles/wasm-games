@@ -2,12 +2,11 @@
 
 ## Display and quality
 
-Half-Life 2, Episode One, Episode Two and Lost Coast fit the available window in physical pixels.
+Half-Life 2, Episode One, Episode Two, Lost Coast and Portal fit the available window in physical pixels.
 The adapter applies the device pixel ratio, rounds to even dimensions and
 limits the render size to 640×480 through 3840×2160. The aspect ratio ranges
 from 4:3 to 32:9. The current backing size is visible in
-`document.documentElement.dataset.sourceResolution`. Other Source games
-keep their existing size settings.
+`document.documentElement.dataset.sourceResolution`.
 
 The shell resizes the CSS surface immediately. After the window settles for
 200 ms, the engine thread applies the latest requested size. A dimension-only

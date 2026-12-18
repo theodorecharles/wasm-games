@@ -5,7 +5,13 @@ let persistenceManager = null;
 let telemetryTimer = 0;
 let failed = false;
 let surface = null;
+const interrupted = new Set();
+let restorationTimer;
+let deferredResize = null;
+let presentation = null;
 let persistenceRoot = '';
+let framePeriod = 25;
+let nextFrame = 0;
 const inputCounters = { pointer: 0, key: 0 };
 const hotCacheState = { files: 0, bytes: 0 };
 
@@ -81,7 +87,8 @@ function mountInstallationObjects(FS, workerFs, groups, hotCache) {
   if (!files.length) return 0;
   const names = new Set();
   for (const file of files) {
-    if (!file.name || /[/\\]/.test(file.name) || names.has(file.name)) {
+    if (!file.name || file.name.includes('\\') || names.has(file.name) ||
+        file.name.split('/').some(part => !part || part === '.' || part === '..')) {
       throw new Error(`Invalid or duplicate installation object: ${file.name}`);
     }
     names.add(file.name);
@@ -100,14 +107,105 @@ function stateName(value) {
   return 'loading';
 }
 
+function setFrameRate(value) {
+  const fps = [20, 30, 40].includes(value) ? value : 40;
+  framePeriod = 1000 / fps;
+  nextFrame = 0;
+}
+
+// Emscripten calls this on each display frame. Native RunFrame advances its
+// own elapsed-time accumulator at 40 simulation ticks per second.
+function frameDue() {
+  if (failed || interrupted.size) return false;
+  const now = performance.now();
+  if (now + 0.5 < nextFrame) return false;
+  if (!nextFrame || now - nextFrame >= framePeriod) nextFrame = now;
+  nextFrame += framePeriod;
+  return true;
+}
+
+function nativePoint(message) {
+  // The game's UI is scaled independently of the worker's render buffer.
+  const width = runtime._OpenRCT2Wasm_ContextWidth?.() || surface.width;
+  const height = runtime._OpenRCT2Wasm_ContextHeight?.() || surface.height;
+  return [
+    Math.min(width - 1, Math.floor(message.normalizedX * width)),
+    Math.min(height - 1, Math.floor(message.normalizedY * height))
+  ];
+}
+
+// The native painter supplies logical pixels, which can differ from the
+// canvas size after the user changes OpenRCT2's own interface scale.
+function presentPixels(pixels, width, height) {
+  if (failed || interrupted.size) return;
+  if (!presentation || presentation.width !== width || presentation.height !== height) {
+    const context = surface.getContext('2d');
+    if (!context) throw new Error('OpenRCT2 could not create a 2D display.');
+    presentation = { context, width, height, image: context.createImageData(width, height) };
+  }
+  const { context, image } = presentation;
+  image.data.set(pixels);
+  if (width === surface.width && height === surface.height) {
+    context.putImageData(image, 0, 0);
+    return;
+  }
+  if (!presentation.buffer) {
+    presentation.buffer = new OffscreenCanvas(width, height);
+    presentation.writer = presentation.buffer.getContext('2d');
+    if (!presentation.writer) throw new Error('OpenRCT2 could not create a scaling buffer.');
+    watchSurface(presentation.buffer);
+  }
+  presentation.writer.putImageData(image, 0, 0);
+  context.imageSmoothingEnabled = !Number.isInteger(surface.width / width) ||
+    !Number.isInteger(surface.height / height);
+  context.drawImage(presentation.buffer, 0, 0, surface.width, surface.height);
+}
+
+function watchSurface(canvas) {
+  // Each 2D context can be lost independently. Wait for both under one
+  // deadline, ignoring detached scale buffers from previous render sizes.
+  canvas.addEventListener('contextlost', () => {
+    if (failed || (canvas !== surface && canvas !== presentation?.buffer)) return;
+    const waiting = interrupted.size;
+    interrupted.add(canvas);
+    if (waiting) return;
+    post('surface-lost');
+    restorationTimer = setTimeout(() => {
+      if (!interrupted.size || failed) return;
+      failed = true;
+      post('error', 'OpenRCT2 could not restore the display. Reload to try again.');
+    }, 15000);
+  });
+  canvas.addEventListener('contextrestored', () => {
+    if (failed || !interrupted.delete(canvas) || interrupted.size) return;
+    clearTimeout(restorationTimer);
+    presentation = null;
+    if (deferredResize) {
+      resizeDisplay(deferredResize);
+      deferredResize = null;
+    }
+    nextFrame = 0;
+    post('surface-restored');
+  });
+}
+
+function resizeDisplay({ width, height }) {
+  self.screen.width = self.screen.availWidth = width;
+  self.screen.height = self.screen.availHeight = height;
+  self.window.innerWidth = self.window.outerWidth = width;
+  self.window.innerHeight = self.window.outerHeight = height;
+  self.document.body.clientWidth = width;
+  self.document.body.clientHeight = height;
+  runtime.setCanvasSize?.(width, height, false);
+  runtime._OpenRCT2Wasm_Resize?.(width, height);
+}
+
 function installEventShims(canvas) {
   const eventTarget = {
     addEventListener() {},
     removeEventListener() {},
     dispatchEvent() { return true; }
   };
-  canvas.addEventListener = eventTarget.addEventListener;
-  canvas.removeEventListener = eventTarget.removeEventListener;
   self.window = {
     ...eventTarget,
     innerWidth: canvas.width,
@@ -128,7 +226,7 @@ function installEventShims(canvas) {
 }
 
 function publishState() {
-  if (!runtime || failed) return;
+  if (!runtime || failed || interrupted.size) return;
   const drawCount = Number(runtime._OpenRCT2Wasm_DrawCount?.() || 0);
   const framebufferVariation = Number(runtime._OpenRCT2Wasm_FramebufferVariation?.() || 0);
   const state = stateName(Number(runtime._OpenRCT2Wasm_RuntimeState?.() || 0));
@@ -141,6 +239,7 @@ function publishState() {
   post('state', null, {
     state,
     drawCount,
+    sampleTime: performance.now(),
     framebufferVariation,
     cursorX: Number(runtime._OpenRCT2Wasm_CursorX?.() || 0),
     cursorY: Number(runtime._OpenRCT2Wasm_CursorY?.() || 0),
@@ -164,7 +263,8 @@ async function launch(message) {
   try {
     if (!(canvas instanceof OffscreenCanvas)) throw new Error('OpenRCT2 requires a transferred OffscreenCanvas.');
     surface = canvas;
-    if (framework.version !== '0.9.6' || framework.commit !== 'ebb1ebe35ad8224a9080279a6529414db42d3284') {
+    watchSurface(canvas);
+    if (framework.version !== '0.9.6' || framework.commit !== '5284c74a039f7854bc791a63dabfe19678a96c7a') {
       throw new Error('OpenRCT2 requires the exact wasm-game-framework 0.9.6 contract.');
     }
     canvas.width = Math.max(2, Number(message.width) || 1280);
@@ -208,8 +308,11 @@ async function launch(message) {
     importScripts(native.script);
     const factory = self[native.factory];
     if (typeof factory !== 'function') throw new Error(`${native.script} did not register ${native.factory}().`);
+    setFrameRate(message.targetFps);
     const moduleConfig = {
       noInitialRun: true,
+      preMainLoop: frameDue,
+      openrct2Present: presentPixels,
       canvas,
       mainScriptUrlOrBlob: new URL(native.script, self.location.href).href,
       locateFile(name) {
@@ -302,29 +405,34 @@ self.addEventListener('message', event => {
   const message = event.data || {};
   if (message.type === 'start') { void launch(message); return; }
   if (!runtime || failed) return;
+  if (message.type === 'frame-rate') {
+    setFrameRate(message.targetFps);
+    return;
+  }
   if (message.type === 'persist') {
     persistenceManager?.markDirty();
     void persistenceManager?.save().catch(error => post('log', `Save/config persistence warning: ${error?.message || error}`));
     return;
   }
   if (message.type === 'resize') {
-    self.screen.width = self.screen.availWidth = message.width;
-    self.screen.height = self.screen.availHeight = message.height;
-    self.window.innerWidth = self.window.outerWidth = message.width;
-    self.window.innerHeight = self.window.outerHeight = message.height;
-    self.document.body.clientWidth = message.width;
-    self.document.body.clientHeight = message.height;
-    runtime.setCanvasSize?.(message.width, message.height, false);
-    runtime._OpenRCT2Wasm_Resize?.(message.width, message.height);
+    if (interrupted.size) {
+      deferredResize = message;
+      return;
+    }
+    resizeDisplay(message);
     publishState();
     return;
   }
+  // Ignore in-flight gestures while paused. The main thread still needs to
+  // release held buttons and keys before the next native tick.
+  if (interrupted.size && !((message.type === 'key' || message.type === 'pointer-button') &&
+      message.pressed === 0)) return;
   if (message.type === 'pointer-move') {
-    runtime._OpenRCT2Wasm_PointerMove?.(message.x, message.y);
+    runtime._OpenRCT2Wasm_PointerMove?.(...nativePoint(message));
     inputCounters.pointer++;
   }
   if (message.type === 'pointer-button') {
-    runtime._OpenRCT2Wasm_PointerButton?.(message.button, message.pressed, message.x, message.y);
+    runtime._OpenRCT2Wasm_PointerButton?.(message.button, message.pressed, ...nativePoint(message));
     inputCounters.pointer++;
   }
   if (message.type === 'pointer-wheel') {

@@ -19,8 +19,10 @@ function extract(text,name) {
 }
 const declarations=input.slice(input.indexOf('static boolean WebGameplayKeyPressed'),input.indexOf('#include <emscripten/emscripten.h>'));
 assert(declarations.includes('WebGameplayMouseSample'));
-const production=declarations+'\n'+['WolfWasm_BrowserSetInputCaptured','INL_GetMouseButtons','processEvent',
-    'IN_ProcessEvents','IN_ClearKeysDown','IN_GameplayKeyDown','IN_FinishGameplayInput'].map(name=>extract(input,name)).join('\n');
+const padKeys=input.slice(input.indexOf('static bool WebPhysical'),input.indexOf('extern "C" EMSCRIPTEN_KEEPALIVE void WolfWasm_BrowserControllerKey'));
+const production=declarations+'\n#ifdef WOLF4SDL_WEB\n'+padKeys+'\n#endif\n'+['WolfWasm_BrowserSetInputCaptured','INL_GetMouseButtons','processEvent',
+    'IN_ProcessEvents','IN_ClearKeysDown','IN_GameplayKeyDown','IN_FinishGameplayInput'].map(name=>extract(input,name)).join('\n')+
+    '\n#ifdef WOLF4SDL_WEB\n'+extract(input,'WolfWasm_BrowserControllerMouse')+'\n'+extract(input,'IN_GetMouseDelta')+'\n#endif\n';
 const controls='#ifdef WOLF4SDL_WEB\n'+extract(play,'WolfWebHasKeyBinding')+'\n#endif\n'+['PollKeyboardButtons','PollMouseButtons','PollKeyboardMove'].map(name=>extract(play,name)).join('\n');
 const polling=extract(play,'PollControls');
 assert.match(polling,/PollKeyboardButtons[\s\S]*PollMouseButtons[\s\S]*PollKeyboardMove[\s\S]*PollMouseMove[\s\S]*IN_FinishGameplayInput/);

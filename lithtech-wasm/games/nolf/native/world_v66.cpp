@@ -1,8 +1,11 @@
 #include "world_v66.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -14,7 +17,7 @@ struct Stream {
   bool fail = false;
 
   bool need(size_t k) {
-    if (fail || o + k > n) {
+    if (fail || o > n || k > n - o) {
       fail = true;
       return false;
     }
@@ -48,15 +51,18 @@ struct Stream {
 };
 
 bool parse_bsp(const std::string &dat, size_t name_off, std::vector<WorldTri> *tris,
+               std::vector<std::string> *textures,
                float *minx, float *miny, float *minz, float *maxx, float *maxy,
-               float *maxz) {
-  if (name_off < 2 || name_off >= dat.size()) return false;
+               float *maxz, size_t limit = std::string::npos) {
+  const bool model = limit != std::string::npos;
+  if (!model) limit = dat.size();
+  if (limit > dat.size() || name_off < 2 || name_off >= limit) return false;
   Stream s;
   s.p = reinterpret_cast<const uint8_t *>(dat.data());
-  s.n = dat.size();
+  s.n = limit;
   uint16_t nlen = 0;
   std::memcpy(&nlen, s.p + name_off - 2, 2);
-  if (nlen == 0 || nlen > 64 || name_off + nlen > dat.size()) return false;
+  if (nlen == 0 || nlen > 64 || nlen > limit - name_off) return false;
   s.o = name_off + nlen;
 
   const uint32_t n_points = s.u32();
@@ -71,7 +77,10 @@ bool parse_bsp(const std::string &dat, size_t name_off, std::vector<WorldTri> *t
   const uint32_t n_nodes = s.u32();
   s.u32();
   s.u32();
-  if (s.fail || n_points < 8 || n_points > 200000 || n_polys < 4 || n_polys > 200000)
+  // The M07S03 window uses four vertices and two faces. Small moving models
+  // do not need the volume required of a complete world BSP.
+  if (s.fail || n_points < (model ? 3u : 8u) || n_points > 200000 ||
+      n_polys < (model ? 1u : 4u) || n_polys > 200000)
     return false;
 
   const float mn0 = s.f32(), mn1 = s.f32(), mn2 = s.f32();
@@ -80,16 +89,30 @@ bool parse_bsp(const std::string &dat, size_t name_off, std::vector<WorldTri> *t
   s.f32();
   s.f32();
   const uint32_t tex_len = s.u32();
-  s.u32();
-  if (s.fail || !s.need(tex_len)) return false;
-  s.o += tex_len;
+  const uint32_t tex_count = s.u32();
+  if (!s.need(tex_len) || !tex_count || tex_count > 65536 || n_surfaces > 200000 ||
+      n_nodes > 500000 || n_planes > 200000) return false;
+  const size_t tex_end = s.o + tex_len;
+  textures->clear();
+  while (s.o < tex_end && textures->size() < tex_count) {
+    const auto *end = static_cast<const uint8_t *>(std::memchr(s.p + s.o, 0, tex_end - s.o));
+    if (!end) return false;
+    std::string path(reinterpret_cast<const char *>(s.p + s.o));
+    if (path.size() > 4 && path[path.size() - 4] == '.') path.resize(path.size() - 4);
+    textures->push_back(path);
+    s.o = size_t(end - s.p) + 1;
+  }
+  if (textures->size() != tex_count) return false;
+  s.o = tex_end;
 
+  // M13S01 includes 16-corner polygons with 19 extra split vertices.
+  constexpr int maxCorners = 64;
   std::vector<uint8_t> counts(n_polys);
   for (uint32_t i = 0; i < n_polys; ++i) {
     const uint8_t c = s.u8();
     const uint8_t e = s.u8();
+    if (c + e < 3 || c + e > maxCorners) return false;
     counts[i] = static_cast<uint8_t>(c + e);
-    if (counts[i] < 3 || counts[i] > 32) return false;
   }
 
   for (uint32_t i = 0; i < n_leafs && !s.fail; ++i) {
@@ -105,16 +128,31 @@ bool parse_bsp(const std::string &dat, size_t name_off, std::vector<WorldTri> *t
       }
     }
     const uint32_t pc = s.u32();
-    if (!s.need(pc * 4u + 4u)) return false;
+    // Leaf references include polygons outside this individual BSP. Use
+    // the remaining byte count to validate their span before multiplying.
+    if (!s.need(4) || pc > (s.n - s.o - 4) / 4) return false;
     s.o += pc * 4u + 4u;
   }
 
   if (!s.need(n_planes * 16u)) return false;
   s.o += n_planes * 16u;
 
-  for (uint32_t i = 0; i < n_surfaces && !s.fail; ++i) {
+  struct Surface {
+    float origin[3], p[3], q[3];
+    uint16_t texture;
+    uint32_t flags;
+  };
+  std::vector<Surface> surfaces(n_surfaces);
+  for (auto &surface : surfaces) {
     if (!s.need(36 + 2 + 4 + 4 + 4 + 1)) return false;
-    s.o += 36 + 2 + 4 + 4 + 4;
+    for (float &v : surface.origin) v = s.f32();
+    for (float &v : surface.p) v = s.f32();
+    for (float &v : surface.q) v = s.f32();
+    surface.texture = s.u16();
+    if (surface.texture >= tex_count) return false;
+    s.u32(); // plane index
+    surface.flags = s.u32();
+    s.u32(); // texture effect
     const uint8_t use = s.u8();
     if (use == 1) {
       const uint16_t a = s.u16();
@@ -129,7 +167,9 @@ bool parse_bsp(const std::string &dat, size_t name_off, std::vector<WorldTri> *t
 
   struct Poly {
     uint8_t n = 0;
-    uint16_t idx[32] = {};
+    uint16_t surface = 0;
+    uint16_t idx[maxCorners] = {};
+    uint8_t rgb[maxCorners][3] = {};
   };
   std::vector<Poly> polys(n_polys);
   for (uint32_t i = 0; i < n_polys && !s.fail; ++i) {
@@ -138,12 +178,13 @@ bool parse_bsp(const std::string &dat, size_t name_off, std::vector<WorldTri> *t
     const uint16_t unk_n = s.u16();
     if (!s.need(unk_n * 4u + 4u + counts[i] * 5u)) return false;
     s.o += unk_n * 4u;
-    s.u16();
+    polys[i].surface = s.u16();
+    if (polys[i].surface >= n_surfaces) return false;
     s.u16();
     polys[i].n = counts[i];
     for (uint8_t v = 0; v < counts[i]; ++v) {
       polys[i].idx[v] = s.u16();
-      s.o += 3;
+      for (auto &channel : polys[i].rgb[v]) channel = s.u8();
     }
   }
 
@@ -151,8 +192,11 @@ bool parse_bsp(const std::string &dat, size_t name_off, std::vector<WorldTri> *t
   s.o += n_nodes * 14u;
   for (uint32_t i = 0; i < n_portals && !s.fail; ++i) {
     const uint16_t ln = s.u16();
-    if (!s.need(ln + 4 + 4 + 2 + 12 + 12)) return false;
-    s.o += ln + 4 + 4 + 2 + 12 + 12;
+    // v66 portal records have a name, one DWORD, a 16-bit surface index,
+    // and two vectors. A second DWORD would misalign all subsequent points.
+    const size_t record = ln + 4 + 2 + 12 + 12;
+    if (!s.need(record)) return false;
+    s.o += record;
   }
 
   if (!s.need(n_points * 24u)) return false;
@@ -161,6 +205,7 @@ bool parse_bsp(const std::string &dat, size_t name_off, std::vector<WorldTri> *t
     px[i] = s.f32();
     py[i] = s.f32();
     pz[i] = s.f32();
+    if (!std::isfinite(px[i]) || !std::isfinite(py[i]) || !std::isfinite(pz[i])) return false;
     s.f32();
     s.f32();
     s.f32();
@@ -188,6 +233,19 @@ bool parse_bsp(const std::string &dat, size_t name_off, std::vector<WorldTri> *t
       t.x[2] = px[c];
       t.y[2] = py[c];
       t.z[2] = pz[c];
+      const auto &surface = surfaces[poly.surface];
+      t.texture = surface.texture;
+      t.flags = surface.flags;
+      const int vertex[] = {0, i, i + 1};
+      for (int k = 0; k < 3; ++k) {
+        const float x = t.x[k] - surface.origin[0];
+        const float y = t.y[k] - surface.origin[1];
+        const float z = t.z[k] - surface.origin[2];
+        t.u[k] = x * surface.p[0] + y * surface.p[1] + z * surface.p[2];
+        t.v[k] = x * surface.q[0] + y * surface.q[1] + z * surface.q[2];
+        if (!std::isfinite(t.u[k]) || !std::isfinite(t.v[k])) return false;
+        std::memcpy(t.rgb[k], poly.rgb[vertex[k]], 3);
+      }
       tris->push_back(t);
     }
   }
@@ -234,6 +292,13 @@ bool find_start(const std::string &dat, uint32_t obj_pos, WorldV66 *out) {
 
 }  // namespace
 
+bool world_v66_model(const std::string &dat, size_t name, size_t end,
+                     std::vector<WorldTri> *faces, std::vector<std::string> *textures) {
+  if (!faces || !textures) return false;
+  float x, y, z, X, Y, Z;
+  return parse_bsp(dat, name, faces, textures, &x, &y, &z, &X, &Y, &Z, end);
+}
+
 bool world_v66_load(const std::string &dat, WorldV66 *out) {
   if (!out || dat.size() < 80) return false;
   *out = WorldV66{};
@@ -261,23 +326,39 @@ bool world_v66_load(const std::string &dat, WorldV66 *out) {
 
   const bool started = find_start(dat, obj_pos, out);
 
-  const char *names[] = {"VisBSP", "PhysicsBSP"};
-  for (const char *name : names) {
-    const auto at = dat.find(name);
-    if (at == std::string::npos) continue;
-    std::vector<WorldTri> tris;
-    float minx, miny, minz, maxx, maxy, maxz;
-    if (parse_bsp(dat, at, &tris, &minx, &miny, &minz, &maxx, &maxy, &maxz)) {
-      out->tris = std::move(tris);
-      out->minx = minx;
-      out->miny = miny;
-      out->minz = minz;
-      out->maxx = maxx;
-      out->maxy = maxy;
-      out->maxz = maxz;
-      break;
+  const auto vis = dat.find("VisBSP");
+  const auto physics = dat.find("PhysicsBSP");
+  if (vis == std::string::npos || physics == std::string::npos ||
+      !parse_bsp(dat,vis,&out->tris,&out->textures,
+                 &out->minx,&out->miny,&out->minz,&out->maxx,&out->maxy,&out->maxz))
+    return false;
+  std::vector<std::string> names;
+  float minx, miny, minz, maxx, maxy, maxz;
+  if (!parse_bsp(dat,physics,&out->collision,&names,&minx,&miny,&minz,&maxx,&maxy,&maxz))
+    return false;
+  out->minx=std::min(out->minx,minx); out->maxx=std::max(out->maxx,maxx);
+  out->miny=std::min(out->miny,miny); out->maxy=std::max(out->maxy,maxy);
+  out->minz=std::min(out->minz,minz); out->maxz=std::max(out->maxz,maxz);
+  // The visibility model can contain only a sky volume. Static detail
+  // geometry in the physics model also carries texture axes and lighting.
+  // Both use local texture indices, so combine their tables before drawing.
+  std::unordered_map<std::string,uint16_t> index;
+  const auto key = [](std::string name) {
+    for (char &ch : name) ch = std::toupper(static_cast<unsigned char>(ch));
+    return name;
+  };
+  for (size_t i=0; i<out->textures.size(); ++i)
+    index.emplace(key(out->textures[i]),static_cast<uint16_t>(i));
+  std::vector<uint16_t> remap;
+  for (const auto &name : names) {
+    const auto entry = index.emplace(key(name),static_cast<uint16_t>(out->textures.size()));
+    if (entry.second) {
+      if (out->textures.size() >= 65536) return false;
+      out->textures.push_back(name);
     }
+    remap.push_back(entry.first->second);
   }
+  for (auto &face : out->collision) face.texture = remap[face.texture];
 
   if (!started) {
     out->start_x = (out->minx + out->maxx) * 0.5f;
@@ -286,4 +367,121 @@ bool world_v66_load(const std::string &dat, WorldV66 *out) {
   }
   out->ok = !out->tris.empty();
   return out->ok;
+}
+
+namespace {
+
+constexpr float kRadius = 14;
+constexpr float kStep = 18;
+constexpr float kEye = 103;
+constexpr float kHeight = 112;
+
+// Test a cylinder at the new position against the DAT geometry. A bounded
+// drop keeps a viewer from becoming stranded at the bottom of a shaft.
+bool stand_at(const WorldV66 &world, float x, float z, float &eye, bool settle = false,
+              size_t *faceIndex = nullptr) {
+  const float feet = eye - kEye;
+  float ground = feet - (settle ? 192 : 64), ceiling = world.maxy;
+  const float maxGround = settle ? world.start_y : feet+kStep;
+  bool supported = false;
+  for (const auto &t : world.collision) {
+    if (!(t.flags & 1u) ||
+        x+kRadius < std::min({t.x[0],t.x[1],t.x[2]}) ||
+        x-kRadius > std::max({t.x[0],t.x[1],t.x[2]}) ||
+        z+kRadius < std::min({t.z[0],t.z[1],t.z[2]}) ||
+        z-kRadius > std::max({t.z[0],t.z[1],t.z[2]})) continue;
+    const float ax = t.x[1]-t.x[0], ay = t.y[1]-t.y[0], az = t.z[1]-t.z[0];
+    const float bx = t.x[2]-t.x[0], by = t.y[2]-t.y[0], bz = t.z[2]-t.z[0];
+    const float nx = ay*bz-az*by, ny = az*bx-ax*bz, nz = ax*by-ay*bx;
+    if (ny != 0 && ny*ny >= nx*nx + nz*nz) {
+      // Intersect the vertical line through the camera with floors and
+      // ceilings, using triangle winding for the front face.
+      const float dx = x-t.x[0], dz = z-t.z[0];
+      const float u = (dz*bx-dx*bz) / ny, v = (dx*az-dz*ax) / ny;
+      if (u < -.0001f || v < -.0001f || u+v > 1.0001f) continue;
+      const float y = t.y[0]+ay*u+by*v;
+      if (ny < 0 && y > feet) ceiling = std::min(ceiling,y);
+      if (ny > 0 && y >= ground && y <= maxGround) {
+        ground = y;
+        supported = true;
+        if (faceIndex) *faceIndex = static_cast<size_t>(&t - world.collision.data());
+      }
+      continue;
+    }
+    if (settle) continue;
+    // Clip the entire wall polygon between the step and eye clearance
+    // planes. The new horizontal edges also stop wide, tall walls.
+    struct Point { float x,y,z; };
+    Point face[6] = {{t.x[0],t.y[0],t.z[0]}, {t.x[1],t.y[1],t.z[1]}, {t.x[2],t.y[2],t.z[2]}};
+    int count = 3;
+    for (int pass=0; pass<2; ++pass) {
+      const float limit = feet+(pass ? kHeight : kStep);
+      Point next[6];
+      int n = 0;
+      for (int i=0; i<count; ++i) {
+        const Point a = face[i], b = face[(i+1)%count];
+        const bool insideA = pass ? a.y < limit : a.y > limit;
+        const bool insideB = pass ? b.y < limit : b.y > limit;
+        if (insideA) next[n++] = a;
+        if (insideA != insideB) {
+          const float p = (limit-a.y)/(b.y-a.y);
+          next[n++] = {a.x+p*(b.x-a.x), limit, a.z+p*(b.z-a.z)};
+        }
+      }
+      count = n;
+      std::copy_n(next,count,face);
+    }
+    for (int i=0; i<count; ++i) {
+      const Point a = face[i], b = face[(i+1)%count];
+      const float dx = b.x-a.x, dz = b.z-a.z;
+      const float len2 = dx*dx + dz*dz;
+      const float k = len2 > 0 ? std::clamp(((x-a.x)*dx+(z-a.z)*dz)/len2,0.f,1.f) : 0;
+      const float rx = a.x+k*dx-x, rz = a.z+k*dz-z;
+      if (rx*rx + rz*rz < kRadius*kRadius) return false;
+    }
+  }
+  if (!supported || (!settle && ground+kHeight > ceiling)) return false;
+  eye = ground+kEye;
+  return true;
+}
+
+} // namespace
+
+bool world_v66_support(const WorldV66 &world, float x, float eye, float z, size_t *face) {
+  const float previous = eye;
+  return face && stand_at(world, x, z, eye, false, face) && std::abs(previous - eye) < .1f;
+}
+
+bool world_v66_place(const WorldV66 &world, float &x, float &eye, float &z) {
+  // GameStartPoint refers to the object center. Many levels place it
+  // above the floor or on a mover. Settle onto the nearest standing space
+  // in the static map instead of leaving the camera suspended in midair.
+  constexpr int directions[][2] = {{0,0},{1,0},{-1,0},{0,1},{0,-1},{1,1},{-1,1},{1,-1},{-1,-1}};
+  for (int radius : {0,8,16,32,64,96,128,192,256}) {
+    for (const auto &d : directions) {
+      if ((radius==0) != (!d[0] && !d[1])) continue;
+      const float px = x+radius*d[0], pz = z+radius*d[1];
+      float py = eye;
+      if (stand_at(world,px,pz,py,true) && stand_at(world,px,pz,py)) {
+        x=px;
+        eye=py;
+        z=pz;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+void world_v66_walk(const WorldV66 &world, float &x, float &eye, float &z,
+                    float dx, float dz) {
+  // Small independent axis moves slide against walls and never tunnel
+  // through a wall in a single long frame.
+  const int steps = std::max(1,int(std::ceil(std::max(std::abs(dx),std::abs(dz))/6)));
+  dx /= steps;
+  dz /= steps;
+  for (int i=0; i<steps; ++i) {
+    if (dx && stand_at(world,x+dx,z,eye)) x += dx;
+    if (dz && stand_at(world,x,z+dz,eye)) z += dz;
+  }
 }

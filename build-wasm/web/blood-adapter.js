@@ -7,8 +7,10 @@
   let runtimePromise = null;
   let telemetryTimer = 0;
   let lastEscapeAt = 0;
-  let context = null;
-  let interactionCaptureIntent = false;
+  let session;
+  let stopped = '';
+  let attached = false;
+  let captureUntil = 0;
   let unlockedPointer = null;
   let pointerCaptured = false;
   const pressedPointerButtons = new Set();
@@ -80,13 +82,18 @@
   }
 
   function nativeState() {
+    if (stopped) return stopped;
     if (!started || typeof engine?._NBlood_WasmRuntimeState !== 'function') return 'menu';
     const state = ['menu', 'gameplay', 'paused', 'debrief', 'loading'][engine._NBlood_WasmRuntimeState()] || 'menu';
-    return state === 'menu' && interactionCaptureIntent ? 'loading' : state;
+    if (captureUntil && (performance.now() >= captureUntil ||
+        (state === 'menu' && !engine._NBlood_WasmCaptureTarget?.() && !engine._NBlood_WasmCaptureIntent?.()) ||
+        !['menu', 'loading'].includes(state))) captureUntil = 0;
+    return state === 'menu' && captureUntil ? 'loading' : state;
   }
 
   function captureIntent() {
-    return Boolean(started && (interactionCaptureIntent ||
+    if (captureUntil) nativeState();
+    return Boolean(started && (captureUntil ||
       (typeof engine?._NBlood_WasmCaptureIntent === 'function' && engine._NBlood_WasmCaptureIntent())));
   }
 
@@ -99,12 +106,6 @@
         : undefined);
     }
     return state;
-  }
-
-  async function sha256Hex(file) {
-    if (!globalThis.crypto?.subtle) throw new Error('SHA-256 verification requires HTTPS or localhost.');
-    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
   }
 
   function loadScript(source) {
@@ -146,12 +147,15 @@
         },
         onRuntimeInitialized: () => resolve(engine),
         onAbort: reason => {
-          ctx.log(`Blood stopped: ${reason}`);
-          ctx.showRuntime('crashed');
-          reject(new Error(`Blood stopped: ${reason}`));
+          const message = `Blood stopped: ${reason}`;
+          stop(ctx, 'crashed', message);
+          reject(new Error(message));
         }
       };
-      loadScript(profiles[profile].script).catch(reject);
+      loadScript(profiles[profile].script).catch(error => {
+        runtimePromise = null;
+        reject(error);
+      });
     });
     return runtimePromise;
   }
@@ -173,7 +177,9 @@
     const parameters = new URLSearchParams(location.search);
     const campaign = parameters.get('campaign') === 'cryptic' ? 'cryptic' : 'blood';
     const intro = parameters.get('intro') === '1';
-    const demos = parameters.get('demos') === '1';
+    const rawDemo = parameters.get('demo') || '';
+    const demo = /^[A-Za-z0-9_.-]+\.dem$/i.test(rawDemo) ? rawDemo : '';
+    const demos = parameters.get('demos') === '1' || Boolean(demo);
     const autostart = parameters.get('autostart') === '1';
     const paths = new Set(data.entries.map(entry =>
       String(entry.mountName || entry.policy.mountName || entry.policy.name || '').toLowerCase()));
@@ -185,10 +191,13 @@
     if (campaign === 'cryptic') args.push('-ini=CRYPTIC.INI');
     if (!intro || autostart) args.push('-quick');
     if (!demos || autostart) args.push('-nodemo');
+    else if (demo) args.push(`-playback=${demo}`);
     if (autostart) args.push(campaign === 'cryptic' ? '-map=CP01.MAP' : '-map=E1M1.MAP');
     document.documentElement.dataset.campaign = campaign;
     document.documentElement.dataset.intro = String(intro);
     document.documentElement.dataset.demos = String(demos && !autostart);
+    if (demo && !autostart) document.documentElement.dataset.demo = demo;
+    else delete document.documentElement.dataset.demo;
     return args;
   }
 
@@ -196,9 +205,7 @@
     window.clearInterval(telemetryTimer);
     telemetryTimer = window.setInterval(() => {
       const state = nativeState();
-      if (state === 'menu' && !engine?._NBlood_WasmCaptureTarget?.() && !engine?._NBlood_WasmCaptureIntent?.()) {
-        interactionCaptureIntent = false;
-      }
+      session.sample(state);
       if (state !== ctx.shell.engineState()) synchronizeState(ctx, null, false);
       if (typeof engine?._NBlood_WasmControlsMask === 'function') {
         const mask = engine._NBlood_WasmControlsMask();
@@ -229,54 +236,29 @@
     if (!started) return;
     try { engine?._NBlood_WasmFlushPersistence?.(); }
     catch (error) { console.warn('[NBlood WASM] Could not flush configuration', error); }
-    context?.persistence?.markDirty();
-    void context?.persistence?.save();
+    void session.saveNow();
   }
 
-  function controllerFrame(detail) {
-    if (!started || typeof engine?._Build_WasmControllerFrame !== 'function') return;
-    const actions = detail.actions || {};
-    const menu = nativeState() !== 'gameplay';
-    let keys = 0;
-    const held = (name, threshold = 0.4) => Number(actions[name]) > threshold;
-    if (menu) {
-      if (held('forward') || held('up')) keys |= 1 << 11;
-      if (held('backward') || held('down')) keys |= 1 << 12;
-      if (held('left')) keys |= 1 << 13;
-      if (held('right')) keys |= 1 << 14;
-      if (held('jump') || held('attack')) keys |= 1 << 7;
-      if (held('crouch') || held('menu')) keys |= 1 << 10;
-    } else {
-      if (held('forward')) keys |= 1 << 0;
-      if (held('backward')) keys |= 1 << 1;
-      if (held('left')) keys |= 1 << 2;
-      if (held('right')) keys |= 1 << 3;
-      if (held('jump')) keys |= 1 << 4;
-      if (held('crouch')) keys |= 1 << 5;
-      if (held('reload')) keys |= 1 << 6;
-      if (held('sprint')) keys |= 1 << 8;
-      if (held('scoreboard')) keys |= 1 << 9;
-      if (held('menu')) keys |= 1 << 10;
-      if (held('melee')) keys |= 1 << 15;
-    }
-    let mouse = 0;
-    if (!menu && held('attack')) mouse |= 1;
-    if (!menu && held('altAttack')) mouse |= 2;
-    if (!menu && held('previousWeapon')) mouse |= 16;
-    if (!menu && held('nextWeapon')) mouse |= 32;
-    const scale = Math.max(1, detail.deltaMs || 16);
-    const lookX = menu ? 0 : Math.round(Number(actions.lookX || 0) * scale);
-    const lookY = menu ? 0 : Math.round(Number(actions.lookY || 0) * scale);
-    engine._Build_WasmControllerFrame(keys, lookX, lookY, mouse);
+  function releaseInput() {
+    if (!started) return;
+    releasePointerButtons();
+    session.releaseInput();
+    unlockedPointer = null;
   }
 
-  function releaseController() {
-    engine?._Build_WasmControllerFrame?.(0, 0, 0, 0);
+  function stop(ctx, state, message) {
+    stopped = state;
+    started = false;
+    captureUntil = 0;
+    window.clearInterval(telemetryTimer);
+    diagnostics().running = false;
+    ctx.log(message);
+    session.recovery(state, message);
   }
 
   globalThis.WasmGameAdapter = Object.freeze({
-    async init(ctx) {
-      context = ctx;
+    async init(ctx, buildSession) {
+      session = buildSession;
       const requested = new URLSearchParams(location.search).get('profile');
       applyProfile(ctx, requested || ctx.elements.graphicsProfile.value);
       diagnostics();
@@ -290,27 +272,22 @@
       ownerData = ctx.framework.createOwnerDataSet({
         namespace: policy.namespace || manifest.namespace,
         version: policy.version || manifest.version,
-        files: policy.files.map(spec => ({
-          ...spec,
-          mountName: spec.name,
-          validateCached: false,
-          validate: async file => {
-            ctx.setLoading('Preparing Blood…');
-            if (await sha256Hex(file) !== spec.sha256) throw new Error(`${spec.path} failed SHA-256 verification.`);
-          }
-        }))
+        // The framework verifies the signed-off manifest digest on cache
+        // reads and downloads, then evicts and replaces damaged entries.
+        files: policy.files.map(spec => ({ ...spec, mountName: spec.name }))
       });
       ctx.elements.canvas.addEventListener('contextmenu', event => event.preventDefault());
       const publishKey = (event, pressed) => {
+        if (!started) return;
         const scan = browserScanCodes[event.code];
         document.documentElement.dataset.buildLastKey = `${event.code || 'unknown'}:${pressed ? 'down' : 'up'}`;
         if (scan == null || typeof engine?._Build_WasmKeyEvent !== 'function') return;
         document.documentElement.dataset.buildLastScan = String(scan);
-        engine._Build_WasmKeyEvent(scan, pressed ? 1 : 0);
+        session.keyEvent(scan, pressed);
         if (pressed && event.code === 'Enter' && nativeState() === 'menu' && engine?._NBlood_WasmCaptureTarget?.()) {
-          interactionCaptureIntent = true;
+          captureUntil = performance.now() + 30000;
         }
-        if (pressed && event.code === 'Escape') interactionCaptureIntent = false;
+        if (pressed && event.code === 'Escape') captureUntil = 0;
         event.stopPropagation();
         if (nativeState() !== 'gameplay' && !event.ctrlKey && !event.metaKey && !event.altKey) event.preventDefault();
       };
@@ -330,7 +307,7 @@
       window.addEventListener('pointerup', event => forwardPointerButton(event.button, false), true);
       window.addEventListener('mouseup', event => forwardPointerButton(event.button, false), true);
       window.addEventListener('pointercancel', releasePointerButtons, true);
-      window.addEventListener('blur', releasePointerButtons);
+      window.addEventListener('blur', releaseInput);
       // The adapter owns menu input and framework-normalized relative gameplay
       // deltas. Suppress SDL's parallel compatibility event path so
       // menuCursor:none cannot wake a native menu cursor and locked movement
@@ -344,22 +321,26 @@
         if (event.key === 'Escape') lastEscapeAt = performance.now();
       }, true);
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden') { releasePointerButtons(); flushPersistence(); }
+        if (document.visibilityState === 'hidden') { releaseInput(); flushPersistence(); }
         else void ctx.shell.resumeAudio();
       });
-      window.addEventListener('pagehide', () => { releasePointerButtons(); flushPersistence(); });
-      window.addEventListener('nblood-exit', () => {
+      window.addEventListener('pagehide', () => { releaseInput(); flushPersistence(); });
+      window.addEventListener('nblood-exit', event => {
+        if (!started) return;
+        if (event.detail?.error) return stop(ctx, 'crashed', event.detail.error);
+        started = false;
+        stopped = 'launcher';
+        captureUntil = 0;
         diagnostics().running = false;
-        ctx.setEngineState('crashed');
-        ctx.log('Blood exited; reload the page to start another session.');
+        window.clearInterval(telemetryTimer);
+        return session.exit(event.detail?.restart === true);
       });
     },
 
     async start(ctx) {
+      if (session.requiresReload) return session.reload();
       if (started) return;
       applyProfile(ctx, ctx.elements.graphicsProfile.value);
-      launchProfile = profile;
-      ctx.elements.graphicsProfile.disabled = true;
       void ctx.shell.resumeAudio();
       ctx.setLoading('Preparing Blood…', '', 5);
       const data = await ctx.dataClient.load(ownerData, {
@@ -375,9 +356,15 @@
       document.documentElement.dataset.wasmDataSource = data.entries.every(entry => entry.cached) ? 'cache' : 'container';
       const args = launchArguments(data);
       ctx.setLoading('Loading Blood engine…', '', 55);
+      launchProfile = profile;
+      ctx.elements.graphicsProfile.disabled = true;
       await loadEngine(ctx);
       document.documentElement.dataset.persistence = 'loading';
-      await ctx.persistence.attach(engine.FS, { root: ctx.persistence.root });
+      if (!attached) {
+        await ctx.persistence.attach(engine.FS, { root: ctx.persistence.root });
+        session.attach(engine);
+        attached = true;
+      }
       document.documentElement.dataset.persistence = 'ready';
       if (profile === 'modernized') {
         // -cfg also selects separate *_cvars.cfg and *_settings.cfg files.
@@ -393,13 +380,32 @@
       diagnostics().running = true;
       ctx.setLoading('Starting Blood…', '', 98);
       try { engine.callMain(args); }
-      catch (error) { if (error !== 'unwind') throw error; }
+      catch (error) {
+        if (error !== 'unwind') {
+          if (!stopped) stop(ctx, 'crashed', String(error));
+          throw error;
+        }
+      }
+      if (stopped) return;
+      session.preferences();
       ctx.showRuntime(nativeState());
       startTelemetry(ctx);
     },
 
     readEngineState() { return nativeState(); },
-    preferencesChanged(values, ctx) { applyProfile(ctx, values.qualityProfile); },
+    preferencesChanged(values, ctx) {
+      applyProfile(ctx, values.qualityProfile);
+      if (started) session.preferences(values);
+    },
+    startFailed(ctx, error) {
+      if (!runtimePromise) {
+        launchProfile = null;
+        ctx.elements.graphicsProfile.disabled = false;
+        engine = null;
+      } else if (!stopped) {
+        stop(ctx, 'paused', 'Engine initialization failed. Reload to try again. ' + error.message);
+      }
+    },
     readCaptureIntent() { return captureIntent(); },
     pointerMove(detail) {
       if (!started) return;
@@ -426,19 +432,35 @@
         return;
       }
       if (detail.button === 0 && detail.pressed && nativeState() === 'menu' && engine?._NBlood_WasmCaptureTarget?.()) {
-        interactionCaptureIntent = true;
+        captureUntil = performance.now() + 30000;
         ctx?.setEngineState?.('loading', { capture: true, event });
       }
       engine?._Build_WasmPointerMove?.(Math.round(detail.x), Math.round(detail.y));
       forwardPointerButton(detail.button, detail.pressed);
     },
-    controllerFrame(detail) { controllerFrame(detail); },
-    controllerChanged(detail) { if (detail.activeIndex == null || detail.selection === 'disabled') releaseController(); },
+    controllerFrame(detail) {
+      if (started && !document.hidden && document.hasFocus?.() !== false) {
+        session.controllerFrame(detail, nativeState() !== 'gameplay');
+      }
+    },
+    controllerChanged(detail) {
+      if (started && (detail.activeIndex == null || detail.selection === 'disabled')) session.releaseController();
+    },
+    contextLost(_event, ctx) {
+      if (!started) return;
+      releaseInput();
+      engine.pauseMainLoop?.();
+      flushPersistence();
+      stop(ctx, 'paused', 'Graphics context lost. Reload the game to restore the renderer from your latest save.');
+    },
+    contextRestored(_event, ctx) {
+      if (stopped === 'paused') ctx.setStatus('Graphics available again. Reload to rebuild the renderer.');
+    },
     captureLost(_detail, ctx) {
       releasePointerButtons();
       if (started && performance.now() - lastEscapeAt > 750 &&
           typeof engine?._NBlood_WasmEnsureMenu === 'function') engine._NBlood_WasmEnsureMenu();
-      interactionCaptureIntent = false;
+      captureUntil = 0;
       if (started) synchronizeState(ctx, null, false);
     },
     inputCaptureChanged(captured) {
@@ -446,7 +468,7 @@
       if (!captured) releasePointerButtons();
       document.documentElement.dataset.pointerLocked = String(captured);
       unlockedPointer = null;
-      if (captured) interactionCaptureIntent = false;
+      if (captured) captureUntil = 0;
       if (started && typeof engine?._NBlood_WasmSetPointerLock === 'function') {
         engine._NBlood_WasmSetPointerLock(captured ? 1 : 0);
       }

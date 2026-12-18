@@ -1,0 +1,305 @@
+diff --git a/src/PC/gfx_d3d/r_init.c b/src/PC/gfx_d3d/r_init.c
+index cccf611..9f1f463 100644
+--- a/src/PC/gfx_d3d/r_init.c
++++ b/src/PC/gfx_d3d/r_init.c
+@@ -235,7 +235,7 @@ static HRESULT R_CreateDevice_impl(HWND hwnd, DWORD behavior, void *d3dpp)
+ 
+     for (;;) {
+ 
+-        ((void (*)(int, const char *))ri.Printf)(0, "Creating D3D device...\n");
++        ((void (*)(int, const char *, ...))ri.Printf)(0, "Creating D3D device...\n");
+ 
+         for (attempt = 0; attempt < 20; attempt++) {
+ 
+@@ -471,10 +471,14 @@ void R_GammaCorrect(byte *buffer, int bufSize)
+ 
+ static void R_InitSystems(void)
+ {
++    ((void (*)(int, const char *, ...))ri.Printf)(0, "[cod2-stage] Loading renderer images\n");
+     R_InitImages();
++    ((void (*)(int, const char *, ...))ri.Printf)(0, "[cod2-stage] Loading renderer materials\n");
+     Material_Init();
++    ((void (*)(int, const char *, ...))ri.Printf)(0, "[cod2-stage] Loading fonts\n");
+     R_InitFonts();
+     rg.sceneWaterMapSetupsCount = 0;
++    ((void (*)(int, const char *, ...))ri.Printf)(0, "[cod2-stage] Loading light definitions\n");
+     R_InitLightDefs();
+     R_ClearFogs();
+     R_InitDebug();
+@@ -589,6 +593,7 @@ static Bool R_CreateForInitOrReset(void)
+     int i;
+ 
+     ((ri_fn)ri.Printf)(0, "R_InitRenderTargets");
++    ((void (*)(int, const char *, ...))ri.Printf)(0, "[cod2-stage] Creating render targets\n");
+     R_InitRenderTargets();
+     ((ri_fn)ri.Printf)(0, "R_InitStaticModelCache");
+     R_InitStaticModelCache();
+@@ -750,7 +755,10 @@ static void R_BeginRegistration_impl(vidConfig_t *vidConfigOut)
+             d3dpp[8] = 0x4b;
+             d3dpp[11] = 1;
+ 
+-            R_CreateDevice_impl(0, 0x40, d3dpp);
++            if (R_CreateDevice_impl(0, 0x40, d3dpp) < 0 || !dx.device) {
++                ((void (*)(int, const char *, ...))ri.Error)(0, "Could not create the rendering device");
++                return;
++            }
+ 
+             vidConfig.width = width;
+             vidConfig.height = height;
+@@ -771,6 +779,7 @@ static void R_BeginRegistration_impl(vidConfig_t *vidConfigOut)
+ 
+     {
+         extern void RB_RegisterBackendAssets(void);
++        ((void (*)(int, const char *, ...))ri.Printf)(0, "[cod2-stage] Registering rendering assets\n");
+         RB_RegisterBackendAssets();
+     }
+ 
+diff --git a/src/PC/gfx_d3d/r_jpeg.c b/src/PC/gfx_d3d/r_jpeg.c
+index 03f17c9..420f059 100644
+--- a/src/PC/gfx_d3d/r_jpeg.c
++++ b/src/PC/gfx_d3d/r_jpeg.c
+@@ -83,7 +83,7 @@ static void init_destination(j_compress_ptr cinfo)
+ boolean empty_output_buffer(j_compress_ptr cinfo)
+ {
+     (void)cinfo;
+-    ri.Printf(0, "R_SaveJpg: output buffer overflow\n");
++    ((void (*)(int, const char *, ...))ri.Printf)(0, "R_SaveJpg: output buffer overflow\n");
+     return 0;
+ }
+ 
+diff --git a/src/PC/gfx_d3d/r_light.c b/src/PC/gfx_d3d/r_light.c
+index 522f34f..72dde3b 100644
+--- a/src/PC/gfx_d3d/r_light.c
++++ b/src/PC/gfx_d3d/r_light.c
+@@ -38,10 +38,10 @@ GfxLightDef *R_RegisterLightDef(const char *name)
+ 
+         if (lightGlob.defCount == 64) {
+ 
+-            ri.Printf(0, "Exceeded %i light defs. Currently loaded light defs:\n");
++            ((void (*)(int, const char *, ...))ri.Printf)(0, "Exceeded %i light defs. Currently loaded light defs:\n");
+             if (lightGlob.defCount > 0) {
+                 for (defIndex = 0; defIndex < lightGlob.defCount; defIndex++) {
+-                    ri.Printf(0, "  %s\n", lightGlob.defs[defIndex]->name);
++                    ((void (*)(int, const char *, ...))ri.Printf)(0, "  %s\n", lightGlob.defs[defIndex]->name);
+                 }
+             }
+             R_Error(1, "Can't load light def %s; %i unique light defs already loaded", name, lightGlob.defCount);
+diff --git a/src/PC/gfx_d3d/r_loadworld_new.c b/src/PC/gfx_d3d/r_loadworld_new.c
+index 7c8284e..746d4ba 100644
+--- a/src/PC/gfx_d3d/r_loadworld_new.c
++++ b/src/PC/gfx_d3d/r_loadworld_new.c
+@@ -52,7 +52,7 @@ typedef void (*loader_regparm_fn)(void *) __attribute_regparm__(1);
+ 
+ static void R_PrintLoadProgress(const char *what)
+ {
+-    ri.Printf(0, "Loading %s...\n", what);
++    ((void (*)(int, const char *, ...))ri.Printf)(0, "Loading %s...\n", what);
+     ri.Cbuf_ExecuteText(0, "updatescreen\n");
+ }
+ 
+diff --git a/src/PC/gfx_d3d/r_material.c b/src/PC/gfx_d3d/r_material.c
+index b1380ad..763f079 100644
+--- a/src/PC/gfx_d3d/r_material.c
++++ b/src/PC/gfx_d3d/r_material.c
+@@ -919,7 +919,7 @@ void R_Cmd_ReloadMaterialTextures(void)
+     GfxImage *lastReloaded;
+ 
+     if (ri.Cmd_Argc() != 2) {
+-        ri.Printf(0, "Usage: reloadMaterialTextures <materialName>\n");
++        ((void (*)(int, const char *, ...))ri.Printf)(0, "Usage: reloadMaterialTextures <materialName>\n");
+         return;
+     }
+ 
+@@ -938,7 +938,7 @@ void R_Cmd_ReloadMaterialTextures(void)
+     material = existing ? rgg->materialHashTable[hash] : NULL;
+ 
+     if (!material) {
+-        ri.Printf(0, "%s", va("ReloadMaterialTextures: Material '%s' is not currently loaded\n", name));
++        ((void (*)(int, const char *, ...))ri.Printf)(0, "%s", va("ReloadMaterialTextures: Material '%s' is not currently loaded\n", name));
+         return;
+     }
+ 
+@@ -1130,7 +1130,7 @@ void Material_Init(void)
+         rawMaterial->techniqueSet != defaultMaterial->techniqueSet) {
+         if (rawMaterial->textureCount != 1) {
+ 
+-            ri.Printf(3, "$raw material is not compatible with $default");
++            ((void (*)(int, const char *, ...))ri.Printf)(3, "$raw material is not compatible with $default");
+             rawMaterial = defaultMaterial;
+             ((r_global_permanent_t *)rgp_ptr)->rawMaterial = defaultMaterial;
+         }
+diff --git a/src/PC/gfx_d3d/r_model.c b/src/PC/gfx_d3d/r_model.c
+index 862b509..7cc5254 100644
+--- a/src/PC/gfx_d3d/r_model.c
++++ b/src/PC/gfx_d3d/r_model.c
+@@ -168,7 +168,7 @@ static void *Hunk_AllocXModelPrecacheColl(int size)
+ struct XModel *R_RegisterModel(const char *name)
+ {
+     if (!R_ValidXModelName(name)) {
+-        ri.Printf(2, "R_RegisterModel: Invalid model name '%s'\n", name);
++        ((void (*)(int, const char *, ...))ri.Printf)(2, "R_RegisterModel: Invalid model name '%s'\n", name);
+         return NULL;
+     }
+     return XModelPrecache(name + 7, Hunk_AllocXModelPrecache, Hunk_AllocXModelPrecacheColl);
+diff --git a/src/PC/gfx_d3d/r_scene.c b/src/PC/gfx_d3d/r_scene.c
+index 68f90ea..9f75423 100644
+--- a/src/PC/gfx_d3d/r_scene.c
++++ b/src/PC/gfx_d3d/r_scene.c
+@@ -981,7 +981,7 @@ GfxEntity *R_AddRefEntityToScene(const GfxEntity *refEnt, GfxModel sceneModel, c
+                 if (buf->frameCount == warnCount_007f1dd0)
+                     return NULL;
+                 warnCount_007f1dd0 = buf->frameCount;
+-                ri.Printf(2, "refEntity buffer exceeded - not drawing model\n");
++                ((void (*)(int, const char *, ...))ri.Printf)(2, "refEntity buffer exceeded - not drawing model\n");
+                 return NULL;
+             }
+ 
+@@ -993,7 +993,7 @@ GfxEntity *R_AddRefEntityToScene(const GfxEntity *refEnt, GfxModel sceneModel, c
+                 if (buf->frameCount == warnCount_007f1dcc)
+                     return NULL;
+                 warnCount_007f1dcc = buf->frameCount;
+-                ri.Printf(2, "too many scene entities (more than %i)\n", 0x7fe);
++                ((void (*)(int, const char *, ...))ri.Printf)(2, "too many scene entities (more than %i)\n", 0x7fe);
+                 return NULL;
+             }
+ 
+@@ -1043,7 +1043,7 @@ GfxEntity *R_AddRefEntityToScene(const GfxEntity *refEnt, GfxModel sceneModel, c
+                 if (buf->frameCount == warnCount_007f1dcc)
+                     return NULL;
+                 warnCount_007f1dcc = buf->frameCount;
+-                ri.Printf(2, "too many scene entities (more than %i)\n", 0x7fe);
++                ((void (*)(int, const char *, ...))ri.Printf)(2, "too many scene entities (more than %i)\n", 0x7fe);
+                 return NULL;
+             }
+ 
+@@ -1052,7 +1052,7 @@ GfxEntity *R_AddRefEntityToScene(const GfxEntity *refEnt, GfxModel sceneModel, c
+                 if (buf->frameCount == warnCount_007f1dcc)
+                     return NULL;
+                 warnCount_007f1dcc = buf->frameCount;
+-                ri.Printf(2, "too many visible models (more than %i)\n", 0x1ff8);
++                ((void (*)(int, const char *, ...))ri.Printf)(2, "too many visible models (more than %i)\n", 0x1ff8);
+                 return NULL;
+             }
+ 
+diff --git a/src/PC/gfx_d3d/r_screenshot.c b/src/PC/gfx_d3d/r_screenshot.c
+index 9b49b3c..c22312f 100644
+--- a/src/PC/gfx_d3d/r_screenshot.c
++++ b/src/PC/gfx_d3d/r_screenshot.c
+@@ -174,7 +174,7 @@ static Bool R_GetFrontBufferData(int width, int height, int bytesPerPixel, byte
+     glReadPixels(width / 2, height / 2, 1, 1, 0x1908, 0x1401, centerBack);
+     glReadBuffer(0x0404);
+     glReadPixels(width / 2, height / 2, 1, 1, 0x1908, 0x1401, centerFront);
+-    ri.Printf(0, "[screenshot-trace] readback pre screen=%dx%d request=%dx%d viewport=(%d,%d,%d,%d) rb=0x%x db=0x%x centerBack=(%u,%u,%u,%u) centerFront=(%u,%u,%u,%u)\n",
++    ((void (*)(int, const char *, ...))ri.Printf)(0, "[screenshot-trace] readback pre screen=%dx%d request=%dx%d viewport=(%d,%d,%d,%d) rb=0x%x db=0x%x centerBack=(%u,%u,%u,%u) centerFront=(%u,%u,%u,%u)\n",
+               ScreenWidth, ScreenHeight, width, height,
+               viewport[0], viewport[1], viewport[2], viewport[3],
+               readBuffer, drawBuffer,
+@@ -199,7 +199,7 @@ static Bool R_GetFrontBufferData(int width, int height, int bytesPerPixel, byte
+         if (altErr != 0) {
+             readErr = altErr;
+         } else if (R_ReadbackIsAllBlack(tempBuffer, width, height)) {
+-            ri.Printf(0, "R_GetFrontBufferData: both GL_BACK and GL_FRONT read back black\n");
++            ((void (*)(int, const char *, ...))ri.Printf)(0, "R_GetFrontBufferData: both GL_BACK and GL_FRONT read back black\n");
+         }
+     }
+ 
+@@ -207,7 +207,7 @@ static Bool R_GetFrontBufferData(int width, int height, int bytesPerPixel, byte
+     glPopAttrib();
+ 
+     if (readErr != 0) {
+-        ri.Printf(0, "R_GetFrontBufferData: glReadPixels failed err=0x%x screen=%dx%d request=%dx%d bpp=%d\n",
++        ((void (*)(int, const char *, ...))ri.Printf)(0, "R_GetFrontBufferData: glReadPixels failed err=0x%x screen=%dx%d request=%dx%d bpp=%d\n",
+                   readErr, ScreenWidth, ScreenHeight, width, height, bytesPerPixel);
+         free(tempBuffer);
+         return 0;
+@@ -500,7 +500,7 @@ void R_LevelShot(void)
+ 
+         ri.FS_WriteFile(checkname, buffer, 0xC012);
+         ri.Z_FreeInternal(buffer);
+-        ri.Printf(0, "Wrote %s\n", checkname);
++        ((void (*)(int, const char *, ...))ri.Printf)(0, "Wrote %s\n", checkname);
+     }
+ }
+ 
+@@ -787,14 +787,14 @@ static void R_CaptureScreenshotNow(GfxScreenshotType type, const char *filename,
+         height = vidConfig.height;
+ 
+         buffer = (byte *)ri.Z_MallocInternal(width * height * 3);
+-        ri.Printf(0, "[screenshot-trace] jpg filename='%s' size=%dx%d buffer=%p\n",
++        ((void (*)(int, const char *, ...))ri.Printf)(0, "[screenshot-trace] jpg filename='%s' size=%dx%d buffer=%p\n",
+                   filename, width, height, buffer);
+         if (R_GetFrontBufferData(width, height, 3, buffer)) {
+-            ri.Printf(0, "[screenshot-trace] readback ok, saving '%s'\n", filename);
++            ((void (*)(int, const char *, ...))ri.Printf)(0, "[screenshot-trace] readback ok, saving '%s'\n", filename);
+             R_SaveJpg(filename, 90, width, height, buffer);
+-            ri.Printf(0, "[screenshot-trace] save requested '%s'\n", filename);
++            ((void (*)(int, const char *, ...))ri.Printf)(0, "[screenshot-trace] save requested '%s'\n", filename);
+         } else {
+-            ri.Printf(0, "[screenshot-trace] readback failed '%s'\n", filename);
++            ((void (*)(int, const char *, ...))ri.Printf)(0, "[screenshot-trace] readback failed '%s'\n", filename);
+         }
+         ri.Z_FreeInternal(buffer);
+     } else if (type == 1) {
+@@ -824,7 +824,7 @@ static void R_CaptureScreenshotNow(GfxScreenshotType type, const char *filename,
+     }
+ 
+     if (!silent) {
+-        ri.Printf(0, "Wrote %s\n", filename);
++        ((void (*)(int, const char *, ...))ri.Printf)(0, "Wrote %s\n", filename);
+     }
+ }
+ 
+@@ -838,7 +838,7 @@ void R_CapturePendingScreenshotBeforePresent(void)
+         return;
+ 
+     if (pendingScreenshotDelayFrames > 0) {
+-        ri.Printf(0, "[screenshot-trace] pending delay before present frames=%d file='%s'\n",
++        ((void (*)(int, const char *, ...))ri.Printf)(0, "[screenshot-trace] pending delay before present frames=%d file='%s'\n",
+                   pendingScreenshotDelayFrames, pendingScreenshotFilename);
+         --pendingScreenshotDelayFrames;
+         return;
+@@ -878,7 +878,7 @@ void R_ScreenshotCommand(GfxScreenshotType type)
+         return;
+     }
+ 
+-    ri.Printf(0, "[screenshot-trace] command type=%d argc=%d arg1='%s'\n",
++    ((void (*)(int, const char *, ...))ri.Printf)(0, "[screenshot-trace] command type=%d argc=%d arg1='%s'\n",
+               type, ri.Cmd_Argc(), ri.Cmd_Argv(1));
+ 
+     arg = ri.Cmd_Argv(1);
+@@ -927,7 +927,7 @@ void R_ScreenshotCommand(GfxScreenshotType type)
+         }
+ 
+         if (lastNumber > 9998) {
+-            ri.Printf(0, "ScreenShot: Couldn't create a file\n");
++            ((void (*)(int, const char *, ...))ri.Printf)(0, "ScreenShot: Couldn't create a file\n");
+             return;
+         }
+         lastNumber++;
+@@ -937,5 +937,5 @@ void R_ScreenshotCommand(GfxScreenshotType type)
+     pendingScreenshotSilent = silent;
+     pendingScreenshotDelayFrames = 2;
+     I_strncpyz(pendingScreenshotFilename, filename, sizeof(pendingScreenshotFilename));
+-    ri.Printf(0, "[screenshot-trace] queued '%s' type=%d\n", filename, type);
++    ((void (*)(int, const char *, ...))ri.Printf)(0, "[screenshot-trace] queued '%s' type=%d\n", filename, type);
+ }
+diff --git a/src/PC/gfx_d3d/r_texturemem.c b/src/PC/gfx_d3d/r_texturemem.c
+index abee494..a9f8379 100644
+--- a/src/PC/gfx_d3d/r_texturemem.c
++++ b/src/PC/gfx_d3d/r_texturemem.c
+@@ -19,12 +19,12 @@ unsigned int R_AvailableTextureMemory(void)
+     texMemInMegs = ((unsigned int(D3DVTCC *)(void *))vtable[4])(device) >> 20;
+ 
+     if (vidMem == 0) {
+-        ri.Printf(0, "DirectX reports %i MB of available texture memory, but wouldn't tell available video memory.\n", texMemInMegs);
++        ((void (*)(int, const char *, ...))ri.Printf)(0, "DirectX reports %i MB of available texture memory, but wouldn't tell available video memory.\n", texMemInMegs);
+     } else {
+-        ri.Printf(0, "DirectX reports %i MB of video memory and %i MB of available texture memory.\n", vidMem, texMemInMegs);
++        ((void (*)(int, const char *, ...))ri.Printf)(0, "DirectX reports %i MB of video memory and %i MB of available texture memory.\n", vidMem, texMemInMegs);
+         if ((unsigned int)vidMem < texMemInMegs) {
+             texMemInMegs = vidMem - 16;
+-            ri.Printf(0, "Using video memory size to cap used texture memory at %i MB.\n", texMemInMegs);
++            ((void (*)(int, const char *, ...))ri.Printf)(0, "Using video memory size to cap used texture memory at %i MB.\n", texMemInMegs);
+         }
+     }
+     return texMemInMegs;

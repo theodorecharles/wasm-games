@@ -1,0 +1,29 @@
+--- a/NOLF2/ClientShellDLL/ClientShellShared/InterfaceResMgr.cpp
++++ b/NOLF2/ClientShellDLL/ClientShellShared/InterfaceResMgr.cpp
+@@ -334,6 +334,11 @@
+ 	RMode currentMode;
+     g_pLTClient->GetRenderMode(&currentMode);
+ 
++#ifdef __EMSCRIPTEN__
++	// The browser renderer centers legacy controls in its UI viewport.
++	// Do not change the actual mode used by the camera or the profile.
++	currentMode.m_Width = currentMode.m_Height * 4 / 3;
++#endif
+ 	m_fXRatio = (float)currentMode.m_Width / 640.0f;
+ 	m_fYRatio = (float)currentMode.m_Height / USABLE_HEIGHT_F;
+ 
+--- a/NOLF2/ClientShellDLL/TO2/ScreenDisplay.cpp
++++ b/NOLF2/ClientShellDLL/TO2/ScreenDisplay.cpp
+@@ -309,7 +309,12 @@
+ 		{
+ 			// disallow non-standard aspect ratios
+ 			uint32 testWidth = (pCurrentMode->m_Height * 4 / 3);
++#ifdef __EMSCRIPTEN__
++			if (pCurrentMode->m_Width != testWidth &&
++				pCurrentMode->m_Width * 9 != pCurrentMode->m_Height * 16)
++#else
+ 			if (pCurrentMode->m_Width != testWidth)
++#endif
+ 			{
+ 			
+ 				// Go to the next render mode

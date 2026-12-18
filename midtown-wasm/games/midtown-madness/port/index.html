@@ -20,13 +20,18 @@
     #status[data-state=invalid] { color: #ff9b9b; }
     pre { max-height: 320px; overflow: auto; padding: 18px; border-radius: 10px; background: #070b10; color: #bfe2ff; }
     .boundary { font-size: .9rem; }
+    details { margin-top: 20px; border-top: 1px solid #38516b; padding-top: 16px; }
+    summary { cursor: pointer; }
+    canvas { max-width: 100%; height: auto; border-radius: 6px; }
+    canvas:focus-visible { outline: 2px solid #6ee7ff; outline-offset: 3px; }
+    select { padding: 8px; margin: 0 10px 10px 0; }
     code { color: #d4edff; }
   </style>
 </head>
 <body>
   <main>
     <h1>Open1560 archive probe</h1>
-    <p>This is the first executable-free WebAssembly slice, not a playable game build. It validates the native AngelRes structure used by Open1560.</p>
+    <p>Check an AngelRes archive with Open1560's native file lookup code. The report lists up to 64 file paths. This diagnostic does not start the game.</p>
     <label id="drop">
       <strong>Choose or drop an <code>.ar</code> archive</strong><br>
       <input id="archive" type="file" accept=".ar,application/octet-stream">
@@ -34,6 +39,25 @@
     <button id="self-test" type="button">Run built-in WASM self-test</button>
     <p id="status">Ready. No file selected.</p>
     <pre id="output" aria-live="polite"></pre>
+    <details>
+      <summary>Inspect Chicago geometry</summary>
+      <p>This view shows static streets and buildings. It has no traffic, collisions or driving controls.</p>
+      <label>Select <code>CORE.AR</code> and optionally <code>1560.ar</code><br>
+        <input id="scene-files" type="file" accept=".ar,application/octet-stream" multiple>
+      </label>
+      <p id="scene-status" role="status"></p>
+      <div id="scene-controls" hidden>
+        <select id="view" aria-label="Camera position">
+          <option value="0">Street</option>
+          <option value="1">Waterfront</option>
+          <option value="2">Overhead</option>
+        </select>
+        <button id="release" type="button">Close scene</button>
+        <canvas width="640" height="360" tabindex="0" id="scene" aria-label="Chicago static terrain" aria-describedby="scene-help"></canvas>
+        <output id="ground"></output>
+        <p id="scene-help">Focus the view to move with W, A, S and D. Use the arrow keys to look around, Q and E for elevation, and Home to reset the view.</p>
+      </div>
+    </details>
     <p class="boundary">Files stay in this browser tab. Nothing is uploaded, persisted, or bundled with this probe.</p>
   </main>
   <script type="module" src="./probe-ui.mjs"></script>

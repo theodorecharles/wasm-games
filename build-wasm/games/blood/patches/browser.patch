@@ -1,14 +1,16 @@
-diff --git a/source/blood/src/blood.cpp b/source/blood/src/blood.cpp
-index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e71abdf9c1 100644
---- a/source/blood/src/blood.cpp
-+++ b/source/blood/src/blood.cpp
-@@ -72,6 +72,21 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+diff --git i/source/blood/src/blood.cpp w/source/blood/src/blood.cpp
+index bba6ae309..b01da8989 100644
+--- i/source/blood/src/blood.cpp
++++ w/source/blood/src/blood.cpp
+@@ -72,6 +72,23 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  #include "nnexts.h"
  #endif
  
 +#ifdef __EMSCRIPTEN__
 +# include <emscripten.h>
 +extern "C" void Build_WasmInputFrame(void);
++extern "C" bool Build_WasmBeginFrame(double now);
++static bool g_wasmMapFailure;
 +
 +extern "C" EMSCRIPTEN_KEEPALIVE void NBlood_WasmFlushPersistence(void)
 +{
@@ -24,16 +26,19 @@ index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e7
  #ifdef _WIN32
  # include <shellapi.h>
  # define UPDATEINTERVAL 604800 // 1w
-@@ -90,6 +105,71 @@ int32_t gNoSetup = 0, gCommandSetup = 0;
+@@ -90,6 +107,74 @@ int32_t gNoSetup = 0, gCommandSetup = 0;
  
  INPUT_MODE gInputMode;
  
 +#ifdef __EMSCRIPTEN__
++char gWasmPlaybackDemo[BMAX_PATH] = "";
++bool gWasmDirectPlayback = false;
++
 +extern "C" EMSCRIPTEN_KEEPALIVE int NBlood_WasmRuntimeState(void)
 +{
 +    if (gStartNewGame)
 +        return 4;
-+    if (!gGameStarted)
++    if (!gGameStarted || gDemo.at1)
 +        return 0;
 +    if (gInputMode == INPUT_MODE_3)
 +        return 3;
@@ -96,7 +101,7 @@ index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e7
  #ifdef USE_QHEAP
  unsigned int nMaxAlloc = 0x4000000;
  #endif
-@@ -605,7 +681,13 @@ int16_t startang, startsectnum;
+@@ -605,7 +690,13 @@ int16_t startang, startsectnum;
  
  void StartLevel(GAMEOPTIONS *pOpt)
  {
@@ -110,7 +115,7 @@ index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e7
      gInput = {};
      gStartNewGame = 0;
      ready2send = 0;
-@@ -614,6 +696,9 @@ void StartLevel(GAMEOPTIONS *pOpt)
+@@ -614,6 +705,9 @@ void StartLevel(GAMEOPTIONS *pOpt)
      if (gDemo.at0 && gGameStarted)
          gDemo.Close();
      netWaitForEveryone(0);
@@ -120,7 +125,7 @@ index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e7
      VanillaModeUpdate();
      if (pOpt->nGameType == kGameTypeSinglePlayer)
      {
-@@ -631,6 +716,9 @@ void StartLevel(GAMEOPTIONS *pOpt)
+@@ -631,6 +725,9 @@ void StartLevel(GAMEOPTIONS *pOpt)
              if (gDemo.at1 == 0 && !Bstrlen(pOpt->szUserMap))
                  levelPlayIntroScene(pOpt->nEpisode, pOpt->nLevel);
          }
@@ -130,7 +135,7 @@ index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e7
  
          ///////
          pOpt->weaponsV10x = gWeaponsV10x;
-@@ -675,11 +763,17 @@ void StartLevel(GAMEOPTIONS *pOpt)
+@@ -675,11 +772,20 @@ void StartLevel(GAMEOPTIONS *pOpt)
          }
      }
      drawLoadingScreen(gStatsPicnum);
@@ -139,6 +144,9 @@ index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e7
 +#endif
      if (dbLoadMap(pOpt->zLevelName,(int*)&startpos.x,(int*)&startpos.y,(int*)&startpos.z,&startang,&startsectnum,(unsigned int*)&pOpt->uMapCRC))
      {
++#ifdef __EMSCRIPTEN__
++        g_wasmMapFailure = true;
++#endif
          gQuitGame = true;
          return;
      }
@@ -148,7 +156,7 @@ index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e7
      char levelName[BMAX_PATH];
      G_LoadMapHack(levelName, pOpt->zLevelName);
      wsrand(pOpt->uMapCRC);
-@@ -794,6 +888,9 @@ void StartLevel(GAMEOPTIONS *pOpt)
+@@ -794,6 +900,9 @@ void StartLevel(GAMEOPTIONS *pOpt)
      pOpt->uGameFlags &= ~(kGameFlagContinuing|kGameFlagEnding);
      scrSetDac();
      PreloadCache();
@@ -158,7 +166,7 @@ index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e7
      InitMirrors();
      gFrameClock = 0;
      trInit();
-@@ -806,6 +903,9 @@ void StartLevel(GAMEOPTIONS *pOpt)
+@@ -806,6 +915,9 @@ void StartLevel(GAMEOPTIONS *pOpt)
      if (!gDemo.at1)
          gGameMenuMgr.Deactivate();
      levelTryPlayMusicOrNothing(pOpt->nEpisode, pOpt->nLevel);
@@ -168,7 +176,7 @@ index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e7
      viewSetMessage("");
      viewSetErrorMessage("");
      viewResizeView(gViewSize);
-@@ -814,10 +914,25 @@ void StartLevel(GAMEOPTIONS *pOpt)
+@@ -814,10 +926,25 @@ void StartLevel(GAMEOPTIONS *pOpt)
      if (!VanillaMode())
          viewClearInterpolations();
      netWaitForEveryone(0);
@@ -194,7 +202,26 @@ index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e7
  }
  
  void StartNetworkLevel(void)
-@@ -1656,6 +1771,9 @@ int app_main(int argc, char const * const * argv)
+@@ -1423,10 +1550,18 @@ void ParseOptions(void)
+             gGameOptions.nMonsterSettings = 0;
+             break;
+         case 6:
++#ifdef __EMSCRIPTEN__
++            gWasmDirectPlayback = true;
++            if (OptArgc >= 1)
++                Bstrncpyz(gWasmPlaybackDemo, OptArgv[0], sizeof(gWasmPlaybackDemo));
++            else
++                gWasmPlaybackDemo[0] = '\0';
++#else
+             if (OptArgc < 1)
+                 gDemo.SetupPlayback(NULL);
+             else
+                 gDemo.SetupPlayback(OptArgv[0]);
++#endif
+             break;
+         case 7:
+             if (OptArgc < 1)
+@@ -1656,6 +1791,9 @@ int app_main(int argc, char const * const * argv)
      wm_setapptitle(APPNAME);
  
      LOG_F(INFO, APPNAME " %s", s_buildRev);
@@ -204,7 +231,7 @@ index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e7
      PrintBuildInfo();
  
      memcpy(&gGameOptions, &gSingleGameOptions, sizeof(GAMEOPTIONS));
-@@ -1682,6 +1800,25 @@ int app_main(int argc, char const * const * argv)
+@@ -1682,6 +1820,25 @@ int app_main(int argc, char const * const * argv)
      int const readSetup =
  #endif
      CONFIG_ReadSetup();
@@ -230,7 +257,7 @@ index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e7
      if (bCustomName)
          strcpy(szPlayerName, gPName);
  
-@@ -1737,6 +1865,9 @@ int app_main(int argc, char const * const * argv)
+@@ -1737,6 +1894,9 @@ int app_main(int argc, char const * const * argv)
  
  #ifdef USE_QHEAP
      Resource::heap = new QHeap(nMaxAlloc);
@@ -240,7 +267,7 @@ index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e7
  #endif
      gSysRes.Init(pUserRFF ? pUserRFF : "BLOOD.RFF");
      gGuiRes.Init("GUI.RFF");
-@@ -1745,6 +1876,9 @@ int app_main(int argc, char const * const * argv)
+@@ -1745,6 +1905,9 @@ int app_main(int argc, char const * const * argv)
      HookReplaceFunctions();
  
      LOG_F(INFO, "Initializing Build 3D engine");
@@ -250,7 +277,7 @@ index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e7
      scrInit();
  
      LOG_F(INFO, "Creating standard color lookups");
-@@ -1840,6 +1974,9 @@ int app_main(int argc, char const * const * argv)
+@@ -1840,6 +2003,9 @@ int app_main(int argc, char const * const * argv)
      viewResizeView(gViewSize);
      vsync = videoSetVsync(vsync);
      LOG_F(INFO, "Initializing sound system");
@@ -260,7 +287,26 @@ index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e7
      sndInit();
      sfxInit();
      gChoke.Init(518, playerHandChoke);
-@@ -1899,8 +2036,27 @@ RESTART:
+@@ -1875,8 +2041,16 @@ RESTART:
+         goto RESTART;
+     }
+     UpdateNetworkMenus();
+-    if (!gDemo.at0 && gDemo.nDemosFound > 0 && gGameOptions.nGameType == kGameTypeSinglePlayer && !bNoDemo)
+-        gDemo.SetupPlayback(NULL);
++    if (!gDemo.at0 && gGameOptions.nGameType == kGameTypeSinglePlayer && !bNoDemo)
++    {
++#ifdef __EMSCRIPTEN__
++        if (gWasmDirectPlayback)
++            gDemo.SetupPlayback(gWasmPlaybackDemo[0] ? gWasmPlaybackDemo : NULL);
++        else
++#endif
++        if (gDemo.nDemosFound > 0)
++            gDemo.SetupPlayback(NULL);
++    }
+     viewSetCrosshairColor(CrosshairColors.r, CrosshairColors.g, CrosshairColors.b);
+     gQuitGame = 0;
+     gRestartGame = 0;
+@@ -1899,8 +2073,31 @@ RESTART:
      }
      ready2send = 1;
      static bool frameJustDrawn;
@@ -272,23 +318,27 @@ index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e7
 +#endif
      {
 +#ifdef __EMSCRIPTEN__
-+        Build_WasmInputFrame();
 +        if (gQuitGame)
 +        {
 +            LOG_F(INFO, "[NBlood WASM] Browser game loop stopped");
-+            EM_ASM({
-+                window.__bloodWasmDiagnostics.running = false;
-+                window.dispatchEvent(new Event("nblood-exit"));
-+            });
 +            emscripten_cancel_main_loop();
 +            ShutDown();
++            EM_ASM({
++                window.__bloodWasmDiagnostics.running = false;
++                const detail = {};
++                detail.restart = !!$0;
++                detail.error = $1 ? "Unable to load map" : "";
++                window.dispatchEvent(new CustomEvent("nblood-exit", { detail: detail }));
++            }, gRestartGame, g_wasmMapFailure);
 +            return;
 +        }
++        if (!Build_WasmBeginFrame(emscripten_get_now())) return;
++        Build_WasmInputFrame();
 +#endif
          bool bDraw;
          if (gGameStarted)
          {
-@@ -1936,6 +2092,25 @@ RESTART:
+@@ -1936,6 +2133,25 @@ RESTART:
                                  break;
                              faketimerhandler();
                              ProcessFrame();
@@ -314,7 +364,7 @@ index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e7
                          }
                      } while (totalclock >= gNetFifoClock && ready2send);
                      gameUpdate = true;
-@@ -1996,7 +2169,11 @@ RESTART:
+@@ -1996,7 +2212,11 @@ RESTART:
                  break;
              }
              if (gQuitGame)
@@ -326,7 +376,7 @@ index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e7
  
              OSD_DispatchQueued();
  
-@@ -2044,6 +2221,28 @@ RESTART:
+@@ -2044,6 +2264,28 @@ RESTART:
              default:
                  break;
              }
@@ -355,7 +405,7 @@ index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e7
              frameJustDrawn = true;
              videoNextPage();
          }
-@@ -2061,6 +2260,9 @@ RESTART:
+@@ -2061,6 +2303,9 @@ RESTART:
          if (gStartNewGame)
              StartLevel(&gGameOptions);
      }
@@ -365,10 +415,10 @@ index bba6ae3096376b06fbaf1ba50922ba30c4494b24..86252767810a6bf9604283069593a0e7
      ready2send = 0;
      if (gDemo.at0)
          gDemo.Close();
-diff --git a/source/blood/src/config.cpp b/source/blood/src/config.cpp
-index a3df47445f13808c19b895ddf028943a43dab509..6e2e57582323a1150d1429eb2921a043c9503332 100644
---- a/source/blood/src/config.cpp
-+++ b/source/blood/src/config.cpp
+diff --git i/source/blood/src/config.cpp w/source/blood/src/config.cpp
+index a3df47445..4ba38339e 100644
+--- i/source/blood/src/config.cpp
++++ w/source/blood/src/config.cpp
 @@ -249,7 +249,16 @@ void CONFIG_SetDefaults(void)
  {
      scripthandle = -1;
@@ -387,7 +437,7 @@ index a3df47445f13808c19b895ddf028943a43dab509..6e2e57582323a1150d1429eb2921a043
      droidinput.forward_sens = 5.f;
      droidinput.gameControlsAlpha = 0.5;
      droidinput.hideStick = 0;
-@@ -308,7 +314,11 @@ void CONFIG_SetDefaults(void)
+@@ -308,7 +317,11 @@ void CONFIG_SetDefaults(void)
  
      gSetup.forcesetup       = 1;
      gSetup.noautoload       = 1;
@@ -399,7 +449,7 @@ index a3df47445f13808c19b895ddf028943a43dab509..6e2e57582323a1150d1429eb2921a043
      gSetup.usemouse         = 1;
  
      //ud.config.AmbienceToggle  = 1;
-@@ -328,7 +338,11 @@ void CONFIG_SetDefaults(void)
+@@ -328,7 +341,11 @@ void CONFIG_SetDefaults(void)
      gBrightness = 8;
      //ud.config.ShowWeapons     = 0;
      SoundToggle     = 1;
@@ -411,11 +461,21 @@ index a3df47445f13808c19b895ddf028943a43dab509..6e2e57582323a1150d1429eb2921a043
      MusicDevice = ASS_AutoDetect;
      gFMPianoFix = 1;
      //ud.config.VoiceToggle     = 5;  // bitfield, 1 = local, 2 = dummy, 4 = other players in DM
-diff --git a/source/blood/src/controls.cpp b/source/blood/src/controls.cpp
-index ec38449ea9c91a73244d09db0f361a7cffd678dd..d6621ad590479519e0e45d37355bc87cdcea2ead 100644
---- a/source/blood/src/controls.cpp
-+++ b/source/blood/src/controls.cpp
-@@ -36,6 +36,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+diff --git i/source/blood/src/controls.cpp w/source/blood/src/controls.cpp
+index ec38449ea..96ab73140 100644
+--- i/source/blood/src/controls.cpp
++++ w/source/blood/src/controls.cpp
+@@ -22,6 +22,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ //-------------------------------------------------------------------------
+ #include "compat.h"
+ #include "baselayer.h"
++#ifdef __EMSCRIPTEN__
++extern "C" int Build_WasmMovement(int axis, int speed);
++#endif
+ #include "keyboard.h"
+ #include "mouse.h"
+ #include "joystick.h"
+@@ -36,6 +39,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  #include "map2d.h"
  #include "view.h"
  
@@ -426,7 +486,7 @@ index ec38449ea9c91a73244d09db0f361a7cffd678dd..d6621ad590479519e0e45d37355bc87c
  
  int32_t ctrlCheckAllInput(void)
  {
-@@ -174,6 +178,10 @@ void ctrlGetInput(void)
+@@ -174,6 +181,10 @@ void ctrlGetInput(void)
  
      CONTROL_ProcessBinds();
  
@@ -437,7 +497,7 @@ index ec38449ea9c91a73244d09db0f361a7cffd678dd..d6621ad590479519e0e45d37355bc87c
      if (gMouseAiming)
          gMouseAim = 0;
  
-@@ -200,6 +208,7 @@ void ctrlGetInput(void)
+@@ -200,6 +211,7 @@ void ctrlGetInput(void)
      }
      else if (gMouseAiming)
          gInput.keyFlags.lookCenter = 1;
@@ -445,7 +505,21 @@ index ec38449ea9c91a73244d09db0f361a7cffd678dd..d6621ad590479519e0e45d37355bc87c
  
      CONTROL_GetInput(&info);
  
-@@ -556,6 +565,23 @@ void ctrlGetInput(void)
+@@ -465,6 +477,13 @@ void ctrlGetInput(void)
+     }
+ 
+ 
++#ifdef __EMSCRIPTEN__
++    // Accumulate the stick once per simulation tick, with keyboard priority.
++    if (!gInput.forward && !BUTTON(gamefunc_Move_Forward) && !BUTTON(gamefunc_Move_Backward))
++        input.forward += Build_WasmMovement(0, keyMove);
++    if (!gInput.strafe && !BUTTON(gamefunc_Strafe_Left) && !BUTTON(gamefunc_Strafe_Right))
++        input.strafe += Build_WasmMovement(1, keyMove);
++#endif
+     char turnLeft = 0, turnRight = 0;
+ 
+     if (BUTTON(gamefunc_Strafe))
+@@ -556,6 +575,23 @@ void ctrlGetInput(void)
      gInput.strafe = clamp(gInput.strafe + input.strafe, -2048, 2048);
      gInput.q16turn = fix16_sadd(gInput.q16turn, input.q16turn);
      gInput.q16mlook = fix16_clamp(fix16_sadd(gInput.q16mlook, input.q16mlook), F16(-127)>>2, F16(127)>>2);
@@ -469,10 +543,10 @@ index ec38449ea9c91a73244d09db0f361a7cffd678dd..d6621ad590479519e0e45d37355bc87c
      if (gMe && gMe->pXSprite->health != 0 && !gPaused)
      {
          CONSTEXPR int upAngle = 289;
-diff --git a/source/blood/src/credits.cpp b/source/blood/src/credits.cpp
-index 60c02499b81c0ed96cef0fb865dbdcf88f97198b..e68601416c6d8c0c53cccbfa9c9ab5c1594e2098 100644
---- a/source/blood/src/credits.cpp
-+++ b/source/blood/src/credits.cpp
+diff --git i/source/blood/src/credits.cpp w/source/blood/src/credits.cpp
+index 60c02499b..e68601416 100644
+--- i/source/blood/src/credits.cpp
++++ w/source/blood/src/credits.cpp
 @@ -36,6 +36,17 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  #include "sound.h"
  #include "view.h"
@@ -568,10 +642,97 @@ index 60c02499b81c0ed96cef0fb865dbdcf88f97198b..e68601416c6d8c0c53cccbfa9c9ab5c1
 +
      return TRUE;
  }
-diff --git a/source/blood/src/levels.cpp b/source/blood/src/levels.cpp
-index a9bbff01c3501c9d88fd8a5d26263b9f757d53f7..2722a4e4022c37a36301c1bfebc73a23046611e7 100644
---- a/source/blood/src/levels.cpp
-+++ b/source/blood/src/levels.cpp
+diff --git i/source/blood/src/demo.cpp w/source/blood/src/demo.cpp
+index 85f8b33f9..ddd7a6aae 100644
+--- i/source/blood/src/demo.cpp
++++ w/source/blood/src/demo.cpp
+@@ -45,6 +45,13 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ #include "screen.h"
+ #include "view.h"
+ 
++#ifdef __EMSCRIPTEN__
++# include <emscripten.h>
++extern "C" void Build_WasmInputFrame(void);
++extern "C" bool Build_WasmBeginFrame(double now);
++extern bool gWasmDirectPlayback;
++#endif
++
+ int nBuild = 0;
+ 
+ void ReadGameOptionsLegacy(GAMEOPTIONS &gameOptions, GAMEOPTIONSLEGACY &gameOptionsLegacy)
+@@ -369,7 +376,11 @@ void CDemo::Playback(void)
+     CONTROL_BindsEnabled = false;
+     ready2send = 0;
+     int v4 = 0;
++#ifdef __EMSCRIPTEN__
++    if (!CGameMenuMgr::m_bActive && !gWasmDirectPlayback)
++#else
+     if (!CGameMenuMgr::m_bActive)
++#endif
+     {
+         gGameMenuMgr.Push(&menuMain, -1);
+         at2 = 1;
+@@ -379,6 +390,9 @@ void CDemo::Playback(void)
+ _DEMOPLAYBACK:
+     while (at1 && !gQuitGame)
+     {
++#ifdef __EMSCRIPTEN__
++        Build_WasmInputFrame();
++#endif
+         while (totalclock >= gNetFifoClock && !gQuitGame)
+         {
+             if (!v4)
+@@ -445,10 +459,35 @@ _DEMOPLAYBACK:
+             }
+             gNetFifoClock += kTicsPerFrame;
+             if (!gQuitGame)
++            {
+                 ProcessFrame();
++#ifdef __EMSCRIPTEN__
++                if (gMe && gMe->pSprite)
++                {
++                    EM_ASM({
++                        const diagnostics = window.__bloodWasmDiagnostics;
++                        diagnostics.simulationFrames++;
++                        diagnostics.playerPosition = new Array(4);
++                        diagnostics.playerPosition[0] = $0;
++                        diagnostics.playerPosition[1] = $1;
++                        diagnostics.playerPosition[2] = $2;
++                        diagnostics.playerPosition[3] = $3;
++                        document.documentElement.dataset.simulationFrames = String(diagnostics.simulationFrames);
++                        document.documentElement.dataset.playerPosition = String($0) + ',' + String($1) + ',' + String($2) + ',' + String($3);
++                        document.documentElement.dataset.bloodPlayerLook = String($4) + ',' + String($5) + ',' + String($6) + ',' + String($7);
++                    }, TrackerCast(gMe->pSprite->x), TrackerCast(gMe->pSprite->y),
++                       TrackerCast(gMe->pSprite->z), TrackerCast(gMe->pSprite->ang),
++                       gMe->q16look, gMe->q16horiz, gViewLook, gViewAngle);
++                }
++#endif
++            }
+             ready2send = 0;
+         }
+-        if (engineFPSLimit())
++        if (
++#ifdef __EMSCRIPTEN__
++            Build_WasmBeginFrame(emscripten_get_now()) &&
++#endif
++            engineFPSLimit())
+         {
+             if (handleevents() && quitevent)
+             {
+@@ -466,6 +505,9 @@ _DEMOPLAYBACK:
+             FireProcess();
+             ClearBitString(gotpic, 2342);
+         }
++#ifdef __EMSCRIPTEN__
++        emscripten_sleep(1);
++#endif
+     }
+     Close();
+ }
+diff --git i/source/blood/src/levels.cpp w/source/blood/src/levels.cpp
+index a9bbff01c..2722a4e40 100644
+--- i/source/blood/src/levels.cpp
++++ w/source/blood/src/levels.cpp
 @@ -448,9 +448,23 @@ bool levelTryPlayMusic(int nEpisode, int nLevel, bool bSetLevelSong)
  {
      char buffer[BMAX_PATH];
@@ -603,10 +764,10 @@ index a9bbff01c3501c9d88fd8a5d26263b9f757d53f7..2722a4e4022c37a36301c1bfebc73a23
      myLoadSave = new LevelsLoadSave();
  }
 -
-diff --git a/source/blood/src/menu.h b/source/blood/src/menu.h
-index d101964d11a4d4b47728c5ea0712df5f03a3a55b..4c55bbb312db5e13f0f5fa2a20fdade9bb41577e 100644
---- a/source/blood/src/menu.h
-+++ b/source/blood/src/menu.h
+diff --git i/source/blood/src/menu.h w/source/blood/src/menu.h
+index d101964d1..4c55bbb31 100644
+--- i/source/blood/src/menu.h
++++ w/source/blood/src/menu.h
 @@ -29,6 +29,7 @@ extern CGameMenu menuNetMain;
  extern CGameMenu menuNetStart;
  extern CGameMenu menuEpisode;
@@ -622,3 +783,31 @@ index d101964d11a4d4b47728c5ea0712df5f03a3a55b..4c55bbb312db5e13f0f5fa2a20fdade9
 -void QuickLoadGame(void);
 \ No newline at end of file
 +void QuickLoadGame(void);
+diff --git i/source/blood/src/view.cpp w/source/blood/src/view.cpp
+index f6b7e14c5..b3aefd8ef 100644
+--- i/source/blood/src/view.cpp
++++ w/source/blood/src/view.cpp
+@@ -2193,6 +2193,9 @@ void viewDrawInterface(ClockTicks arg)
+ fix16_t gCameraAng = 0;
+ 
+ 
++#ifdef __EMSCRIPTEN__
++extern "C" bool Build_WasmReducedDetail(void);
++#endif
+ int effectDetail[kViewEffectMax] = {
+     4, 4, 4, 4, 0, 0, 0, 0, 0, 1, 4, 4, 0, 0, 0, 1, 0, 0, 0
+ };
+@@ -2219,7 +2222,12 @@ tspritetype *viewAddEffect(int nTSprite, VIEW_EFFECT nViewEffect)
+ {
+     dassert(nViewEffect >= 0 && nViewEffect < kViewEffectMax);
+     auto pTSprite = &tsprite[nTSprite];
+-    if (gDetail < effectDetail[nViewEffect] || nTSprite >= kMaxViewSprites) return NULL;
++    int detail = gDetail;
++#ifdef __EMSCRIPTEN__
++    // Drop high-detail decorative effects only, preserving the user's setting.
++    if (Build_WasmReducedDetail() && detail > 2) detail = 2;
++#endif
++    if (detail < effectDetail[nViewEffect] || nTSprite >= kMaxViewSprites) return NULL;
+     switch (nViewEffect)
+     {
+ #ifdef NOONE_EXTENSIONS

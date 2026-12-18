@@ -11,6 +11,9 @@ set(EMULATION_HOST_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/engine/src/jg_browser_ho
 set(EMULATION_COMPILE_DEFINITIONS EMULATION_VARIANT_SNES=1)
 set(EMULATION_FACTORY_NAME createSnesEmulationModule)
 set(EMULATION_LINK_OPTIONS
+  -flto -msimd128
+  # Keep the CPU profile index map in the build directory, outside the site.
+  "SHELL:--emit-symbol-map"
   "SHELL:-sASYNCIFY=1"
   "SHELL:--embed-file ${CMAKE_CURRENT_SOURCE_DIR}/vendor/bsnes-jg/Database/boards.bml@/core/boards.bml"
   "SHELL:--embed-file ${CMAKE_CURRENT_SOURCE_DIR}/engine/assets/empty-snes-database.bml@/core/SuperFamicom.bml"

@@ -45,11 +45,17 @@ function attachDatagramWebSocketProxy(server, options) {
     });
   });
 
-  webSockets.on('connection', webSocket => {
+  webSockets.on('connection', (webSocket, request) => {
+    // Do not let a socket opened during sleep attach to a later session.
+    if (config.canConnect && !config.canConnect(request)) {
+      webSocket.on('error', () => {});
+      webSocket.close(1013, 'Use Play to reconnect');
+      return;
+    }
     const udp = dgram.createSocket('udp4');
     const sourceOctet = allocateSourceOctet();
     const peer = {
-      webSocket, udp, closed: false, ready: !config.ensureDedicated,
+      webSocket, udp, close, closed: false, ready: !config.ensureDedicated,
       wakePromise: null, pending: [], pendingBytes: 0,
       destinationPort: initialDestinationPort,
       sourceOctet, sourceHost: `127.0.0.${sourceOctet}`,
@@ -69,7 +75,16 @@ function attachDatagramWebSocketProxy(server, options) {
       notifyPeers();
     }
 
+    // A WebSocket close handshake is asynchronous. Retire the relay and
+    // discard queued packets before any delayed callbacks can reuse it.
+    function close(code, reason) {
+      if (peer.closed) return;
+      cleanup();
+      try { webSocket.close(code, reason); } catch (_) { /* already closed */ }
+    }
+
     function sendUdp(packet) {
+      if (peer.closed) return;
       peer.clientPackets += 1;
       udp.send(packet, peer.destinationPort, destinationHost);
     }
@@ -77,15 +92,14 @@ function attachDatagramWebSocketProxy(server, options) {
     function wake() {
       if (peer.ready || peer.wakePromise) return;
       peer.wakePromise = Promise.resolve(config.ensureDedicated('browser datagram connection')).then(() => {
+        if (peer.closed) return;
         peer.ready = true;
         const pending = peer.pending;
         peer.pending = [];
         peer.pendingBytes = 0;
         for (const packet of pending) sendUdp(packet);
       }).catch(() => {
-        peer.pending = [];
-        peer.pendingBytes = 0;
-        try { webSocket.close(1013, 'game server wake failed'); } catch (_) { /* closed */ }
+        close(1013, 'Use Play to reconnect');
       });
     }
 
@@ -94,6 +108,7 @@ function attachDatagramWebSocketProxy(server, options) {
     // loopback address so several local WebSocket clients remain independent.
     udp.bind(0, peer.sourceHost);
     udp.on('message', packet => {
+      if (peer.closed) return;
       serverPackets += 1;
       peer.serverPackets += 1;
       // NetQuake's CCREP_ACCEPT response transfers the connection from the
@@ -113,16 +128,15 @@ function attachDatagramWebSocketProxy(server, options) {
       }
       if (webSocket.readyState === webSocket.OPEN) webSocket.send(packet, { binary: true });
     });
-    udp.on('error', () => {
-      try { webSocket.close(1011, 'UDP relay failed'); } catch (_) { /* closed */ }
-    });
+    udp.on('error', () => close(1011, 'UDP relay failed'));
     webSocket.on('message', value => {
+      if (peer.closed) return;
       const packet = Buffer.isBuffer(value) ? value : Buffer.from(value);
       if (!packet.length || packet.length > 131072) return;
       clientPackets += 1;
       if (!peer.ready) {
         if (peer.pending.length >= 256 || peer.pendingBytes + packet.length > 16 * 1024 * 1024) {
-          webSocket.close(1009, 'too much queued game data');
+          close(1009, 'too much queued game data');
           return;
         }
         peer.pending.push(Buffer.from(packet));
@@ -138,13 +152,8 @@ function attachDatagramWebSocketProxy(server, options) {
 
   function closeAll(code, reason) {
     for (const peer of Array.from(peers)) {
-      try { peer.webSocket.close(code || 1012, reason || 'game server sleeping'); } catch (_) { /* closed */ }
-      try { peer.udp.close(); } catch (_) { /* closed */ }
-      peer.closed = true;
-      peers.delete(peer);
-      sourceOctets.delete(peer.sourceOctet);
+      peer.close(code || 1012, reason || 'game server sleeping');
     }
-    notifyPeers();
   }
 
   return Object.freeze({

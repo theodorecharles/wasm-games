@@ -1,0 +1,17 @@
+--- a/src/framework/async/AsyncServer.cpp
++++ b/src/framework/async/AsyncServer.cpp
+@@ -1347,0 +1348,5 @@
++		// Even an unusually large first snapshot must leave a way for
++		// the client to receive and acknowledge earlier reliable state.
++		if ( client.channel.GetMaxSendMessageSize() < MAX_MESSAGE_SIZE - 8 ) {
++			SendEmptyToClient( clientNum, true );
++		}
+@@ -2650,0 +2656,8 @@
++			// Keep snapshot generation behind initial reliable state. Pings
++			// request an immediate ACK. In between, use an empty carrier.
++			if ( client.channel.NeedsReliableFlush() ) {
++				if ( !SendPingToClient( i ) ) {
++					SendEmptyToClient( i, true );
++				}
++				continue;
++			}

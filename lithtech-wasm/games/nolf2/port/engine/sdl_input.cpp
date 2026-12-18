@@ -2,8 +2,13 @@
 #include "input.h"
 #include "concommand.h"
 #include "console.h"
+#include "clientmgr.h"
+#include "dinput.h"
 
 #include <SDL.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 #include <stdio.h>
 #include <string.h>
 
@@ -42,7 +47,70 @@ static SBind g_Binds[MAX_BINDS];
 static int g_bInitted = 0;
 static int g_KeyDown[MAX_KEYS];
 static int g_MouseDown[8];
+// Browser events can press and release between two engine frames.
+static int g_KeyPressed[MAX_KEYS];
+static int g_MousePressed[8];
 static float g_MouseAccum[3];
+static unsigned int g_ControllerActions;
+static unsigned int g_ControllerPressed;
+static float g_ControllerLook[2];
+static uint32 g_TrackDevices;
+static DeviceInput g_TrackedPress;
+
+// ScreenConfigure waits for the first new down event. Store it independently
+// of ReadInput so a press and release between renders can still be assigned.
+static void TrackPress(uint32 device, uint32 type, uint32 id, const char *name,
+                       uint16 code = 0)
+{
+	if (!(g_TrackDevices & device) || g_TrackedPress.m_InputValue || !name || !*name)
+		return;
+	g_TrackedPress.m_DeviceType = device;
+	g_TrackedPress.m_ControlType = type;
+	g_TrackedPress.m_nObjectId = id;
+	g_TrackedPress.m_ControlCode = code;
+	g_TrackedPress.m_InputValue = 1;
+	LTStrCpy(g_TrackedPress.m_DeviceName, device == DEVICETYPE_MOUSE ? "Mouse" : "Keyboard",
+	         sizeof(g_TrackedPress.m_DeviceName));
+	LTStrCpy(g_TrackedPress.m_ControlName, name, sizeof(g_TrackedPress.m_ControlName));
+}
+
+static uint16 ReservedControlCode(int key)
+{
+	// The game refuses remapping for reserved DirectInput codes. Other
+	// controls use SDL names, which also survive saving and loading profiles.
+	if (key == SDLK_ESCAPE) return DIK_ESCAPE;
+	if (key == SDLK_PAUSE) return DIK_PAUSE;
+	if (key >= SDLK_F1 && key <= SDLK_F10) return DIK_F1 + key - SDLK_F1;
+	if (key == SDLK_F11) return DIK_F11;
+	if (key == SDLK_F12) return DIK_F12;
+	if (key >= SDLK_F13 && key <= SDLK_F15) return DIK_F13 + key - SDLK_F13;
+	return 0;
+}
+
+// The browser can poll several times per simulation tick. A neutral sample
+// ends a hold, but cannot cancel a short press or unconsumed stick motion.
+#ifdef __EMSCRIPTEN__
+extern "C" EMSCRIPTEN_KEEPALIVE
+#endif
+void nolf2_browser_controller(unsigned int mask, float dx, float dy)
+{
+	g_ControllerPressed |= mask & ~g_ControllerActions;
+	g_ControllerActions = mask;
+	g_ControllerLook[0] += dx;
+	g_ControllerLook[1] += dy;
+}
+
+// A real disconnect, focus loss or mode switch discards pending input too.
+// Keep this independent of keyboard and mouse state.
+#ifdef __EMSCRIPTEN__
+extern "C" EMSCRIPTEN_KEEPALIVE
+#endif
+void nolf2_browser_controller_reset()
+{
+	g_ControllerActions = g_ControllerPressed = 0;
+	g_ControllerLook[0] = g_ControllerLook[1] = 0;
+}
+
 static ConsoleState *g_pInputConsoleState = NULL;
 
 static InputMgr g_MainInputMgr;
@@ -55,15 +123,27 @@ void sdl_input_OnMouseMotion(int dx, int dy)
 
 void sdl_input_OnMouseButton(int button, int down)
 {
-	if (button >= 0 && button < 8)
+	if (button >= 0 && button < 8) {
+		if (down && !g_MouseDown[button] && button > 0 && button <= 3) {
+			const char *names[] = {"", "Button 0", "Button 2", "Button 1"};
+			TrackPress(DEVICETYPE_MOUSE,CONTROLTYPE_BUTTON,512 + button,names[button]);
+		}
 		g_MouseDown[button] = down ? 1 : 0;
+		if(down) g_MousePressed[button]=1;
+	}
 }
 
 void sdl_input_OnKey(int sdlKey, int down)
 {
-	unsigned int k = (unsigned int)sdlKey;
-	if (k < MAX_KEYS)
+	unsigned int k = (unsigned int)SDL_GetScancodeFromKey((SDL_Keycode)sdlKey);
+	if (k < MAX_KEYS) {
+		if (down && !g_KeyDown[k] && (g_TrackDevices & DEVICETYPE_KEYBOARD))
+			TrackPress(DEVICETYPE_KEYBOARD,CONTROLTYPE_KEY,k,
+			           SDL_GetKeyName((SDL_Keycode)sdlKey),ReservedControlCode(sdlKey));
 		g_KeyDown[k] = down ? 1 : 0;
+		if (down)
+			g_KeyPressed[k] = 1;
+	}
 }
 
 unsigned int sdl_input_MapSDLKey(int sdlKey)
@@ -104,6 +184,10 @@ unsigned int sdl_input_MapSDLKey(int sdlKey)
 	case SDLK_PAGEUP: return VK_PRIOR;
 	case SDLK_PAGEDOWN: return VK_NEXT;
 	default:
+		// Win32 virtual keys for letters are uppercase. Lowercase u and x
+		// overlap VK_F6 and VK_F9 even though they are ordinary SDL keys.
+		if (sdlKey >= SDLK_a && sdlKey <= SDLK_z)
+		    return (unsigned int)('A' + sdlKey - SDLK_a);
 		if (sdlKey >= 32 && sdlKey < 127)
 			return (unsigned int)sdlKey;
 		return 0;
@@ -164,7 +248,7 @@ static int SDLKeyFromName(const char *name)
 		if (c >= 'a' && c <= 'z')
 			return SDLK_a + (c - 'a');
 	}
-	return 0;
+	return SDL_GetKeyFromName(name);
 }
 
 static int AddBindSlot()
@@ -218,8 +302,13 @@ static bool inp_Init(InputMgr *pMgr, ConsoleState *pState)
 	memset(g_Binds, 0, sizeof(g_Binds));
 	memset(g_KeyDown, 0, sizeof(g_KeyDown));
 	memset(g_MouseDown, 0, sizeof(g_MouseDown));
+	memset(g_KeyPressed,0,sizeof(g_KeyPressed));
+	memset(g_MousePressed,0,sizeof(g_MousePressed));
 	g_MouseAccum[0] = g_MouseAccum[1] = g_MouseAccum[2] = 0;
+	nolf2_browser_controller_reset();
 	g_nActions = 0;
+	g_TrackDevices = 0;
+	g_TrackedPress = DeviceInput();
 	g_bInitted = 1;
 
 	pMgr->AddAction(pMgr, "Forward", COMMAND_ID_FORWARD);
@@ -230,6 +319,11 @@ static bool inp_Init(InputMgr *pMgr, ConsoleState *pState)
 	pMgr->AddAction(pMgr, "Duck", COMMAND_ID_DUCK);
 	pMgr->AddAction(pMgr, "Jump", COMMAND_ID_JUMP);
 	pMgr->AddAction(pMgr, "Run", COMMAND_ID_RUN);
+	pMgr->AddAction(pMgr, "Speed", COMMAND_ID_RUN);
+	pMgr->AddAction(pMgr, "QuickSave", COMMAND_ID_QUICKSAVE);
+	pMgr->AddAction(pMgr, "QuickLoad", COMMAND_ID_QUICKLOAD);
+	pMgr->AddAction(pMgr, "NextWeapon", COMMAND_ID_NEXT_WEAPON);
+	pMgr->AddAction(pMgr, "PrevWeapon", COMMAND_ID_PREV_WEAPON);
 	pMgr->AddAction(pMgr, "Fire", COMMAND_ID_FIRING);
 	pMgr->AddAction(pMgr, "Strafe", COMMAND_ID_STRAFE);
 	pMgr->AddAction(pMgr, "Left", COMMAND_ID_LEFT);
@@ -285,7 +379,7 @@ static void inp_ReadInput(InputMgr *pMgr, unsigned char *pActionsOn, float axisO
 {
 	(void)pMgr;
 	if (pActionsOn)
-		memset(pActionsOn, 0, 256);
+		memset(pActionsOn, 0, MAX_CLIENT_COMMANDS);
 	if (axisOffsets) {
 		axisOffsets[0] = 0;
 		axisOffsets[1] = 0;
@@ -307,22 +401,49 @@ static void inp_ReadInput(InputMgr *pMgr, unsigned char *pActionsOn, float axisO
 		int on = 0;
 		if (b->isMouse) {
 			if (b->mouseButton >= 0 && b->mouseButton < 8)
-				on = g_MouseDown[b->mouseButton];
+				on = g_MouseDown[b->mouseButton] || g_MousePressed[b->mouseButton];
 		} else if (b->sdlKey > 0 && (unsigned)b->sdlKey < MAX_KEYS) {
-			on = g_KeyDown[b->sdlKey];
+			on = g_KeyDown[b->sdlKey] || g_KeyPressed[b->sdlKey];
 		}
 
-		if (on && pActionsOn && b->actionCode >= 0 && b->actionCode < 256)
+		// Unbound names (including the stock F-key placeholders) must not
+		// trigger a menu whose command field is also the unassigned sentinel.
+		if (on && pActionsOn && b->actionCode != COMMAND_ID_UNASSIGNED &&
+		    b->actionCode >= 0 && b->actionCode < MAX_CLIENT_COMMANDS)
 			pActionsOn[b->actionCode] = 1;
 	}
 
+	// The browser supplies normalized wasdMouse values in game-adapter.js.
+	static const int commands[] = {
+		COMMAND_ID_FORWARD, COMMAND_ID_REVERSE, COMMAND_ID_STRAFE_LEFT, COMMAND_ID_STRAFE_RIGHT,
+		COMMAND_ID_JUMP, COMMAND_ID_DUCK, COMMAND_ID_RELOAD, COMMAND_ID_ACTIVATE,
+		COMMAND_ID_PREV_WEAPON, COMMAND_ID_NEXT_WEAPON, COMMAND_ID_ALT_FIRING,
+		COMMAND_ID_FIRING, COMMAND_ID_MISSION, COMMAND_ID_RUN, COMMAND_ID_FLASHLIGHT
+	};
+	if (pActionsOn) {
+		for (unsigned int j = 0; j < sizeof(commands)/sizeof(*commands); ++j) {
+			if (((g_ControllerActions | g_ControllerPressed) & (1u << j)) && commands[j] < MAX_CLIENT_COMMANDS)
+				pActionsOn[commands[j]] = 1;
+		}
+		g_ControllerPressed = 0;
+	}
+	if (axisOffsets) {
+		axisOffsets[0] += g_ControllerLook[0];
+		axisOffsets[1] += g_ControllerLook[1];
+		g_ControllerLook[0] = g_ControllerLook[1] = 0;
+	}
 	g_MouseAccum[0] = g_MouseAccum[1] = g_MouseAccum[2] = 0;
+	memset(g_KeyPressed,0,sizeof(g_KeyPressed));
+	memset(g_MousePressed,0,sizeof(g_MousePressed));
 }
 
 static bool inp_Flush(InputMgr *)
 {
+	nolf2_browser_controller_reset();
 	memset(g_KeyDown, 0, sizeof(g_KeyDown));
 	memset(g_MouseDown, 0, sizeof(g_MouseDown));
+	memset(g_KeyPressed,0,sizeof(g_KeyPressed));
+	memset(g_MousePressed,0,sizeof(g_MousePressed));
 	g_MouseAccum[0] = g_MouseAccum[1] = g_MouseAccum[2] = 0;
 	return true;
 }
@@ -398,7 +519,7 @@ static bool inp_AddBinding(InputMgr *,
 			b->axisIndex = 1;
 			b->actionCode = -2;
 		} else if (pTriggerName && strstr(pTriggerName, "2")) {
-			b->mouseButton = 3;
+			b->mouseButton = 2;
 		} else if (pTriggerName && strstr(pTriggerName, "1")) {
 			b->mouseButton = 3;
 		} else {
@@ -409,38 +530,101 @@ static bool inp_AddBinding(InputMgr *,
 		if (pTriggerName && (strcasecmp(pTriggerName, "Button 1") == 0 || strcasecmp(pTriggerName, "Button1") == 0))
 			b->mouseButton = 3;
 	} else {
-		b->sdlKey = SDLKeyFromName(pTriggerName);
+		b->sdlKey = SDL_GetScancodeFromKey((SDL_Keycode)SDLKeyFromName(pTriggerName));
 	}
 	return true;
 }
 
-static bool inp_ScaleTrigger(InputMgr *, const char *, const char *,
-	float scale, float, float, float)
+static bool inp_ScaleTrigger(InputMgr *, const char *device, const char *trigger,
+    float scale, float, float, float)
 {
-	(void)scale;
+    for(int i=0;i<MAX_BINDS;++i) if(g_Binds[i].used &&
+       !strcasecmp(g_Binds[i].deviceName,device) && !strcasecmp(g_Binds[i].triggerName,trigger))
+        g_Binds[i].scale=scale;
+    return true;
+}
+static unsigned BindObjectId(const SBind& b) {
+    return b.isMouse ? (b.isAxis?600+b.axisIndex:512+b.mouseButton) : b.sdlKey;
+}
+static DeviceBinding *inp_GetDeviceBindings(uint32 device)
+{
+    DeviceBinding* head=NULL;
+    for(int i=MAX_BINDS-1;i>=0;--i) {
+        SBind& b=g_Binds[i];
+        if(!b.used || device!=(b.isMouse?DEVICETYPE_MOUSE:DEVICETYPE_KEYBOARD))continue;
+        DeviceBinding* entry=new DeviceBinding;memset(entry,0,sizeof(*entry));
+        LTStrCpy(entry->strDeviceName,b.deviceName,sizeof(entry->strDeviceName));
+        LTStrCpy(entry->strTriggerName,b.triggerName,sizeof(entry->strTriggerName));
+        LTStrCpy(entry->strRealName,b.triggerName,sizeof(entry->strRealName));
+        entry->m_nObjectId=BindObjectId(b);entry->nScale=b.scale;
+        GameAction* action=new GameAction;memset(action,0,sizeof(*action));
+        action->nActionCode=b.actionCode;action->nRangeLow=b.rangeLow;action->nRangeHigh=b.rangeHigh;
+        LTStrCpy(action->strActionName,b.actionName,sizeof(action->strActionName));
+        entry->pActionHead=action;entry->pNext=head;head=entry;
+    }
+    return head;
+}
+static void inp_FreeDeviceBindings(DeviceBinding* entry)
+{
+    while(entry) { DeviceBinding* next=entry->pNext;GameAction* action=entry->pActionHead;
+        while(action){GameAction* n=action->pNext;delete action;action=n;}delete entry;entry=next;
+    }
+}
+
+static bool inp_StartDeviceTrack(InputMgr *, uint32 devices, uint32 capacity)
+{
+	g_TrackedPress = DeviceInput();
+	g_TrackDevices = capacity ? devices & (DEVICETYPE_MOUSE | DEVICETYPE_KEYBOARD) : 0;
+	return g_TrackDevices != 0;
+}
+static bool inp_TrackDevice(DeviceInput *events, uint32 *pInOut)
+{
+	if (!pInOut) return false;
+	const uint32 capacity = *pInOut;
+	*pInOut = 0;
+	if (!g_TrackDevices || !events || !capacity) return false;
+	if (g_TrackedPress.m_InputValue) {
+		events[0] = g_TrackedPress;
+		*pInOut = 1;
+		g_TrackedPress = DeviceInput();
+	}
+	return true;
+}
+static bool inp_EndDeviceTrack()
+{
+	g_TrackDevices = 0;
+	g_TrackedPress = DeviceInput();
 	return true;
 }
 
-static DeviceBinding *inp_GetDeviceBindings(uint32)
+static void AddDeviceObject(DeviceObject*& head,uint32 type,uint32 objectType,unsigned id,const char* name)
 {
-	return NULL;
+    DeviceObject* p=new DeviceObject;memset(p,0,sizeof(*p));p->m_DeviceType=type;p->m_ObjectType=objectType;
+    p->m_nObjectId=id;p->m_RangeHigh=1;
+    LTStrCpy(p->m_DeviceName,type==DEVICETYPE_MOUSE?"Mouse":"Keyboard",sizeof(p->m_DeviceName));
+    LTStrCpy(p->m_ObjectName,name,sizeof(p->m_ObjectName));p->m_pNext=head;head=p;
 }
-
-static void inp_FreeDeviceBindings(DeviceBinding *)
+static DeviceObject *inp_GetDeviceObjects(uint32 devices)
 {
+    DeviceObject* head=NULL;
+    if(devices&DEVICETYPE_KEYBOARD)for(int i=1;i<SDL_NUM_SCANCODES;++i){
+        const char* name=SDL_GetKeyName(SDL_GetKeyFromScancode((SDL_Scancode)i));
+        if(name && name[0])AddDeviceObject(head,DEVICETYPE_KEYBOARD,CONTROLTYPE_KEY,i,name);
+    }
+    if(devices&DEVICETYPE_MOUSE) {
+        AddDeviceObject(head,DEVICETYPE_MOUSE,CONTROLTYPE_XAXIS,600,"X-axis");
+        AddDeviceObject(head,DEVICETYPE_MOUSE,CONTROLTYPE_YAXIS,601,"Y-axis");
+        AddDeviceObject(head,DEVICETYPE_MOUSE,CONTROLTYPE_ZAXIS,602,"Z-axis");
+        AddDeviceObject(head,DEVICETYPE_MOUSE,CONTROLTYPE_BUTTON,513,"Button 0");
+        AddDeviceObject(head,DEVICETYPE_MOUSE,CONTROLTYPE_BUTTON,515,"Button 1");
+        AddDeviceObject(head,DEVICETYPE_MOUSE,CONTROLTYPE_BUTTON,514,"Button 2");
+    }
+    return head;
 }
-
-static bool inp_StartDeviceTrack(InputMgr *, uint32, uint32) { return true; }
-static bool inp_TrackDevice(DeviceInput *, uint32 *pInOut)
+static void inp_FreeDeviceObjects(DeviceObject* p)
 {
-	if (pInOut)
-		*pInOut = 0;
-	return true;
+    while(p){DeviceObject* next=p->m_pNext;delete p;p=next;}
 }
-static bool inp_EndDeviceTrack() { return true; }
-
-static DeviceObject *inp_GetDeviceObjects(uint32) { return NULL; }
-static void inp_FreeDeviceObjects(DeviceObject *) {}
 
 static bool inp_GetDeviceName(uint32 nDeviceType, char *pStrBuffer, uint32 nBufferSize)
 {
@@ -453,11 +637,11 @@ static bool inp_GetDeviceName(uint32 nDeviceType, char *pStrBuffer, uint32 nBuff
 	return true;
 }
 
-static bool inp_GetDeviceObjectName(char const*, uint32, char* psz, uint32 n)
+static bool inp_GetDeviceObjectName(char const* device, uint32 id, char* out, uint32 size)
 {
-	if (psz && n)
-		psz[0] = 0;
-	return false;
+    DeviceObject* head=inp_GetDeviceObjects(device && !strcasecmp(device,"Mouse")?DEVICETYPE_MOUSE:DEVICETYPE_KEYBOARD);
+    bool found=false;for(DeviceObject* p=head;p;p=p->m_pNext)if(p->m_nObjectId==id){LTStrCpy(out,p->m_ObjectName,size);found=true;break;}
+    inp_FreeDeviceObjects(head);if(!found && out && size)out[0]=0;return found;
 }
 
 static bool inp_IsDeviceEnabled(const char *) { return true; }

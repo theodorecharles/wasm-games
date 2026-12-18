@@ -62,6 +62,8 @@
   var selectedFpsTarget = 60;
   var adaptiveQuality = true;
   var serverReadyPromise = null;
+  var joinPromise = null;
+  var joinNotice = null;
   var communicationInput = false;
   var communicationInputGraceUntil = 0;
   var communicationLogSequence = 0;
@@ -80,7 +82,13 @@
   var canonicalContextLost = null;
   var canonicalContextRestored = null;
   var frameworkInputCaptured = false;
-  var frameworkContextLost = false;
+  var runtimeStopped = false;
+  var startupGraphics = null;
+  var startingScript = false;
+  var recoveryOutcome = '';
+  var recoveryCopies = 0;
+  var inputBound = false;
+  var stopSampler = null;
 
   function setFrameworkEngineState(next, options) {
     frameworkEngineState = next;
@@ -150,8 +158,6 @@
     'set m_pitch 0.022',
     'set m_yaw 0.022',
     'set cg_drawGun 1',
-    'set com_maxfps 125',
-    'set com_maxfpsUnfocused 125',
     'set com_unfocused 0',
     'set com_minimized 0',
     'set s_initsound 1',
@@ -269,6 +275,8 @@
   function selectedAutoexecLines() {
     var level = Math.max(0, Math.min(3, selectedQualityLevel));
     return AUTOEXEC_LINES.concat(PROFILE_BOOT_LINES[level], [
+      'set com_maxfps ' + selectedFpsTarget,
+      'set com_maxfpsUnfocused ' + selectedFpsTarget,
       'set etjs_autoQuality ' + (adaptiveQuality ? '1' : '0'),
       'set etjs_quality ' + level,
       'set etjs_targetFps ' + selectedFpsTarget
@@ -367,7 +375,7 @@
     menuMusicWanted = true;
     resumeAudio();
     if (!menuAudio && typeof Audio === 'function') {
-      menuAudio = new Audio('/sound/music/menu_server.wav');
+      menuAudio = new Audio(publicUrl('/sound/music/menu_server.wav'));
     }
     if (!menuAudio) {
       return;
@@ -388,17 +396,35 @@
     }
   }
 
+  function pauseStoppedLoop() {
+    // runtimeStopped also guards preMainLoop. Never let an exception in a
+    // retiring native loop suppress the final save or the Reload action.
+    try {
+      if (pacedLoop && typeof pacedLoop.pause === 'function') pacedLoop.pause();
+    } catch (error) {
+      console.warn('ETJS could not pause the native loop', error);
+    }
+  }
+
   function showError(msg) {
-    if (msg) {
+    if (msg && !runtimeStopped) {
+      releaseStartup();
+      // A late cgame message, pending Join or another error must never switch
+      // the shell back to a live engine after it has discarded persistence.
+      runtimeStopped = true;
       frameworkCaptureIntent = false;
+      frameworkInputCaptured = false;
+      window.__etjsInputCaptured = false;
       playReady = false;
+      pauseStoppedLoop();
+      if (stopSampler) stopSampler();
+      stopMenuMusic();
       appendStartupLine('ERROR: ' + msg, 'error');
       if (loadStatus) {
         loadStatus.textContent = msg;
       }
       if (wasmShell) {
-        wasmShell.showLoading();
-        setFrameworkEngineState('crashed');
+        setFrameworkEngineState('crashed', { message: String(msg) });
       } else if (loadPanel) {
         loadPanel.hidden = false;
         loadPanel.classList.remove('hidden');
@@ -433,6 +459,7 @@
   }
 
   function setLoadProgress(frac, status, detail) {
+    if (runtimeStopped) return;
     var pct = Math.max(0, Math.min(100, Math.round(frac * 100)));
     if (loadStatus && status) {
       loadStatus.textContent = status;
@@ -452,6 +479,20 @@
       if (String(loadBar.tagName || '').toLowerCase() === 'progress') {
         loadBar.value = pct;
       }
+    }
+  }
+
+  function showJoinNotice(text) {
+    if (!joinNotice && text && frame) {
+      joinNotice = document.createElement('div');
+      joinNotice.setAttribute('role', 'status');
+      joinNotice.style.cssText = 'position:absolute;bottom:5%;left:50%;transform:translateX(-50%);' +
+        'background:#141414ed;color:#fff;padding:.5em 1em;text-align:center;pointer-events:none;z-index:2';
+      frame.appendChild(joinNotice);
+    }
+    if (joinNotice) {
+      joinNotice.textContent = text;
+      joinNotice.hidden = !text;
     }
   }
 
@@ -480,23 +521,25 @@
         setTimeout(resolve, 0);
       }
     }).then(function () {
-      return fetch(publicUrl('/wake'), { method: 'POST' });
-    }).then(function (response) {
-      return response.json().then(function (body) {
-        if (!response.ok || !body.ok) {
-          throw new Error(body.error || ('HTTP ' + response.status));
-        }
-        return body;
-      });
+      if (runtimeStopped) throw new Error('Graphics context lost.');
+      var abort = new AbortController();
+      var timer = setTimeout(function () { abort.abort(); }, 45000);
+      return fetch(publicUrl('/wake'), { method: 'POST', signal: abort.signal }).then(function (response) {
+        return response.json().then(function (body) {
+          if (!response.ok || !body.ok || body.state !== 'running') {
+            throw new Error('The game server is not ready.');
+          }
+          return body;
+        });
+      }).finally(function () { clearTimeout(timer); });
     }).then(function (body) {
       var map = String(body.map || 'rotation map').replace(/[^A-Za-z0-9_.-]/g, '');
       setLoadProgress(0.08, 'Game server is ready…', 'Loading ' + map);
       appendStartupLine('Game server ready on ' + map);
       return body;
-    }).catch(function (err) {
-      serverReadyPromise = null;
-      throw err;
     }).finally(function () {
+      // Share only an outstanding request. A match may sleep between menu visits.
+      serverReadyPromise = null;
       if (wakeTicker) {
         clearInterval(wakeTicker);
       }
@@ -507,6 +550,7 @@
   var engineReady = false;
 
   function applyNativeResolution(w, h) {
+    if (runtimeStopped) return;
     if (w < 2) {
       w = window.innerWidth || 1024;
     }
@@ -592,7 +636,7 @@
   }
 
   function installDefaultBinds() {
-    var stored = window.ETJSBinds ? window.ETJSBinds.loadBinds() : null;
+    var stored = currentBindings(window.Module && window.Module.FS);
     var lines = window.ETJSBinds
       ? window.ETJSBinds.mergeAutoexec(selectedAutoexecLines(), stored)
       : selectedAutoexecLines();
@@ -632,7 +676,7 @@
   }
 
   function onEngineLine(text, level) {
-    if (typeof text !== 'string') {
+    if (runtimeStopped || typeof text !== 'string') {
       return;
     }
     appendStartupLine(text, level);
@@ -657,10 +701,12 @@
                text.indexOf('ETJS menu music start') !== -1) {
       engineReady = true;
       frameworkCaptureIntent = false;
+      showJoinNotice('');
       hideLoadPanel();
       playMenuMusic();
     } else if (text.indexOf('ETJS view team=') !== -1 ||
                text.indexOf('ETJS CGameRendering vm') !== -1) {
+      showJoinNotice('');
       hideLoadPanel('gameplay');
       frameworkCaptureIntent = false;
       setFrameworkEngineState('gameplay');
@@ -855,8 +901,7 @@
   }
 
   function writeSafeEtconfig(FS) {
-    var stored = window.ETJSBinds ? window.ETJSBinds.loadBinds() : null;
-    var bindsOnly = bindLinesFromConfig(stored);
+    var bindsOnly = currentBindings(FS);
     var home = persistentHomeRoot();
     var body = '// etjs: bindings only — cvars live in autoexec\n' +
       (bindsOnly ? bindsOnly + '\n' : '');
@@ -899,7 +944,7 @@
   }
 
   function writeAutoexec(FS) {
-    var stored = window.ETJSBinds ? window.ETJSBinds.loadBinds() : null;
+    var stored = currentBindings(FS);
     var defaults = selectedAutoexecLines();
     var lines = window.ETJSBinds ? window.ETJSBinds.mergeAutoexec(defaults, stored) : defaults;
     var body = lines.join('\n') + '\n';
@@ -913,46 +958,94 @@
     writeEth32Config(FS);
   }
 
-  function persistBindsFromFS() {
-    var M = window.Module;
-    if (!M || !M.FS || !window.ETJSBinds) {
-      return;
-    }
+  function currentBindings(FS) {
+    // The native console can have written newer controls since the last
+    // flush. Mirror those before sanitizing etconfig or writing autoexec.
+    var nativeBinds = FS && persistBindsFromFS(FS);
+    return nativeBinds || bindLinesFromConfig(window.ETJSBinds && window.ETJSBinds.loadBinds());
+  }
+
+  function persistBindsFromFS(FS) {
+    if (!FS) return;
     var home = persistentHomeRoot();
     var paths = [home + '/legacy/etconfig.cfg', home + '/etmain/etconfig.cfg'];
     var i;
     for (i = 0; i < paths.length; i++) {
       try {
-        var text = M.FS.readFile(paths[i], { encoding: 'utf8' });
+        var text = FS.readFile(paths[i], { encoding: 'utf8' });
         if (text && text.length > 262144) {
           console.warn('ETJS skip oversized etconfig', paths[i], text.length);
           continue;
         }
         var bindsOnly = bindLinesFromConfig(text);
         if (bindsOnly) {
-          window.ETJSBinds.saveBinds(bindsOnly);
-          return;
+          try {
+            if (window.ETJSBinds && window.ETJSBinds.loadBinds() !== bindsOnly) {
+              window.ETJSBinds.saveBinds(bindsOnly);
+            }
+          } catch (_) { /* Native IDBFS remains usable without localStorage. */ }
+          return bindsOnly;
         }
       } catch (e) { /* not written yet */ }
     }
   }
 
-  function flushFrameworkPersistence() {
-    persistBindsFromFS();
+  function hasDirtyMount() {
+    try {
+      var manager = canonicalContext && canonicalContext.persistence;
+      var status = manager && manager.status && manager.status();
+      return status && status.mounts && status.mounts.some(function (m) { return m.dirty; });
+    } catch (error) { return true; }
+  }
+
+  function setSaveOutcome(outcome) {
+    recoveryOutcome = outcome;
+    if (document.documentElement) document.documentElement.dataset.etjsRecoverySave = outcome;
+  }
+
+  // Recheck dirty after a completed sync. Core10 can finish the older
+  // revision successfully while a later write still needs a second copy.
+  function saveBeforeReload() {
+    setSaveOutcome('pending');
+    function attempt() {
+      recoveryCopies++;
+      return Promise.resolve().then(function () {
+        if (frameworkEngineState !== 'paused') return;
+        return flushFrameworkPersistence(true);
+      }).then(function (result) {
+        return result === 'saved' && hasDirtyMount() ? 'dirty' : result;
+      }).catch(function () { return 'failed'; }).then(function (result) {
+        if (frameworkEngineState !== 'paused') return;
+        if (recoveryCopies === 1 && (result === 'failed' || result === 'dirty')) return attempt();
+        setSaveOutcome(result || 'unavailable');
+      });
+    }
+    return attempt();
+  }
+
+  function flushFrameworkPersistence(recovery) {
+    if (runtimeStopped && !recovery) return Promise.resolve(false);
+    persistBindsFromFS(window.Module && window.Module.FS);
     if (!canonicalContext || !canonicalContext.persistence) {
       return Promise.resolve();
     }
     canonicalContext.persistence.markDirty();
-    return canonicalContext.persistence.save().then(function () {
+    return canonicalContext.persistence.save().then(function (results) {
+      var confirmed = results === true || (Array.isArray(results) && results.length &&
+        results.every(function (value) { return value === true; }));
       if (typeof document !== 'undefined' && document.documentElement) {
+        document.documentElement.dataset.etjsPersistence = confirmed ? 'ready' : 'unavailable';
+        if (!confirmed) return 'unavailable';
         var saves = Number(document.documentElement.dataset.etjsPersistenceSaves || 0);
         document.documentElement.dataset.etjsPersistenceSaves = String(saves + 1);
       }
+      return confirmed ? 'saved' : 'unavailable';
     }).catch(function (error) {
       if (typeof document !== 'undefined' && document.documentElement) {
         document.documentElement.dataset.etjsPersistence = 'failed';
       }
       console.warn('ETJS persistence flush failed', error);
+      return 'failed';
     });
   }
 
@@ -1021,6 +1114,36 @@
        parts[0] === publicUrl(file.parent + '/' + file.name));
   }
 
+  var pacedLoop = null;
+  function installFramePacing() {
+    // ET's Emscripten port deliberately skips the desktop com_maxfps busy
+    // wait. Pace just its native loop, leaving input and browser rAF alone.
+    var loop = window.MainLoop;
+    if (!loop || !Array.isArray(loop.preMainLoop) || !Array.isArray(loop.postMainLoop) || loop === pacedLoop) return;
+    pacedLoop = loop;
+    var due = 0, target = 0;
+    window.__etjsFramesRendered = 0;
+    loop.preMainLoop.unshift(function () {
+      if (runtimeStopped) return false;
+      if (!playReady || frameworkCaptureIntent || document.visibilityState === 'hidden') {
+        due = 0;
+        return true;
+      }
+      var now = performance.now();
+      var interval = 1000 / selectedFpsTarget;
+      if (!due || target !== selectedFpsTarget || now - due > interval) {
+        due = now;
+        target = selectedFpsTarget;
+      }
+      if (now + 0.5 < due) return false;
+      due += interval;
+      return true;
+    });
+    loop.postMainLoop.push(function () {
+      if (!runtimeStopped && loop === pacedLoop) window.__etjsFramesRendered++;
+    });
+  }
+
   function bindQuakejsInput() {
     /* Matches etlegacy/src/qcommon/keycodes.h (letters are lowercase ASCII). */
     var K_MOUSE1 = 178;
@@ -1060,14 +1183,21 @@
     var wasUiOpen = false;
     var containedUiState = -1;
     var controllerMove = { forward: false, backward: false, left: false, right: false, jump: false, crouch: false };
-    var controllerButtons = Object.create(null);
-    var controllerButtonKeys = Object.create(null);
+    var controllerKeys = new Set();
+    var controllerSurface = null;
+    var controllerIndex = null;
+    var controllerActions = {};
+    var blockedActions = new Set();
+    var menuX = 80, menuY = 57;
+    var focused = true;
 
     function sendKey(key, down) {
       var M = window.Module;
       if (!M || !key) {
         return false;
       }
+      // Both a physical button and the controller can own the same native key.
+      if (controllerKeys.has(key)) return true;
       try {
         if (typeof M._ETJS_KeyEvent === 'function') {
           M._ETJS_KeyEvent(key, down ? 1 : 0);
@@ -1199,7 +1329,7 @@
       moveF = 0;
       moveR = 0;
       moveU = 0;
-      sendMove();
+      releaseController();
     }
 
     function sendMove() {
@@ -1226,56 +1356,58 @@
       }
     }
 
-    function controllerKey(name, key, down) {
-      var next = !!down;
-      if (controllerButtons[name] === next) {
-        return;
-      }
-      controllerButtons[name] = next;
-      sendKey(key, next ? 1 : 0);
+    function controllerKey(key, down) {
+      if (controllerKeys.has(key) === down) return;
+      if (!down) controllerKeys.delete(key);
+      if (Object.values(held).indexOf(key) === -1) sendKey(key, down);
+      if (down) controllerKeys.add(key);
     }
 
     function releaseController() {
-      Object.keys(controllerButtons).forEach(function (name) {
-        if (controllerButtons[name]) {
-          var key = controllerButtonKeys[name];
-          if (key) { sendKey(key, 0); }
-        }
+      // A held Start must not dismiss the menu it just opened. A click on
+      // limbo's OK must similarly stay released after the player spawns.
+      Object.keys(controllerActions).forEach(function (name) {
+        if (controllerActions[name] > 0.4) blockedActions.add(name);
       });
-      controllerButtons = Object.create(null);
-      controllerButtonKeys = Object.create(null);
+      controllerKeys.forEach(function (key) { controllerKey(key, false); });
+      controllerActions = {};
       controllerMove = { forward: false, backward: false, left: false, right: false, jump: false, crouch: false };
       sendMove();
     }
 
-    function setControllerKey(name, key, down) {
-      if (key) { controllerButtonKeys[name] = key; }
-      controllerKey(name, key, down);
-    }
-
     canonicalControllerFrame = function (detail) {
-      if (!playReady || !detail || !detail.actions) {
+      if (!playReady || !detail || !detail.actions || !focused || document.visibilityState === 'hidden' ||
+          runtimeStopped || frameworkCaptureIntent || typingMode || consoleOpen()) {
+        if (controllerSurface !== null) releaseController();
+        controllerSurface = null;
         return;
       }
+      var surface = uiOpen() ? 'menu' : 'gameplay';
+      if (controllerSurface && controllerSurface !== surface) releaseController();
+      controllerSurface = surface;
       var actions = detail.actions;
-      var down = function (name) { return Number(actions[name] || 0) > 0.4; };
-      if (uiOpen()) {
-        controllerMove = { forward: false, backward: false, left: false, right: false, jump: false, crouch: false };
-        sendMove();
-        ['attack', 'alt-attack', 'weapon', 'previous-weapon', 'next-weapon', 'reload',
-          'sprint', 'scoreboard', 'menu', 'activate'].forEach(function (name) {
-          setControllerKey(name, controllerButtonKeys[name] || 0, false);
-        });
-        setControllerKey('menu-up', 132, down('forward'));
-        setControllerKey('menu-down', 133, down('backward'));
-        setControllerKey('menu-left', 134, down('left'));
-        setControllerKey('menu-right', 135, down('right'));
-        setControllerKey('menu-accept', 13, down('jump') || down('attack'));
-        setControllerKey('menu-back', 27, down('crouch') || down('menu'));
+      controllerActions = actions;
+      blockedActions.forEach(function (name) {
+        if (!(actions[name] > 0.4)) blockedActions.delete(name);
+      });
+      var down = function (name) { return !blockedActions.has(name) && actions[name] > 0.4; };
+      var delta = Math.max(1, Math.min(50, Number(detail.deltaMs) || 16));
+      if (surface === 'menu') {
+        // The native team panel accepts mouse clicks only. Use its own
+        // virtual cursor, including when a mouse and pad share a session.
+        var click = down('attack') || down('jump');
+        if (actions.lookX || actions.lookY || (click && !controllerKeys.has(K_MOUSE1))) {
+          pushCursorPoint(Math.max(0, Math.min(639, menuX + (actions.lookX || 0) * delta * 0.5)),
+            Math.max(0, Math.min(479, menuY + (actions.lookY || 0) * delta * 0.5)));
+        }
+        controllerKey(CODE_TO_KEY.ArrowUp, down('forward'));
+        controllerKey(CODE_TO_KEY.ArrowDown, down('backward'));
+        controllerKey(CODE_TO_KEY.ArrowLeft, down('left'));
+        controllerKey(CODE_TO_KEY.ArrowRight, down('right'));
+        controllerKey(CODE_TO_KEY.Enter, down('melee'));
+        controllerKey(K_MOUSE1, click);
+        controllerKey(CODE_TO_KEY.Escape, down('crouch') || down('menu'));
       } else {
-        ['menu-up', 'menu-down', 'menu-left', 'menu-right', 'menu-accept', 'menu-back'].forEach(function (name) {
-          setControllerKey(name, controllerButtonKeys[name] || 0, false);
-        });
         controllerMove.forward = down('forward');
         controllerMove.backward = down('backward');
         controllerMove.left = down('left');
@@ -1283,17 +1415,16 @@
         controllerMove.jump = down('jump');
         controllerMove.crouch = down('crouch');
         sendMove();
-        setControllerKey('attack', 178, down('attack'));
-        setControllerKey('alt-attack', 179, down('altAttack'));
-        setControllerKey('weapon', 180, down('weapon'));
-        setControllerKey('previous-weapon', 183, down('previousWeapon'));
-        setControllerKey('next-weapon', 184, down('nextWeapon'));
-        setControllerKey('reload', 114, down('reload'));
-        setControllerKey('sprint', 138, down('sprint'));
-        setControllerKey('scoreboard', 9, down('scoreboard'));
-        setControllerKey('menu', 27, down('menu'));
-        setControllerKey('activate', 102, down('melee'));
-        var delta = Math.max(1, Number(detail.deltaMs) || 16);
+        controllerKey(K_MOUSE1, down('attack'));
+        controllerKey(MOUSE_TO_KEY[2], down('altAttack'));
+        controllerKey(MOUSE_TO_KEY[1], down('weapon'));
+        controllerKey(183, down('previousWeapon'));
+        controllerKey(184, down('nextWeapon'));
+        controllerKey(CODE_TO_KEY.KeyR, down('reload'));
+        controllerKey(CODE_TO_KEY.ShiftLeft, down('sprint'));
+        controllerKey(CODE_TO_KEY.Tab, down('scoreboard'));
+        controllerKey(CODE_TO_KEY.Escape, down('menu'));
+        controllerKey(CODE_TO_KEY.KeyF, down('melee'));
         if (actions.lookX || actions.lookY) {
           addLook(-Number(actions.lookX || 0) * delta * 0.25,
             Number(actions.lookY || 0) * delta * 0.25);
@@ -1302,8 +1433,12 @@
     };
 
     canonicalControllerChanged = function (detail) {
-      if (!detail || detail.activeIndex == null || detail.selection === 'disabled') {
+      var next = detail && detail.selection !== 'disabled' ? detail.activeIndex : null;
+      if (next == null || next !== controllerIndex) {
         releaseController();
+        blockedActions.clear();
+        controllerSurface = null;
+        controllerIndex = next;
       }
     };
 
@@ -1341,10 +1476,23 @@
     ];
     var qualityCeiling = Math.max(0, Math.min(QUALITY_PROFILES.length - 1, selectedQualityLevel));
     var qualityLevel = qualityCeiling;
-    var qualityWindowStart = 0;
-    var qualityFrames = 0;
+    var qualityController = null;
+    var legacyFrame = null;
+    var qualityWindowStart = null;
+    var lastQualityTick = null;
+    var firstFrame = null;
     var lowFpsWindows = 0;
     var highFpsWindows = 0;
+
+    function reportQuality(fps) {
+      window.__etjsQuality = {
+        level: qualityLevel,
+        name: QUALITY_PROFILES[qualityLevel].name,
+        fps: fps === null ? null : Math.round(fps * 10) / 10,
+        targetFps: selectedFpsTarget,
+        source: 'native'
+      };
+    }
 
     function applyQualityProfile(level, fps) {
       var next = Math.max(0, Math.min(QUALITY_PROFILES.length - 1, level));
@@ -1352,40 +1500,91 @@
       qualityLevel = next;
       engineCmd(profile.commands.join('\n'));
       engineCmd('set etjs_quality ' + next);
-      window.__etjsQuality = {
-        level: next,
-        name: profile.name,
-        fps: Math.round(fps * 10) / 10,
-        targetFps: selectedFpsTarget
-      };
+      reportQuality(fps);
       console.log('ETJS quality=' + profile.name + ' fps=' + window.__etjsQuality.fps);
     }
 
+    function completedFrames() {
+      var count = window.__etjsFramesRendered;
+      if (!playReady || frameworkEngineState !== 'gameplay' || !focused ||
+          frameworkCaptureIntent || runtimeStopped || document.hidden ||
+          document.visibilityState === 'hidden' || !adaptiveQuality || consoleOpen() ||
+          cvarInt('etjs_autoQuality') === 0 || !Number.isSafeInteger(count) || count < 0) {
+        return null;
+      }
+      return count;
+    }
+
+    function resetQualityWindow() {
+      qualityWindowStart = lastQualityTick = firstFrame = null;
+      lowFpsWindows = highFpsWindows = 0;
+    }
+
+    function stopQualitySampler() {
+      if (qualityController) qualityController.stop();
+      if (legacyFrame !== null) cancelAnimationFrame(legacyFrame);
+      qualityController = legacyFrame = null;
+      if (runtimeStopped) reportQuality(null);
+    }
+
+    stopSampler = stopQualitySampler;
+
+    function startQualitySampler() {
+      stopQualitySampler();
+      resetQualityWindow();
+      if (!adaptiveQuality || typeof requestAnimationFrame !== 'function') return;
+      var framework = (canonicalContext && canonicalContext.framework) || window.WasmGameFramework;
+      if (framework && typeof framework.createQualityController === 'function') {
+        // Both API revisions call themselves 0.9.6. Only the native sampler
+        // reads this option. Never start an older browser-cadence sampler.
+        var nativeSampler = false;
+        var controller = framework.createQualityController({
+          profiles: QUALITY_PROFILES.slice(0, qualityCeiling + 1).reverse(),
+          initialIndex: qualityCeiling - qualityLevel,
+          targetFps: selectedFpsTarget,
+          sampleCount: selectedFpsTarget * 3,
+          enabled: true,
+          get getFrameCount() {
+            nativeSampler = true;
+            return completedFrames;
+          },
+          onSample: function (sample) { reportQuality(sample.fps); },
+          apply: function (profile) {
+            applyQualityProfile(QUALITY_PROFILES.indexOf(profile), window.__etjsQuality.fps);
+          }
+        });
+        if (nativeSampler) {
+          qualityController = controller;
+          qualityController.start();
+          return;
+        }
+      }
+      legacyFrame = requestAnimationFrame(monitorQuality);
+    }
+
+    // The original locked framework has no native quality sampler. Continue
+    // using engine completions there, with the same pause and reset rules.
     function monitorQuality(now) {
-      if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(monitorQuality);
+      legacyFrame = requestAnimationFrame(monitorQuality);
+      var count = completedFrames();
+      if (count === null || (lastQualityTick !== null &&
+          (now < lastQualityTick || now - lastQualityTick > 1000 || count < firstFrame))) {
+        resetQualityWindow();
       }
-      if (!playReady || !inWorld() || document.visibilityState === 'hidden' ||
-          cvarInt('etjs_autoQuality') === 0) {
-        qualityWindowStart = 0;
-        qualityFrames = 0;
-        lowFpsWindows = 0;
-        highFpsWindows = 0;
-        return;
-      }
-      if (!qualityWindowStart) {
+      if (count === null) return;
+      lastQualityTick = now;
+      if (qualityWindowStart === null) {
         qualityWindowStart = now;
-        qualityFrames = 0;
+        firstFrame = count;
         return;
       }
-      qualityFrames++;
       var elapsed = now - qualityWindowStart;
       if (elapsed < 3000) {
         return;
       }
-      var fps = qualityFrames * 1000 / elapsed;
+      var fps = (count - firstFrame) * 1000 / elapsed;
       qualityWindowStart = now;
-      qualityFrames = 0;
+      firstFrame = count;
       lowFpsWindows = fps < selectedFpsTarget * 0.92 ? lowFpsWindows + 1 : 0;
       highFpsWindows = fps >= selectedFpsTarget * 0.985 ? highFpsWindows + 1 : 0;
       if (lowFpsWindows >= 2 && qualityLevel > 0) {
@@ -1397,12 +1596,7 @@
         lowFpsWindows = 0;
         highFpsWindows = 0;
       } else {
-        window.__etjsQuality = {
-          level: qualityLevel,
-          name: QUALITY_PROFILES[qualityLevel].name,
-          fps: Math.round(fps * 10) / 10,
-          targetFps: selectedFpsTarget
-        };
+        reportQuality(fps);
       }
     }
 
@@ -1682,6 +1876,7 @@
           ev.preventDefault();
         }
         var sent = sendKey(key, 0);
+        delete held[code];
         if (code === 'KeyW' && moveF > 0) { moveF = 0; }
         else if (code === 'KeyS' && moveF < 0) { moveF = 0; }
         else if (code === 'KeyD' && moveR > 0) { moveR = 0; }
@@ -1692,7 +1887,6 @@
         if (!sent && HOLD_KEYS[code] && HOLD_KEYS[code].charAt(0) === '+') {
           engineCmd('-' + HOLD_KEYS[code].slice(1));
         }
-        delete held[code];
       }
     }
 
@@ -1707,9 +1901,11 @@
 
     function pushCursorPoint(x, y) {
       var M = window.Module;
-      if (!M || typeof M._ETJS_SetCursor !== 'function') {
+      if (!M || typeof M._ETJS_SetCursor !== 'function' || !Number.isFinite(x) || !Number.isFinite(y)) {
         return false;
       }
+      menuX = x;
+      menuY = y;
       try { M._ETJS_SetCursor(x, y); } catch (e) { return false; }
       return true;
     }
@@ -1838,7 +2034,9 @@
     window.addEventListener('mouseup', onMouseUp, true);
     window.addEventListener('wheel', onWheel, { capture: true, passive: false });
     window.addEventListener('contextmenu', onContextMenu, true);
+    window.addEventListener('focus', function () { focused = true; });
     window.addEventListener('blur', function () {
+      focused = false;
       var shouldShowMenu = !communicationInput && !typingMode;
       releaseInputHolds();
       communicationInput = false;
@@ -1924,20 +2122,28 @@
     };
 
     canonicalPreferencesChanged = function (values) {
+      if (runtimeStopped) return;
       values = values || {};
       var quality = Number(values.qualityProfile);
       var fps = Number(values.targetFps);
-      if (quality >= 0 && quality < QUALITY_PROFILES.length) {
-        selectedQualityLevel = quality;
-        qualityCeiling = quality;
-        applyQualityProfile(quality, 0);
-      }
+      var previousTarget = selectedFpsTarget;
+      var previousAdaptive = adaptiveQuality;
+      var previousCeiling = qualityCeiling;
       if ([30, 60, 120].indexOf(fps) !== -1) {
         selectedFpsTarget = fps;
         engineCmd('set com_maxfps ' + fps);
+        engineCmd('set etjs_targetFps ' + fps);
       }
-      adaptiveQuality = values.dynamicQuality !== false;
+      if (Number.isInteger(quality) && quality >= 0 && quality < QUALITY_PROFILES.length) {
+        selectedQualityLevel = qualityCeiling = quality;
+      }
+      if (typeof values.dynamicQuality === 'boolean') adaptiveQuality = values.dynamicQuality;
       engineCmd('set etjs_autoQuality ' + (adaptiveQuality ? 1 : 0));
+      if (previousCeiling !== qualityCeiling || previousTarget !== selectedFpsTarget ||
+          previousAdaptive !== adaptiveQuality) {
+        applyQualityProfile(qualityCeiling, null);
+        startQualitySampler();
+      }
       if (values.playerName) {
         engineCmd('set name "' + String(values.playerName).replace(/[";\r\n]/g, '') + '"');
       }
@@ -1947,21 +2153,54 @@
       setTimeout(function () { void flushFrameworkPersistence(); }, 0);
     };
 
+    // A restored WebGL context has none of the original renderer resources.
+    // Keep the old engine stopped. Bootstrap discards pending syncfs on crash,
+    // so allow a bounded final save before offering its Reload action.
+    var recoverySave;
+    var recoveryTimer;
+    function requestRendererRestart() {
+      if (frameworkEngineState !== 'paused') return;
+      clearTimeout(recoveryTimer);
+      if (recoveryOutcome === 'saved' && hasDirtyMount()) setSaveOutcome('dirty');
+      if (recoveryOutcome === 'pending') setSaveOutcome('timeout');
+      setFrameworkEngineState('crashed', {
+        message: 'Enemy Territory lost its graphics context. Reload to restart the renderer.' +
+          (recoveryOutcome === 'saved' ? '' : ' Could not confirm the final settings save.')
+      });
+    }
     canonicalContextLost = function () {
-      frameworkContextLost = true;
+      if (runtimeStopped || frameworkEngineState === 'crashed') return;
+      runtimeStopped = true;
+      frameworkCaptureIntent = false;
+      playReady = false;
+      pauseStoppedLoop();
+      stopQualitySampler();
       releaseInputHolds();
-      if (frameworkEngineState === 'gameplay') {
-        setFrameworkEngineState('paused');
-      }
-      console.error('ETJS WebGL context lost');
+      stopMenuMusic();
+      showJoinNotice('Graphics context lost. Saving settings…');
+      setFrameworkEngineState('paused');
+      recoveryTimer = setTimeout(requestRendererRestart, 5000);
+      recoverySave = saveBeforeReload();
     };
 
     canonicalContextRestored = function () {
-      frameworkContextLost = false;
-      sizeCanvas();
-      console.info('ETJS WebGL context restored');
+      if (!recoverySave || frameworkEngineState !== 'paused') return;
+      return recoverySave.then(function () {
+        // Join an outstanding follow-up even on duplicate restore callbacks.
+        if (frameworkEngineState !== 'paused') return;
+        if (recoveryOutcome === 'saved' && recoveryCopies === 1 && hasDirtyMount()) {
+          recoverySave = saveBeforeReload();
+        }
+        return recoverySave;
+      }).then(requestRendererRestart);
     };
     function pumpMove() {
+      if (runtimeStopped) return;
+      // The script request may fail before there is a native menu to poll.
+      if (!playReady) {
+        requestAnimationFrame(pumpMove);
+        return;
+      }
       var openUi = uiOpen();
       if (openUi && !wasUiOpen) {
         releaseInputHolds();
@@ -1995,9 +2234,9 @@
         ignoreLookUntil = Date.now() + 100;
       }
       wasDead = dead;
-      var nextFrameworkState = frameworkContextLost ? 'paused' : (frameworkCaptureIntent ? 'loading' :
+      var nextFrameworkState = frameworkCaptureIntent ? 'loading' :
         (intermissionOpen() ? 'debrief' :
-          (!inWorld() ? 'menu' : ((engineUiOpen() || limboOpen()) ? 'paused' : 'gameplay'))));
+          (!inWorld() ? 'menu' : ((engineUiOpen() || limboOpen()) ? 'paused' : 'gameplay')));
       if (nextFrameworkState !== 'loading') {
         frameworkCaptureIntent = false;
       }
@@ -2011,11 +2250,39 @@
     }
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(pumpMove);
-      requestAnimationFrame(monitorQuality);
+      startQualitySampler();
     }
   }
 
+  // The engine script has not been requested yet. A restored canvas can still
+  // run the first launch. Once the script starts, never reuse its GL handles.
+  function releaseStartup() {
+    var pending = startupGraphics;
+    if (!pending) return;
+    startupGraphics = null;
+    clearTimeout(pending.timer);
+    pending.release();
+  }
+
+  function pauseStartup() {
+    if (runtimeStopped || startupGraphics || frameworkEngineState !== 'loading') return;
+    if (startingScript) {
+      showError('Graphics interrupted during engine startup. Reload the game.');
+      return;
+    }
+    var pending = startupGraphics = {};
+    pending.wait = new Promise(function (resolve) { pending.release = resolve; });
+    setFrameworkEngineState('paused');
+    pending.timer = setTimeout(function () {
+      if (startupGraphics !== pending) return;
+      releaseStartup();
+      showError('Graphics did not recover during startup. Reload the game.');
+    }, 5000);
+  }
+
   function startEngine(playerName) {
+    if (runtimeStopped) return;
+    if (startupGraphics) return startupGraphics.wait.then(function () { return startEngine(playerName); });
     setFrameworkEngineState('loading');
     if (wasmShell) {
       wasmShell.showLoading();
@@ -2025,11 +2292,13 @@
     }
     setLoadProgress(0.10, 'Preparing Wolfenstein: Enemy Territory…', 'Starting the game');
     sizeCanvas();
-    window.addEventListener('resize', sizeCanvas);
 
     return fetch(publicUrl('/config.json')).then(function (res) { return res.json(); }).catch(function () {
       return { connect: window.location.hostname + ':27961' };
-    }).then(function (cfg) {
+    }).then(function startScript(cfg) {
+      if (runtimeStopped) return;
+      if (startupGraphics) return startupGraphics.wait.then(function () { return startScript(cfg); });
+      startingScript = true;
       var args = engineArgs(playerName, cfg);
       var started = false;
 
@@ -2049,21 +2318,20 @@
         WebAssembly.Memory.prototype.__etjsGrowHook = true;
       }
 
-      window.Module = {
+      var runtime = window.Module = {
         canvas: canvas,
         elementPointerLock: false,
         arguments: args,
         etjsWakeAndJoin: function (address) {
           var connectAddress = String(address || cfg.connect || '127.0.0.1:27961')
             .replace(/[^A-Za-z0-9.:[\]_-]/g, '');
-          /* Server startup belongs to the web Play/loading phase. By the time
-           * MAIN is visible, JOIN GAME only has to begin the ET connection. */
+          if (joinPromise) return joinPromise;
+          if (runtimeStopped || frameworkCaptureIntent || !playReady) return Promise.resolve(false);
+          // Publish capture intent inside the native click, before awaiting /wake.
           frameworkCaptureIntent = true;
           setFrameworkEngineState('loading');
           if (wasmShell) {
-            /* Play already woke the dedicated server and admitted the player
-             * to the native menu. JOIN is an in-engine connection transition;
-             * never reveal the launcher/loading card again from here. */
+            // Stay on the native surface while a sleeping match starts.
             wasmShell.showRuntime();
           } else {
             if (frame) {
@@ -2072,9 +2340,22 @@
             }
           }
           stopMenuMusic();
-          setLoadProgress(0.28, 'Connecting to game server…', connectAddress);
-          engineCmd('connect ' + connectAddress);
-          return Promise.resolve();
+          showJoinNotice('Connecting to game server…');
+          joinPromise = wakeDedicatedServer().then(function () {
+            if (runtimeStopped || !playReady || !frameworkCaptureIntent) return false;
+            if (!engineCmd('connect ' + connectAddress)) throw new Error('Engine is not ready.');
+            showJoinNotice('');
+            return true;
+          }).catch(function () {
+            if (runtimeStopped || !playReady) return false;
+            frameworkCaptureIntent = false;
+            engineCmd('set ui_connecting 0');
+            setFrameworkEngineState('menu');
+            showJoinNotice('Could not connect. Select JOIN GAME to try again.');
+            playMenuMusic();
+            return false;
+          }).finally(function () { joinPromise = null; });
+          return joinPromise;
         },
         etjsAdminCommand: function (command) {
           fetch(publicUrl('/admin'), {
@@ -2114,6 +2395,7 @@
           onEngineLine(s, /WARNING|couldn't exec|not found|was not found|skipping/i.test(s) ? 'warn' : 'error');
         },
         onAbort: function (what) {
+          if (runtime !== window.Module || runtimeStopped) return;
           console.error('ETJS abort', what);
           showError('Engine aborted: ' + what);
         },
@@ -2123,11 +2405,13 @@
             : 'ws://127.0.0.1:8088' + publicUrl('/ws')
         },
         preRun: [function () {
-          var FS = window.Module.FS;
+          if (runtimeStopped || runtime !== window.Module) return;
+          var FS = runtime.FS;
           var persistentReady = canonicalContext && canonicalContext.persistence
             ? canonicalContext.persistence.attach(FS, { root: canonicalContext.persistence.root })
             : Promise.resolve(null);
           persistentReady.then(function () {
+            if (runtimeStopped || runtime !== window.Module) return;
             if (typeof document !== 'undefined' && document.documentElement) {
               document.documentElement.dataset.etjsPersistence = 'ready';
             }
@@ -2138,6 +2422,7 @@
           });
           window.Module.etjsPersistent = persistentReady;
           window.Module.etjsMenus = persistentReady.then(function () {
+            if (runtimeStopped || runtime !== window.Module) return;
             writeAutoexec(FS);
             return writeMenuFiles(FS);
           });
@@ -2183,12 +2468,14 @@
           ]);
         }],
         onRuntimeInitialized: function () {
+          if (runtime !== window.Module || runtimeStopped) return;
+          ensureInputBridge();
           if (started) {
             return;
           }
           var ready = window.Module.etjsReady || Promise.resolve();
           ready.then(function () {
-            if (started) {
+            if (started || runtime !== window.Module || runtimeStopped) {
               return;
             }
             started = true;
@@ -2207,15 +2494,19 @@
             }
             try {
               if (typeof window.Module.callMain === 'function') {
+                installFramePacing();
                 window.Module.callMain(args);
               }
             } catch (startErr) {
               console.error('ETJS callMain failed', startErr);
               showError(startErr.message || String(startErr));
+              return;
             }
-            setTimeout(installDefaultBinds, 1200);
-            setTimeout(function () { void flushFrameworkPersistence(); }, 4000);
+            if (runtimeStopped) return;
+            setTimeout(function () { if (!runtimeStopped) installDefaultBinds(); }, 1200);
+            setTimeout(function () { if (!runtimeStopped) void flushFrameworkPersistence(); }, 4000);
             setInterval(function () {
+              if (runtimeStopped) return;
               if (window.Module && window.Module.FS) {
                 writeSafeEtconfig(window.Module.FS);
               }
@@ -2232,7 +2523,6 @@
       if (!window.WebGLRenderingContext && !window.WebGL2RenderingContext) {
         throw new Error('WebGL is required');
       }
-      bindQuakejsInput();
       if (!window.__etjsPreserveGL) {
         window.__etjsPreserveGL = true;
         var origGetContext = HTMLCanvasElement.prototype.getContext;
@@ -2266,7 +2556,16 @@
         window.Module[name] = glNoop;
       });
 
-      return loadScript('/client/etjs.js?v=' + window.ETJS_ASSET_VER).catch(function () {
+      // Do not leave a polling loop or keyboard hooks on the launcher if
+      // the script download fails. Either load event can finish first.
+      function ensureInputBridge() {
+        if (inputBound || runtimeStopped || runtime !== window.Module) return;
+        window.addEventListener('resize', sizeCanvas);
+        bindQuakejsInput();
+        inputBound = true;
+      }
+      return loadScript('/client/etjs.js?v=' + window.ETJS_ASSET_VER).then(ensureInputBridge, function () {
+        if (window.Module === runtime) window.Module = null;
         console.error('ETJS engine script not present yet at /client/etjs.js');
         throw new Error('ET client engine is not built');
       });
@@ -2348,14 +2647,7 @@
     }
     if (dynamicFps) {
       dynamicFps.value = String(selectedFpsTarget);
-      dynamicFps.disabled = !adaptiveQuality;
-    }
-    if (dynamicQuality && dynamicQuality.addEventListener) {
-      dynamicQuality.addEventListener('change', function () {
-        if (dynamicFps) {
-          dynamicFps.disabled = !dynamicQuality.checked;
-        }
-      });
+      dynamicFps.disabled = false;
     }
     if (nameInput) {
       nameInput.value = existing;
@@ -2375,6 +2667,7 @@
           throw new Error('A player name is required');
         }
       } catch (err) {
+        if (canonicalContext) return Promise.reject(err);
         if (nameError) {
           nameError.textContent = 'Enter a player name.';
         }
@@ -2423,7 +2716,13 @@
       return wakeDedicatedServer().then(function () {
         return startEngine(name);
       }).catch(function (err) {
-        showError(err.message || String(err));
+        if (runtimeStopped) return;
+        releaseStartup();
+        startingScript = false;
+        // A failed wake or script download has no native session. Tell the
+        // bootstrap to offer Play again without creating a terminal prompt.
+        if (canonicalContext) setFrameworkEngineState('launcher');
+        else showError(err.message || String(err));
         throw err;
       });
     }
@@ -2462,6 +2761,7 @@
       boot(context);
     },
     start: function () {
+      if (runtimeStopped) return Promise.resolve();
       if (!canonicalStart) {
         return Promise.reject(new Error('The Enemy Territory adapter is not initialized.'));
       }
@@ -2513,13 +2813,14 @@
       }
     },
     contextLost: function () {
-      if (canonicalContextLost) {
-        return canonicalContextLost();
-      }
+      if (canonicalContextLost) return canonicalContextLost();
+      pauseStartup();
     },
     contextRestored: function () {
-      if (canonicalContextRestored) {
-        return canonicalContextRestored();
+      if (canonicalContextRestored) return canonicalContextRestored();
+      if (startupGraphics && !runtimeStopped) {
+        releaseStartup();
+        setFrameworkEngineState('loading');
       }
     }
   };

@@ -642,7 +642,7 @@ describe('no overlay theater in the shipped draw path', () => {
     const wake = page.split('function wakeDedicatedServer')[1].split('function sizeCanvas')[0];
     const join = page.split('etjsWakeAndJoin: function')[1].split('etjsAdminCommand: function')[0];
     assert.match(wake, /Starting game server/);
-    assert.match(wake, /fetch\(publicUrl\('\/wake'\), \{ method: 'POST' \}\)/);
+    assert.match(wake, /fetch\(publicUrl\('\/wake'\), \{ method: 'POST', signal: abort\.signal \}\)/);
     assert.match(wake, /MAIN menu can[\s\S]*never appear[\s\S]*server is still booting/);
     assert.doesNotMatch(join, /fetch\('\/wake'/);
     assert.match(join, /Connecting to game server/);
@@ -773,7 +773,7 @@ describe('no overlay theater in the shipped draw path', () => {
     const server = fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8');
     assert.match(server, /ETJS_HTTP_PORT \|\| 8088/);
     assert.match(server, /'\.ttf': 'font\/ttf'/);
-    assert.match(server, /wsPath: '\/ws'/);
+    assert.match(server, /wsPath: publicPath\('\/ws', BASE_PATH\)/);
     assert.match(server, /urlPath === '\/app\.webmanifest'/);
     assert.match(server, /urlPath === '\/service-worker\.js'/);
     assert.match(server, /connect: '127\.0\.0\.1:' \+ DED_PORT/);

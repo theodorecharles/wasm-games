@@ -8,9 +8,10 @@ workspace_dir="$(cd "$engine_dir/../.." && pwd)"
 framework_dir="${WASM_FRAMEWORK_DIR:-$workspace_dir/wasm-game-framework}"
 data_root="${BUILD_WASM_DATA_ROOT:-/home/ted/wasm-game-data}"
 required_framework_version="0.9.6"
-required_framework_commit="ebb1ebe"
+required_framework_commit="5284c74"
+dist_dir="${BUILD_WASM_BUILD_DIR:-$engine_dir/.work/build}/dist"
 
-if [[ ! -f "$engine_dir/.work/build/dist/wasm-game.json" ]]; then
+if [[ ! -f "$dist_dir/wasm-game.json" ]]; then
     printf 'No browser build found. Run ./build-web.sh first.\n' >&2
     exit 1
 fi
@@ -31,7 +32,7 @@ mkdir -p "$data_root"
 printf '[Build WASM] Serving %s launcher at http://127.0.0.1:%s/\n' "$variant" "$port"
 printf '[Build WASM] Persistent private owner-data root: %s\n' "$data_root"
 exec env \
-    WASM_GAME_SITE_ROOT="$engine_dir/.work/build/dist" \
+    WASM_GAME_SITE_ROOT="$dist_dir" \
     WASM_GAME_SHELL_ROOT="$framework_dir/dist" \
     WASM_GAME_DATA_ROOT="$data_root" \
     WASM_GAME_HTTP_PORT="$port" \

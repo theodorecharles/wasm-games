@@ -1,0 +1,13 @@
+diff --git a/src/PC/bgame/bg_slidemove.c b/src/PC/bgame/bg_slidemove.c
+--- a/src/PC/bgame/bg_slidemove.c
++++ b/src/PC/bgame/bg_slidemove.c
+@@ -125,7 +125,8 @@
+ 
+         time_left -= time_left * trace.fraction;
+ 
+-        if (numplanes > 7) {
++        /* Ground and velocity may already use two slots before the four bumps. */
++        if (numplanes >= MAX_CLIP_PLANES) {
+             ps->velocity[0] = 0;
+             ps->velocity[1] = 0;
+             ps->velocity[2] = 0;

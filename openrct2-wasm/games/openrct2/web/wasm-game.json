@@ -19,13 +19,27 @@
   "resizeTransition": "immediate",
   "maxDpr": 1,
   "pointerLock": false,
+  "pointerFit": "fill",
   "menuCursor": "browser",
   "identity": false,
-  "graphics": false,
-  "advanced": false,
+  "graphics": true,
+  "advanced": true,
+  "profiles": [
+    { "value": "native", "label": "Native resolution" },
+    { "value": "balanced", "label": "Balanced (75% resolution)" },
+    { "value": "classic", "label": "Large UI (50% resolution)" }
+  ],
+  "defaultProfile": "native",
+  "fpsTargets": [20, 30, 40],
+  "defaultFps": 40,
+  "dynamicQuality": true,
+  "defaultDynamicQuality": false,
   "fullscreen": true,
   "defaultFullscreen": false,
-  "controller": { "mode": "disabled" },
+  "controller": {
+    "mode": "custom",
+    "label": "Move with the left stick. Use the right stick or D-pad for precision. A/B click, X cancels, Y rotates, shoulders zoom and Start pauses."
+  },
   "persistence": {
     "root": "/save/{variant}",
     "debounceMs": 750,
@@ -56,6 +70,6 @@
   "mediaProvisioningText": "Add the RCT2 GOG setup .exe and companion .bin together. Add the RCT1 setup pair in the same selection to enable its scenarios and assets.",
   "framework": {
     "version": "0.9.6",
-    "commit": "ebb1ebe35ad8224a9080279a6529414db42d3284"
+    "commit": "5284c74a039f7854bc791a63dabfe19678a96c7a"
   }
 }

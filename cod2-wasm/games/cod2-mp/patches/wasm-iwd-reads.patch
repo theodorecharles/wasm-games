@@ -1,0 +1,65 @@
+diff --git a/src/PC/qcommon/common.c b/src/PC/qcommon/common.c
+index 1112932..62e52b7 100644
+--- a/src/PC/qcommon/common.c
++++ b/src/PC/qcommon/common.c
+@@ -370,6 +370,9 @@ void Com_Error(errorParm_t code, const char *fmt, ...)
+     }
+ 
+     errorcode = code;
++#ifdef __EMSCRIPTEN__
++    fprintf(stderr, "[cod2-wasm] engine error %d: %s\n", code, com_errorMessage);
++#endif
+     longjmp(*(jmp_buf *)Sys_GetValue(2), -1);
+ }
+ 
+diff --git a/src/PC/universal/com_files.c b/src/PC/universal/com_files.c
+index 94eddf1..d2b2ff2 100644
+--- a/src/PC/universal/com_files.c
++++ b/src/PC/universal/com_files.c
+@@ -1924,8 +1924,17 @@ static __attribute_regparm__(3) int FS_FOpenFileRead_Internal(const char *filena
+                 I_strncpyz(fsh[*file].name, sanitizedName, sizeof(fsh[*file].name));
+                 fsh[*file].zipFile = iwd;
+                 fsh[*file].zipFilePos = (int)iwdFile->pos;
+-                unzSetCurrentFileInfoPosition(fsh[*file].handleFiles.file.z, iwdFile->pos);
+-                unzOpenCurrentFile(fsh[*file].handleFiles.file.z);
++                unz_s *archive = (unz_s *)fsh[*file].handleFiles.file.z;
++                if (unzSetCurrentFileInfoPosition(archive, iwdFile->pos) != 0 ||
++                    archive->cur_file_info.uncompressed_size > 0x7ffffffeU ||
++                    unzOpenCurrentFile(archive) != 0) {
++                    FS_FCloseFile(*file);
++                    *file = 0;
++                    return -1;
++                }
++                /* The browser file-length path reads the handle. Populate it
++                 * for direct FS_ReadFile calls as well as FS_FOpenFileByMode. */
++                fsh[*file].fileSize = (int)archive->cur_file_info.uncompressed_size;
+ 
+                 if (fs_debug->current.integer && !streamThread) {
+                     Com_Printf("FS_FOpenFileRead: %s (found in '%s')\n", sanitizedName, iwd->iwdFilename);
+@@ -2086,7 +2095,12 @@ int FS_ReadFile(const char *qpath, void **buffer)
+         ++fs_loadStack;
+         buf = (byte *)Hunk_AllocateTempMemoryInternal(len + 1);
+         *buffer = buf;
+-        FS_Read(buf, len, h);
++        if (FS_Read(buf, len, h) != len) {
++            FS_FCloseFile(h);
++            FS_FreeFile(buf);
++            *buffer = NULL;
++            return -1;
++        }
+         buf[len] = '\0';
+     }
+ 
+diff --git a/src/PC/zlib/unzip.c b/src/PC/zlib/unzip.c
+index 0ddcb8a..6f2448f 100644
+--- a/src/PC/zlib/unzip.c
++++ b/src/PC/zlib/unzip.c
+@@ -576,7 +576,7 @@ int unzSetCurrentFileInfoPosition(unzFile file, long unsigned int pos)
+         NULL,
+         0);
+     s->current_file_ok = (err == UNZ_OK);
+-    return UNZ_OK;
++    return err;
+ }
+ 
+ /* line 729 */

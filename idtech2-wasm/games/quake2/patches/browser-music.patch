@@ -1,0 +1,65 @@
+--- a/web/pre.js
++++ b/web/pre.js
+@@ -67,8 +67,11 @@
+         mode: 'memfs',
+         chunkBytes: 16 * 1024 * 1024
+       });
+-      FS.chmod(`/data/${expansion}`, 0o555);
+     }
++    if (typeof Module.quake2InstallMusic === 'function') {
++      await Module.quake2InstallMusic(FS);
++    }
++    if (expansion) FS.chmod('/data/' + expansion, 0o555);
+     FS.chmod('/data/baseq2', 0o555);
+     FS.chmod('/data', 0o555);
+     status('Starting Quake II…');
+--- a/src/client/sound/ogg.c
++++ b/src/client/sound/ogg.c
+@@ -194,26 +194,18 @@
+ 
+ 			char testFileName[MAX_OSPATH];
+ 
+-			/* the simple case (like before: $mod/music/02.ogg - 11.ogg or whatever) */
+-			snprintf(testFileName, MAX_OSPATH, "%s02.ogg", fullMusicPath);
+-
+-			if(Sys_IsFile(testFileName))
+-			{
+-				int i;
+-
+-				ogg_tracks[2] = strdup(testFileName);
+-
+-				for(i = 3; i < MAX_NUM_OGGTRACKS; ++i)
++			/* A locally supplied disc may omit track 02 or contain only 02. */
++			for (int i = 2; i < MAX_NUM_OGGTRACKS; ++i)
++			{
++				snprintf(testFileName, MAX_OSPATH, "%s%02i.ogg", fullMusicPath, i);
++				if (Sys_IsFile(testFileName))
+ 				{
+-					snprintf(testFileName, MAX_OSPATH, "%s%02i.ogg", fullMusicPath, i);
+-
+-					if(Sys_IsFile(testFileName))
+-					{
+-						ogg_tracks[i] = strdup(testFileName);
+-						ogg_maxfileindex = i;
+-					}
++					ogg_tracks[i] = strdup(testFileName);
++					ogg_maxfileindex = i;
+ 				}
+-
++			}
++			if (ogg_maxfileindex >= 2)
++			{
+ 				return;
+ 			}
+ 
+@@ -547,6 +539,10 @@
+ 
+ 	if ((trackNo < 2) || (trackNo > ogg_maxfileindex))
+ 	{
++		if (cdtrack && ogg_status == PLAY)
++		{
++			OGG_Stop();
++		}
+ 		Com_Printf("%s: %d out of range.\n", __func__, trackNo);
+ 		return;
+ 	}

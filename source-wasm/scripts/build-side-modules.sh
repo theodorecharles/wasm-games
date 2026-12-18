@@ -107,11 +107,9 @@ if [[ "${relink_only}" -eq 0 ]]; then
   python3 "${script_dir}/apply-server-cvar-patches.py" "${engine_root}"
   python3 "${script_dir}/apply-scene-token-patches.py" "${engine_root}"
   python3 "${script_dir}/apply-audio-contract-patches.py" "${engine_root}"
-  if [[ "${game}" == hl2 || "${game}" == episodic ]]; then
-    python3 "${script_dir}/apply-hl2-patches.py" "${engine_root}"
-    # Lost Coast uses the HL2 build. Its hinged gate also exercises IVP.
-    python3 "${script_dir}/apply-episodic-physics.py" "${engine_root}"
-  fi
+  python3 "${script_dir}/apply-hl2-patches.py" "${engine_root}"
+  # All variants share the engine, frame sizing, caption timing and IVP code.
+  python3 "${script_dir}/apply-episodic-physics.py" "${engine_root}"
   python3 "${script_dir}/apply-program-log-patches.py" "${engine_root}"
   python3 "${script_dir}/apply-vgui-input-patches.py" "${engine_root}"
   python3 waf configure -T release --notests -4 --togles --emscripten \
@@ -128,15 +126,11 @@ else
   python3 "${script_dir}/apply-server-cvar-patches.py" --check "${engine_root}"
   python3 "${script_dir}/apply-scene-token-patches.py" --check "${engine_root}"
   python3 "${script_dir}/apply-audio-contract-patches.py" --check "${engine_root}"
-  if [[ "${game}" == hl2 || "${game}" == episodic ]]; then
-    python3 "${script_dir}/apply-hl2-patches.py" --check "${engine_root}"
-  fi
+  python3 "${script_dir}/apply-hl2-patches.py" --check "${engine_root}"
   python3 "${script_dir}/apply-program-log-patches.py" --check "${engine_root}"
   python3 "${script_dir}/apply-vgui-input-patches.py" --check "${engine_root}"
 fi
-if [[ "${game}" == hl2 || "${game}" == episodic ]]; then
-  python3 "${script_dir}/apply-episodic-physics.py" --check "${engine_root}" --library "${install_dir}/libvphysics.so"
-fi
+python3 "${script_dir}/apply-episodic-physics.py" --check "${engine_root}" --library "${install_dir}/libvphysics.so"
 [[ -f "${build_dir}/launcher_main/libhl2_launcher.a" ]] || { echo 'Missing launcher archive; run the full build first' >&2; exit 1; }
 
 python3 - "${reference_file}" "${install_dir}" "${variant}" <<'PY'
@@ -189,7 +183,7 @@ import pathlib
 import sys
 reference = json.loads(pathlib.Path(sys.argv[1]).read_text())
 reference['buildGame'] = sys.argv[3]
-if reference['buildGame'] in ('hl2', 'episodic', 'lostcoast'):
+if reference['buildGame'] in ('hl2', 'episodic', 'lostcoast', 'portal'):
     reference['nativePatches'].extend(['client-voice-clock', 'intro-shader-color-space', 'hl2-demo-playback',
                                        'standalone-entity-length', 'hl2-window-resize', 'hl2-map-check',
                                        'finite-animation-timing', 'finite-spatial-rays', 'rollermine-glow-cache',
@@ -197,7 +191,7 @@ if reference['buildGame'] in ('hl2', 'episodic', 'lostcoast'):
                                        'web-hdr-exposure', 'web-commentary-resume', 'web-caption-resize'])
 if reference['buildGame'] == 'lostcoast':
     reference['nativePatches'].append('lost-coast-fisherman')
-if reference['buildGame'] in ('hl2', 'episodic', 'lostcoast'):
+if reference['buildGame'] in ('hl2', 'episodic', 'lostcoast', 'portal'):
     reference['nativePatches'].extend(['episode-sdl-output', 'episode-optional-modules'])
 pathlib.Path(sys.argv[2]).write_text(json.dumps(reference, indent=2) + '\n')
 PY

@@ -1,0 +1,305 @@
+--- a/src/client/sound/ogg.c
++++ b/src/client/sound/ogg.c
+@@ -532,14 +532,17 @@
+ 
+ 	trackNo = newtrack;
+ 
+-	if (ogg_maxfileindex == -1)
+-	{
+-		return; // no ogg files at all, ignore this silently instead of printing warnings all the time
+-	}
+-
+-	if ((trackNo < 2) || (trackNo > ogg_maxfileindex))
+-	{
+-		if (cdtrack && ogg_status == PLAY)
++	/* Maps request CD numbers even if no local disc was selected.
++	   OGG_InitTrackList already reports an empty catalog once. */
++	if (cdtrack && ogg_maxfileindex == 0)
++	{
++		OGG_Stop();
++		return;
++	}
++
++	if ((trackNo < 2) || (trackNo >= MAX_NUM_OGGTRACKS))
++	{
++		if (cdtrack)
+ 		{
+ 			OGG_Stop();
+ 		}
+@@ -549,30 +552,22 @@
+ 
+ 	if (ogg_tracks[trackNo] == NULL)
+ 	{
+-		Com_Printf("%s: Don't have a .ogg file for track %d\n",
++		if (cdtrack)
++		{
++			/* Retire paused audio too. Resuming must not revive a
++			   different map's music when this track is missing. */
++			OGG_Stop();
++		}
++		Com_Printf("%s: no local Ogg Vorbis file for track %02d.\n",
+ 			__func__, trackNo);
+-	}
+-
+-	/* Check running music. */
+-	if (ogg_status == PLAY)
+-	{
+-		if (ogg_curfile == trackNo)
+-		{
+-			return;
+-		}
+-		else
+-		{
+-			OGG_Stop();
+-		}
+-	}
+-
+-	if (ogg_tracks[trackNo] == NULL)
+-	{
+-		Com_Printf("%s: I don't have a file for track %d!\n",
+-			__func__, trackNo);
+-
+-		return;
+-	}
++		return;
++	}
++
++	if (ogg_status == PLAY && ogg_curfile == trackNo)
++	{
++		return;
++	}
++	OGG_Stop();
+ 
+ 	/* Open ogg vorbis file. */
+ 	FILE* f = Q_fopen(ogg_tracks[trackNo], "rb");
+@@ -613,12 +608,14 @@
+ static void
+ OGG_Info(void)
+ {
++	int count = 0;
+ 	Com_Printf("Tracks:\n");
+ 
+ 	for (int i = 2; i <= ogg_maxfileindex; i++)
+ 	{
+ 		if(ogg_tracks[i])
+ 		{
++			++count;
+ 			Com_Printf(" - %02d %s\n", i, ogg_tracks[i]);
+ 		}
+ 		else
+@@ -627,7 +624,7 @@
+ 		}
+ 	}
+ 
+-	Com_Printf("Total: %d Ogg/Vorbis files.\n", ogg_maxfileindex+1);
++	Com_Printf("Total: %d Ogg/Vorbis files.\n", count);
+ 
+ 	switch (ogg_status)
+ 	{
+--- a/src/client/sound/sdl.c
++++ b/src/client/sound/sdl.c
+@@ -49,6 +49,60 @@
+ #include "../../client/header/client.h"
+ #include "../../client/sound/header/local.h"
+ 
++#if defined(YQ2_WEB) && !defined(USE_SDL3)
++static SDL_AudioDeviceID q2web_audio_device;
++
++static void
++Q2Web_CloseAudio(void)
++{
++	if (q2web_audio_device)
++	{
++		SDL_PauseAudioDevice(q2web_audio_device, 1);
++		SDL_CloseAudioDevice(q2web_audio_device);
++		q2web_audio_device = 0;
++	}
++}
++
++static bool
++Q2Web_OpenAudio(SDL_AudioSpec *requested)
++{
++	/* The browser sets the output rate. For Yamagi's 44.1 kHz default
++	   accept a 48 kHz device directly, retaining 1024-frame callbacks.
++	   Lower fidelity and explicit 48 kHz settings keep their sizes. */
++	int allowed = requested->freq == 44100 ? SDL_AUDIO_ALLOW_FREQUENCY_CHANGE : 0;
++	SDL_AudioSpec obtained;
++	for (;;)
++	{
++		q2web_audio_device = SDL_OpenAudioDevice(NULL, 0, requested, &obtained, allowed);
++		if (!q2web_audio_device)
++		{
++			return false;
++		}
++		if (obtained.format != requested->format || obtained.channels != requested->channels ||
++			obtained.samples != requested->samples)
++		{
++			Q2Web_CloseAudio();
++			SDL_SetError("Unsupported browser audio format");
++			return false;
++		}
++		if (obtained.freq == requested->freq || (allowed && obtained.freq == 48000))
++		{
++			*requested = obtained;
++			Com_Printf("SDL mixer rate: %d Hz, %d frames.\n", obtained.freq, obtained.samples);
++			return true;
++		}
++		/* Keep SDL's converter for other device rates. */
++		Q2Web_CloseAudio();
++		if (!allowed)
++		{
++			SDL_SetError("Unsupported browser audio frequency");
++			return false;
++		}
++		allowed = 0;
++	}
++}
++#endif
++
+ /* Defines */
+ #define SDL_PAINTBUFFER_SIZE 2048
+ #define SDL_FULLVOLUME 80
+@@ -849,7 +903,12 @@
+ 		clear = 0;
+ 	}
+ 
+-#ifndef USE_SDL3
++#if defined(YQ2_WEB) && !defined(USE_SDL3)
++	if (q2web_audio_device)
++	{
++		SDL_LockAudioDevice(q2web_audio_device);
++	}
++#elif !defined(USE_SDL3)
+ 	SDL_LockAudio();
+ #endif
+ 
+@@ -867,7 +926,12 @@
+ 		}
+ 	}
+ 
+-#ifndef USE_SDL3
++#if defined(YQ2_WEB) && !defined(USE_SDL3)
++	if (q2web_audio_device)
++	{
++		SDL_UnlockAudioDevice(q2web_audio_device);
++	}
++#elif !defined(USE_SDL3)
+ 	SDL_UnlockAudio();
+ #endif
+ }
+@@ -1233,7 +1297,12 @@
+ 	}
+ 
+ 	/* Mix the samples */
+-#ifndef USE_SDL3
++#if defined(YQ2_WEB) && !defined(USE_SDL3)
++	if (q2web_audio_device)
++	{
++		SDL_LockAudioDevice(q2web_audio_device);
++	}
++#elif !defined(USE_SDL3)
+ 	SDL_LockAudio();
+ #endif
+ 
+@@ -1242,6 +1311,12 @@
+ 
+ 	if (!soundtime)
+ 	{
++#if defined(YQ2_WEB) && !defined(USE_SDL3)
++		if (q2web_audio_device)
++		{
++			SDL_UnlockAudioDevice(q2web_audio_device);
++		}
++#endif
+ 		return;
+ 	}
+ 
+@@ -1265,7 +1340,12 @@
+ 	}
+ 
+ 	SDL_PaintChannels(endtime);
+-#ifndef USE_SDL3
++#if defined(YQ2_WEB) && !defined(USE_SDL3)
++	if (q2web_audio_device)
++	{
++		SDL_UnlockAudioDevice(q2web_audio_device);
++	}
++#elif !defined(USE_SDL3)
+ 	SDL_UnlockAudio();
+ #endif
+ }
+@@ -1658,7 +1738,11 @@
+ 	spec.callback = SDL_Callback;
+ 
+ 	/* Okay, let's try our luck */
++#ifdef YQ2_WEB
++	if (!Q2Web_OpenAudio(&spec))
++#else
+ 	if (SDL_OpenAudio(&spec, NULL) == -1)
++#endif
+ 	{
+ 		Com_Printf("SDL_OpenAudio() failed: %s\n", SDL_GetError());
+ 		SDL_QuitSubSystem(SDL_INIT_AUDIO);
+@@ -1696,7 +1780,11 @@
+ 	lpf_initialize(&lpf_context, lpf_default_gain_hf, backend->speed);
+ 
+ 	SDL_UpdateScaletable();
++#ifdef YQ2_WEB
++	SDL_PauseAudioDevice(q2web_audio_device, 0);
++#else
+ 	SDL_PauseAudio(0);
++#endif
+ 
+ 	Com_Printf("SDL audio initialized.\n");
+ 
+@@ -1713,8 +1801,12 @@
+ SDL_BackendShutdown(void)
+ {
+ 	Com_Printf("Closing SDL audio device...\n");
++#ifdef YQ2_WEB
++	Q2Web_CloseAudio();
++#else
+ 	SDL_PauseAudio(1);
+ 	SDL_CloseAudio();
++#endif
+ 	SDL_QuitSubSystem(SDL_INIT_AUDIO);
+ 	free(backend->buffer);
+ 	backend->buffer = NULL;
+--- a/src/client/cl_console.c
++++ b/src/client/cl_console.c
+@@ -30,6 +30,9 @@
+ 
+ console_t con;
+ cvar_t *con_notifytime;
++#ifdef YQ2_WEB
++static qboolean web_solo_menu;
++#endif
+ 
+ extern char key_lines[NUM_KEY_LINES][MAXCMDLINE];
+ extern int edit_line;
+@@ -338,6 +341,10 @@
+ void
+ Con_Init(void)
+ {
++#ifdef YQ2_WEB
++	/* Read the launch arguments while callMain still owns argv. */
++	web_solo_menu = COM_CheckParm("+menu_game") && !COM_CheckParm("+connect");
++#endif
+ 	con.linewidth = -1;
+ 
+ 	Con_CheckResize();
+@@ -663,6 +670,14 @@
+ 	SCR_AddDirtyPoint(viddef.width - 1, lines - 1);
+ 
+ #ifdef YQ2_WEB
++	/* The disconnected solo menus use the mission pack's conback art.
++	   Keep the scrollback intact for the player's console. */
++	if (web_solo_menu && cls.state == ca_disconnected && cls.key_dest == key_menu)
++	{
++		con.vislines = 0;
++		return;
++	}
++
+ 	Com_sprintf(version, sizeof(version), "Quake II");
+ #else
+ 	Com_sprintf(version, sizeof(version), "Yamagi Quake II v%s", YQ2VERSION);

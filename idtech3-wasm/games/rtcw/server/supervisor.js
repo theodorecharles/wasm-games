@@ -6,6 +6,7 @@ const fsp = require('node:fs/promises');
 const http = require('node:http');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { once } = require('node:events');
 const { ensureSessionSecret, passwordProtectedPath, rejectWebSocket } = require('./access');
 const { queryStatus } = require('./status');
 const { attachWebSocketUdpProxy } = require('./ws-proxy');
@@ -41,7 +42,8 @@ const gameData = createProvisioningStore({
 });
 
 let gameProxy = null;
-let arenaRoster = Object.freeze({ humans: 0, bots: 0, map: START_MAP, gametype: String(arena.GAMETYPE) });
+const emptyRoster = Object.freeze({ humans: 0, bots: 0, map: START_MAP, gametype: String(arena.GAMETYPE) });
+let arenaRoster = emptyRoster;
 
 function json(response, statusCode, value) {
   const body = Buffer.from(JSON.stringify(value));
@@ -145,11 +147,18 @@ function makeOmniBotHooks(handle) {
   };
 }
 
+function childExited({ child }) {
+  return child.exitCode != null || child.signalCode != null;
+}
+
 async function reconcileOmniBot(handle) {
+  if (handle.stopping || childExited(handle)) return;
   if (handle.reconciling) return handle.lastRoster;
   handle.reconciling = true;
   try {
     const status = await queryStatus({ port: GAME_PORT, timeoutMs: 1000 });
+    // A response from the previous map must not repopulate a sleeping arena.
+    if (handle.stopping || childExited(handle)) return;
     handle.map = status.map || handle.map;
     lifecycle.observeHumans(status.humans);
     handle.lastRoster = status;
@@ -165,9 +174,10 @@ async function reconcileOmniBot(handle) {
   }
 }
 
-async function startDedicated({ map }) {
+async function startDedicated({ map }, signal) {
   requireOmniBotFramework();
   await prepareRuntime();
+  signal?.throwIfAborted();
   const selectedMap = arena.chooseStartMap(map);
   const args = [
     '+set', 'fs_basepath', RUNTIME_ROOT,
@@ -199,6 +209,7 @@ async function startDedicated({ map }) {
     if (handle.lineBuffer) process.stdout.write(`[iowolfded] ${handle.lineBuffer}\n`);
     if (handle.statusTimer) clearInterval(handle.statusTimer);
     handle.statusTimer = null;
+    arenaRoster = emptyRoster;
     lifecycle.observeHumans(0);
     process.stdout.write(`iowolfded exited code=${code} signal=${signal || 'none'}\n`);
     if (!handle.stopping && lifecycle.status().state === 'running') {
@@ -207,29 +218,36 @@ async function startDedicated({ map }) {
       });
     }
   });
+  await once(child, 'spawn');
   return handle;
 }
 
-async function waitUntilReady(handle) {
+async function waitUntilReady(handle, signal) {
   const deadline = Date.now() + 45000;
   let lastError = null;
   while (Date.now() < deadline) {
-    if (handle.child.exitCode !== null) throw new Error(`iowolfded exited with code ${handle.child.exitCode}.`);
+    signal?.throwIfAborted();
+    if (childExited(handle)) throw new Error(`iowolfded exited with ${handle.child.signalCode ?? handle.child.exitCode}.`);
     try {
       const status = await queryStatus({ port: GAME_PORT, timeoutMs: 750 });
+      signal?.throwIfAborted();
+      if (handle.stopping || childExited(handle)) throw new Error('iowolfded stopped during startup.');
       handle.map = status.map || handle.map;
       lifecycle.observeHumans(status.humans);
       handle.lastRoster = status;
       await reconcileOmniBot(handle);
+      signal?.throwIfAborted();
+      if (handle.stopping || childExited(handle)) throw new Error('iowolfded stopped during startup.');
       handle.statusTimer = setInterval(() => {
         reconcileOmniBot(handle).catch(error => {
-          if (handle.child.exitCode !== null) lifecycle.observeHumans(0);
+          if (handle.stopping || childExited(handle)) return;
           process.stderr.write(`RTCW status poll: ${error.message || error}\n`);
         });
       }, 5000);
       handle.statusTimer.unref?.();
       return;
     } catch (error) {
+      if (signal?.aborted || handle.stopping || childExited(handle)) throw error;
       lastError = error;
       await new Promise(resolve => setTimeout(resolve, 250));
     }
@@ -242,7 +260,7 @@ async function stopDedicated(handle) {
   if (handle.statusTimer) clearInterval(handle.statusTimer);
   handle.statusTimer = null;
   handle.stopping = true;
-  if (handle.child.exitCode !== null) return;
+  if (childExited(handle)) return;
   await new Promise(resolve => {
     const timer = setTimeout(() => handle.child.kill('SIGKILL'), 5000);
     handle.child.once('exit', () => { clearTimeout(timer); resolve(); });
@@ -347,7 +365,7 @@ gameProxy = attachWebSocketUdpProxy(server, {
   destinationPort: GAME_PORT,
   authorize: request => passwordGate.authenticated(request),
   reject: rejectWebSocket,
-  ensureDedicated: reason => lifecycle.wake({ reason })
+  canRelay: () => lifecycle.status().state === 'running'
 });
 
 let shuttingDown = false;

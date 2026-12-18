@@ -5,6 +5,7 @@ import { Buffer } from 'node:buffer';
 const MAX_BYTES = 32 * 1024 * 1024;
 const HEADER = 1072;
 const MAPS = new Map([
+  ['portal', /^(?:testchmb_a_(?:0[0-9]|1[01345]|(?:0[89]|1[0134])_advanced)|escape_0[0-2])$/],
   ['hl2', /^[a-z0-9_]+$/i],
   ['episodic', /^ep1_(?:citadel|c17)_[a-z0-9_]+$/i],
   ['lostcoast', /^d2_lostcoast$/i],
@@ -15,9 +16,12 @@ export function prepareDemo(input) {
   if (!Buffer.isBuffer(input) || input.length < HEADER || input.length > MAX_BYTES ||
       input.toString('latin1', 0, 8) !== 'HL2DEMO\0') throw Error('Invalid HL2 demo header or size');
   const protocol = input.readInt32LE(12);
-  if (input.readInt32LE(8) !== 3 || ![24, 25].includes(protocol)) throw Error('Expected Source demo 3 with network protocol 24 or 25');
   const field = i => input.toString('latin1', i, i + 260).split('\0')[0];
   const map = field(536), variant = field(796);
+  // The original Portal inbounds runs used protocol 15. The demo reader
+  // retains that protocol for local playback. Other titles stay on 24/25.
+  if (input.readInt32LE(8) !== 3 || !([24, 25].includes(protocol) || (variant === 'portal' && protocol === 15)))
+    throw Error('Unexpected Source demo format or network protocol');
   if (!MAPS.get(variant)?.test(map)) throw Error('Expected a Half-Life 2 map for the recorded game');
   // Only local first-person recordings can use the player entity as the
   // camera. Preserve edited origins, special angles and camera cuts.

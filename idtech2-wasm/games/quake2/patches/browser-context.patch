@@ -1,0 +1,39 @@
+--- a/src/backends/web/main.c
++++ b/src/backends/web/main.c
+@@ -157,6 +157,36 @@
+ 	Key_Event(K_ESCAPE, false, true);
+ }
+ 
++static qboolean q2web_graphics_lost = false;
++
++EMSCRIPTEN_KEEPALIVE void
++Q2Web_ContextLost(void)
++{
++	if (!q2web_started || q2web_graphics_lost)
++	{
++		return;
++	}
++	q2web_graphics_lost = true;
++	emscripten_pause_main_loop();
++	q2web_capture_intent = false;
++	Q2Web_SetInputCaptured(0);
++	S_StopAllSounds();
++}
++
++EMSCRIPTEN_KEEPALIVE void
++Q2Web_ContextRestored(void)
++{
++	if (!q2web_started || !q2web_graphics_lost)
++	{
++		return;
++	}
++	/* VID_CheckChanges rebuilds GLES resources before the next draw. */
++	Cmd_ExecuteString("vid_restart");
++	Q2Web_EnsureMenu();
++	q2web_graphics_lost = false;
++	emscripten_resume_main_loop();
++}
++
+ EMSCRIPTEN_KEEPALIVE int
+ Q2Web_RuntimeState(void)
+ {

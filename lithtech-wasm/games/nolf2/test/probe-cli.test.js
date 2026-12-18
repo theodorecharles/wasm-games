@@ -6,7 +6,8 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
-const rez = path.join(root, '..', 'data', 'nolf2', 'game', 'GAME.REZ');
+const data = process.env.WASM_GAME_DATA_ROOT || path.join(root, '..', 'data', 'nolf2', 'game');
+const rez = path.join(data, 'GAME.REZ');
 const build = path.join(root, 'build-host');
 const cli = path.join(build, 'nolf2_probe_cli');
 
@@ -19,6 +20,7 @@ function run(cmd, args) {
 }
 
 if (!fs.existsSync(rez)) {
+  assert.ok(!process.env.WASM_GAME_DATA_ROOT, 'Missing NOLF2 archive: ' + rez);
   process.stdout.write('probe cli skipped (no owner GAME.REZ)\n');
   process.exit(0);
 }

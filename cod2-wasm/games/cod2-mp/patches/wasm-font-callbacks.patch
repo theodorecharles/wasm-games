@@ -1,0 +1,65 @@
+diff --git a/src/PC/gfx_d3d/r_init.c b/src/PC/gfx_d3d/r_init.c
+index 0ed2cb0..49ffedd 100644
+--- a/src/PC/gfx_d3d/r_init.c
++++ b/src/PC/gfx_d3d/r_init.c
+@@ -294,6 +294,31 @@ static void R_TrackStatistics(trStatistics_t *stats)
+     rg.stats = stats;
+ }
+ 
++#ifdef COD2_DOWNSTREAM_WASM
++/* refexport_t exposes void callbacks. The reconstructed font routines return
++   an integer, so use typed bridges instead of calling those through an
++   incompatible Wasm table signature. */
++static void R_WebDuplicateFont(FontHandle font, const char *name)
++{
++    extern int R_DuplicateFont(FontHandle, const char *);
++    (void)R_DuplicateFont(font, name);
++}
++
++static void R_WebDrawText(const char *text, int maxChars, FontHandle font,
++                          float x, float y, float sx, float sy, const vec_t *color, int style)
++{
++    extern int R_DrawText(const char *, int, FontHandle, float, float, float, float, const vec_t *, int);
++    (void)R_DrawText(text, maxChars, font, x, y, sx, sy, color, style);
++}
++
++static void R_WebDrawConsoleText(const short *text, int maxChars, FontHandle font,
++                                 float x, float y, float sx, float sy, const vec_t *color, int style)
++{
++    extern int R_DrawConsoleText(const short *, int, FontHandle, float, float, float, float, const vec_t *, int);
++    (void)R_DrawConsoleText(text, maxChars, font, x, y, sx, sy, color, style);
++}
++#endif
++
+ refexport_t *GetRefAPI(int apiVersion, refimport_t *rimp)
+ {
+     static refexport_t re;
+@@ -396,16 +421,28 @@ refexport_t *GetRefAPI(int apiVersion, refimport_t *rimp)
+     RE(272, imp_R_NormalizedTextScale);
+     RE(276, imp_R_TextWidth);
+     RE(280, imp_R_TextHeight);
++#ifdef COD2_DOWNSTREAM_WASM
++    re.DrawText = R_WebDrawText;
++#else
+     RE(284, imp_R_DrawText);
++#endif
+     RE(288, imp_R_AddCmdDrawTextInSpace);
+     RE(292, imp_R_ConsoleTextWidth);
++#ifdef COD2_DOWNSTREAM_WASM
++    re.DrawConsoleText = R_WebDrawConsoleText;
++#else
+     RE(296, imp_R_DrawConsoleText);
++#endif
+     RE(300, imp_R_AddCmdDrawTextWithCursor);
+     RE(304, imp_R_DObjGetSurfMaterials);
+     RE(308, imp_R_DObjReplaceMaterial);
+     RE(312, imp_R_ParseSunLight);
+     RE(316, imp_Material_Duplicate);
++#ifdef COD2_DOWNSTREAM_WASM
++    re.DuplicateFont = R_WebDuplicateFont;
++#else
+     RE(320, imp_R_DuplicateFont);
++#endif
+     *(byte *)(r + 324) = 1;
+     RE(328, imp_R_SyncRenderThread);
+     RE(332, imp_R_AbortRenderCommands);

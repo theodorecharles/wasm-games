@@ -2,7 +2,7 @@
 
 **December 16, 2026** · The shared Half-Life 2 install for build **19307283** includes Lost Coast's game info, archive directory, two archive chunks and four BSPs. The standalone 340 manifest still lists **16425450**. The [Lost Coast build](LOST-COAST.md) completed the campaign in Chrome with normal damage enabled. The client also played all 38,993 ticks of the E3 recording.
 
-**2026-09-12:** [Portal is deployed and Chrome-tested](PORTAL-RUNBOOK.md).
+**December 17, 2026:** [Portal is built and Chrome-tested on the shared side-module runtime](PORTAL.md).
 **December 16, 2026** · [Episode One and Episode Two](EPISODES-RUNBOOK.md) passed individual map checks in Chrome. The shared episodic build also completed the [graphics benchmark](HL2-GRAPHICS.md#episode-results) under both game manifests.
 The September 7 audit below is historical; use the episode runbook for current evidence.
 

@@ -1,0 +1,69 @@
+--- a/jg.cpp
++++ b/jg.cpp
+@@ -578,6 +578,43 @@
+ static void NST_CALLBACK nst_cb_videounlock(void *udata, Video::Output& video) {
+ }
+ 
++#if defined(__EMSCRIPTEN__)
++// APU::EndFrame locks before rendering, then unlocks once the samples are
++// valid. Request the exact regional sample count over time. audinfo.spf
++// remains the original frontend capacity (800 NTSC, 960 PAL, mono).
++static unsigned nst_frame_microhz;
++static unsigned nst_audio_remainder;
++
++static void nst_publish_frame(unsigned count);
++
++static bool NST_CALLBACK nst_cb_soundlock(void*, Sound::Output& sound) {
++    if (nst_frame_microhz) {
++        const uint64_t due = (uint64_t)audinfo.rate * 1000000 + nst_audio_remainder;
++        sound.length[0] = (unsigned)(due / nst_frame_microhz);
++        nst_audio_remainder = (unsigned)(due % nst_frame_microhz);
++    } else {
++        // Preserve the original NSF lock callback order.
++        nst_publish_frame(audinfo.spf);
++    }
++    return true;
++}
++
++static void NST_CALLBACK nst_cb_soundunlock(void*, Sound::Output& sound) {
++    if (nst_frame_microhz) nst_publish_frame(sound.length[0]);
++}
++
++static void nst_publish_frame(unsigned count) {
++    if (settings_nst[AUDIOFILTER].val) {
++        afilt(&afilter[FILTER_FO_HPF], (int16_t*)audinfo.buf, count);
++        afilt(&afilter[FILTER_FO_LPF], (int16_t*)audinfo.buf, count);
++    }
++#if JG_VERSION_NUMBER >= 10100
++    jg_cb_audio(udata_audio, count);
++#else
++    jg_cb_audio(count);
++#endif
++}
++#else
+ static bool NST_CALLBACK nst_cb_soundlock(void* udata, Sound::Output& sound) {
+     if (settings_nst[AUDIOFILTER].val) {
+         afilt(&afilter[FILTER_FO_HPF], (int16_t*)audinfo.buf, audinfo.spf);
+@@ -593,6 +630,7 @@
+ 
+ static void NST_CALLBACK nst_cb_soundunlock(void* udata, Sound::Output& sound) {
+ }
++#endif
+ 
+ static bool NST_CALLBACK nst_cb_nsfctrl(void* udata, Sound::Output& sound) {
+     Nsf nsf = Nsf(emulator);
+@@ -1992,6 +2030,14 @@
+ }
+ 
+ void jg_setup_audio(void) {
++#if defined(__EMSCRIPTEN__)
++    // Keep the fixed packet width expected by the NSF visualizer.
++    const double fps = audinfo.spf == (SAMPLERATE / (unsigned)FRAMERATE_PAL) * CHANNELS
++        ? FRAMERATE_PAL : FRAMERATE;
++    nst_frame_microhz = Machine(emulator).Is(Machine::SOUND) ? 0 :
++        (unsigned)(fps * 1000000.0 + 0.5);
++    nst_audio_remainder = 0;
++#endif
+     NstSound->samples[0] = audinfo.buf;
+     NstSound->length[0] = audinfo.spf;
+     NstSound->samples[1] = NULL;

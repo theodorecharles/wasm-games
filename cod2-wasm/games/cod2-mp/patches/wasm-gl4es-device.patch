@@ -1,0 +1,62 @@
+diff --git a/src/Mac/DirectX_9/CDirect3D.c b/src/Mac/DirectX_9/CDirect3D.c
+index 91143b1..13a877a 100644
+--- a/src/Mac/DirectX_9/CDirect3D.c
++++ b/src/Mac/DirectX_9/CDirect3D.c
+@@ -216,7 +216,9 @@ HRESULT CDirect3D_CreateDevice(const void *_this, UINT Adapter, int DeviceType,
+ 
+     memset(deviceMem, 0, sizeof(deviceMem));
+     *(void ***)deviceMem = vtbl_CDirect3DDevice;
++#ifndef COD2_DOWNSTREAM_WASM
+     CDirect3DDevice_Init(deviceMem);
++#endif
+ 
+     {
+         extern int sdl_gl_width, sdl_gl_height;
+@@ -229,6 +231,9 @@ HRESULT CDirect3D_CreateDevice(const void *_this, UINT Adapter, int DeviceType,
+         *ppReturnedDeviceInterface = NULL;
+         return (HRESULT)0x8876086c; /* D3DERR_INVALIDCALL */
+     }
++    /* Device initialization calls glViewport and glDepthRange, which need
++       the GL4ES framebuffer state established by Cod2_CreateContext. */
++    CDirect3DDevice_Init(deviceMem);
+ #endif
+     /* DeviceImpl field offsets differ on x64 (8-byte ptrs): context@16 renderTarget@32
+      * backBuffer@48 (x86: 0x08/0x14/0x1C). GetBackBuffer reads the typed backBuffer
+diff --git a/src/Mac/DirectX_9/CDirect3DDevice.c b/src/Mac/DirectX_9/CDirect3DDevice.c
+index ed00b32..0e0e2e6 100644
+--- a/src/Mac/DirectX_9/CDirect3DDevice.c
++++ b/src/Mac/DirectX_9/CDirect3DDevice.c
+@@ -3149,11 +3149,17 @@ void CDirect3DDevice_Init(void *device)
+     dev->alphaFuncVal = 8;
+     dev->viewportX = 0;
+     dev->viewportY = 0;
++#ifdef COD2_DOWNSTREAM_WASM
++    extern int sdl_gl_width, sdl_gl_height;
++    dev->viewportW = sdl_gl_width;
++    dev->viewportH = sdl_gl_height;
++#else
+     dev->viewportW = 640;
+     dev->viewportH = 480;
++#endif
+     dev->viewportMinZ = 0.0f;
+     dev->viewportMaxZ = 1.0f;
+-    glViewport(0, 0, 640, 480);
++    glViewport(0, 0, dev->viewportW, dev->viewportH);
+     glDepthRange(0.0, 1.0);
+     dev->zEnable = 1;
+     dev->zWriteEnable = 1;
+diff --git a/src/PC/gfx_d3d/r_init.c b/src/PC/gfx_d3d/r_init.c
+index 3f11bd8..0ed2cb0 100644
+--- a/src/PC/gfx_d3d/r_init.c
++++ b/src/PC/gfx_d3d/r_init.c
+@@ -746,6 +746,10 @@ static void R_BeginRegistration_impl(vidConfig_t *vidConfigOut)
+             int d3dpp[14];
+             int width = 640, height = 480;
+ 
++#ifdef COD2_DOWNSTREAM_WASM
++            extern void Cod2_ReadCanvasSize(int *width, int *height);
++            Cod2_ReadCanvasSize(&width, &height);
++#endif
+             memset(d3dpp, 0, sizeof(d3dpp));
+             d3dpp[0] = width;
+             d3dpp[1] = height;

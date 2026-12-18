@@ -1,0 +1,775 @@
+diff --git a/NOLF2/ClientShellDLL/ClientShellShared/DamageFXMgr.cpp b/NOLF2/ClientShellDLL/ClientShellShared/DamageFXMgr.cpp
+index 4e91379..41054ea 100644
+--- a/NOLF2/ClientShellDLL/ClientShellShared/DamageFXMgr.cpp
++++ b/NOLF2/ClientShellDLL/ClientShellShared/DamageFXMgr.cpp
+@@ -720,8 +720,8 @@ LTBOOL DAMAGEFX::Init( CButeMgr &ButeMgr, char *aTagName )
+ 
+ 	// Set up the flag for testing against this DamageFX...
+ 
+-	int nDamageType = StringToDamageType( ButeMgr.GetString( aTagName, DMGFXMGR_DAMAGETYPE ));
+-	m_nDamageFlag = DamageFlags( (DamageFlags)1 << (DamageFlags)nDamageType );
++	int nDamageType = ReadDamageType(ButeMgr,aTagName,DMGFXMGR_DAMAGETYPE);
++	m_nDamageFlag = (nDamageType>=0 && nDamageType<64) ? (DamageFlags(1)<<nDamageType) : 0;
+ 
+ 	// Init the VarTrack for easy testing...
+ 
+diff --git a/NOLF2/ClientShellDLL/ClientShellShared/GameClientShell.cpp b/NOLF2/ClientShellDLL/ClientShellShared/GameClientShell.cpp
+index 252fae8..cfc5499 100644
+--- a/NOLF2/ClientShellDLL/ClientShellShared/GameClientShell.cpp
++++ b/NOLF2/ClientShellDLL/ClientShellShared/GameClientShell.cpp
+@@ -3610,7 +3610,7 @@ void CGameClientShell::UpdateDebugInfo()
+ //
+ // --------------------------------------------------------------------------- //
+ 
+-void CGameClientShell::SetDebugString(char* strMessage, DSSL eLoc, uint8 nLine)
++void CGameClientShell::SetDebugString(const char* strMessage, DSSL eLoc, uint8 nLine)
+ {
+ 	if (!strMessage || strMessage[0] == '\0') return;
+ 	if (nLine < 0 || nLine >= kMaxDebugStrings) return;
+diff --git a/NOLF2/ClientShellDLL/ClientShellShared/GameClientShell.h b/NOLF2/ClientShellDLL/ClientShellShared/GameClientShell.h
+index f857828..bda3139 100644
+--- a/NOLF2/ClientShellDLL/ClientShellShared/GameClientShell.h
++++ b/NOLF2/ClientShellDLL/ClientShellShared/GameClientShell.h
+@@ -354,7 +354,7 @@ private :
+ 
+ 	enum DSSL { eDSBottomLeft, eDSBottomRight };
+ 	
+-	void	SetDebugString(char* strMessage, DSSL eLoc=eDSBottomRight, uint8 nLine=0);
++	void	SetDebugString(const char* strMessage, DSSL eLoc=eDSBottomRight, uint8 nLine=0);
+ 	void	ClearDebugStrings();
+ 	void	RenderDebugStrings();
+ 
+diff --git a/NOLF2/ClientShellDLL/ClientShellShared/ProfileMgr.cpp b/NOLF2/ClientShellDLL/ClientShellShared/ProfileMgr.cpp
+index 3378749..be980ec 100644
+--- a/NOLF2/ClientShellDLL/ClientShellShared/ProfileMgr.cpp
++++ b/NOLF2/ClientShellDLL/ClientShellShared/ProfileMgr.cpp
+@@ -380,7 +380,34 @@ LTBOOL CUserProfile::Init(const std::string& profileName, LTBOOL bCreate)
+ 		if (!bRet) {
+ 			static const char kEmptyPrf[] = "[Version]\nVersionNumber = 0\n";
+ 			bRet = m_buteMgr.Parse((void *)kEmptyPrf, (unsigned long)sizeof(kEmptyPrf) - 1) ? LTTRUE : LTFALSE;
+-			fprintf(stderr, "CUserProfile::Init empty default.prf parse=%d\n", (int)bRet);
++			// Seed the new profile itself: ApplyBindings clears engine defaults.
++			// Keep user profiles untouched and use localized native action names.
++			for(int c=0; bRet && c<g_kNumCommands; ++c) {
++				const char* keys=NULL;
++				switch(g_CommandArray[c].nCommandID) {
++				case COMMAND_ID_FORWARD: keys="W@ @ "; break;
++				case COMMAND_ID_REVERSE: keys="S@ @ "; break;
++				case COMMAND_ID_STRAFE_LEFT: keys="A@ @ "; break;
++				case COMMAND_ID_STRAFE_RIGHT: keys="D@ @ "; break;
++				case COMMAND_ID_ACTIVATE: keys="Enter@ @ "; break;
++				case COMMAND_ID_RELOAD: keys="R@ @ "; break;
++				case COMMAND_ID_QUICKSAVE: keys="F6@ @ "; break;
++				case COMMAND_ID_QUICKLOAD: keys="F9@ @ "; break;
++				case COMMAND_ID_JUMP: keys="Space@ @ "; break;
++				case COMMAND_ID_DUCK: keys="Left Control@ @ "; break;
++				case COMMAND_ID_RUN: keys="Left Shift@ @ "; break;
++				case COMMAND_ID_FIRING: keys=" @Button 0@ "; break;
++				case COMMAND_ID_ALT_FIRING: keys=" @Button 1@ "; break;
++				case COMMAND_ID_NEXT_WEAPON: keys="E@ @ "; break;
++				case COMMAND_ID_PREV_WEAPON: keys="Q@ @ "; break;
++				default: break;
++				}
++				if(keys) {
++					char action[128]; LoadString(g_CommandArray[c].nActionStringID,action,sizeof(action));
++					m_buteMgr.SetString("Bindings",action,keys);
++				}
++			}
++			fprintf(stderr, "CUserProfile::Init browser default controls parse=%d\n", (int)bRet);
+ 		}
+ #endif
+ 
+diff --git a/NOLF2/ClientShellDLL/TO2/ScreenJoin.cpp b/NOLF2/ClientShellDLL/TO2/ScreenJoin.cpp
+index da5d159..d1da671 100644
+--- a/NOLF2/ClientShellDLL/TO2/ScreenJoin.cpp
++++ b/NOLF2/ClientShellDLL/TO2/ScreenJoin.cpp
+@@ -672,7 +672,7 @@ void CScreenJoin::DisplayCurServerList()
+ 
+ 		// Do the mod...
+ 
+-		sprintf( aTempBuffer, "%s", iCurServer->m_sModName );
++		sprintf( aTempBuffer, "%s", iCurServer->m_sModName.c_str() );
+ 		pCtrl->AddColumn( aTempBuffer, kColumnWidth_Mod );
+ 
+ 		// Do the ping
+diff --git a/NOLF2/ObjectDLL/ObjectShared/AIGoalSentryChallenge.h b/NOLF2/ObjectDLL/ObjectShared/AIGoalSentryChallenge.h
+index 3f8a4ba..0b99894 100644
+--- a/NOLF2/ObjectDLL/ObjectShared/AIGoalSentryChallenge.h
++++ b/NOLF2/ObjectDLL/ObjectShared/AIGoalSentryChallenge.h
+@@ -49,7 +49,7 @@ class CAIGoalSentryChallenge : public CAIGoalAbstractStimulated
+ 		DECLARE_AI_FACTORY_CLASS_SPECIFIC(Goal, CAIGoalSentryChallenge, kGoal_SentryChallenge);
+ 
+ 		CAIGoalSentryChallenge( );
+-		virtual CAIGoalSentryChallenge::~CAIGoalSentryChallenge();
++		virtual ~CAIGoalSentryChallenge();
+ 
+ 		virtual void Save(ILTMessage_Write *pMsg);
+ 		virtual void Load(ILTMessage_Read *pMsg);
+diff --git a/NOLF2/ObjectDLL/ObjectShared/AIStimulusMgr.h b/NOLF2/ObjectDLL/ObjectShared/AIStimulusMgr.h
+index a553b79..fefad50 100644
+--- a/NOLF2/ObjectDLL/ObjectShared/AIStimulusMgr.h
++++ b/NOLF2/ObjectDLL/ObjectShared/AIStimulusMgr.h
+@@ -145,7 +145,7 @@ struct STIMULUS_DIST_STRUCT
+ 	float fDistSqr;
+ 	CAIStimulusRecord* pRecord;
+ 
+-	bool operator< (const STIMULUS_DIST_STRUCT& stimDistStruct) { return bool(fDistSqr < stimDistStruct.fDistSqr); }
++	bool operator< (const STIMULUS_DIST_STRUCT& stimDistStruct) const { return bool(fDistSqr < stimDistStruct.fDistSqr); }
+ };
+ 
+ //
+diff --git a/NOLF2/ObjectDLL/ObjectShared/CommandButeMgr.cpp b/NOLF2/ObjectDLL/ObjectShared/CommandButeMgr.cpp
+index 30fdf56..26ca2a1 100644
+--- a/NOLF2/ObjectDLL/ObjectShared/CommandButeMgr.cpp
++++ b/NOLF2/ObjectDLL/ObjectShared/CommandButeMgr.cpp
+@@ -304,7 +304,7 @@ void CCommandButeMgr::Pre_Reload( ILTPreInterface *pInterface )
+ 	if( !Init(szFile) )
+ 	{
+ 		pInterface->ShowDebugWindow( LTTRUE );
+-		pInterface->CPrint( " ERROR - %s", m_buteMgr.GetErrorString() );
++		pInterface->CPrint( " ERROR - %s", (const char*)m_buteMgr.GetErrorString() );
+ 	}
+ }
+ 
+diff --git a/NOLF2/ObjectDLL/ObjectShared/CommandMgr.cpp b/NOLF2/ObjectDLL/ObjectShared/CommandMgr.cpp
+index 1224580..3d2835e 100644
+--- a/NOLF2/ObjectDLL/ObjectShared/CommandMgr.cpp
++++ b/NOLF2/ObjectDLL/ObjectShared/CommandMgr.cpp
+@@ -381,7 +381,7 @@ const int c_nNumValidCmds = sizeof(s_ValidCmds)/sizeof(s_ValidCmds[0]);
+ // Operator methods
+ ///////////////////////////////////
+ 
+-eExpressionVal CheckExpression( ConParse &cpExpression );
++static eExpressionVal CheckExpression( ConParse &cpExpression );
+ 
+ static LTBOOL Op_Int_equals( void *arg1, void *arg2 )
+ {
+diff --git a/NOLF2/Shared/BankedList_impl.h b/NOLF2/Shared/BankedList_impl.h
+index 554aff0..ce0b504 100644
+--- a/NOLF2/Shared/BankedList_impl.h
++++ b/NOLF2/Shared/BankedList_impl.h
+@@ -645,12 +645,13 @@ uint32 CBankedList<T>::GetFootprint()
+ 	}
+ 
+ 	// Add in the empty banks
+-	t_Bank *pFinger = m_pEmptyHead;
++	pFinger = m_pEmptyHead;
+ 	while (pFinger)
+ 	{
+ 		nSize += sizeof(*pFinger);
+ 		pFinger = pFinger->GetNext();
+ 	}
++	return nSize;
+ }
+ 
+ template <typename T>
+diff --git a/NOLF2/Shared/ButeListReader.cpp b/NOLF2/Shared/ButeListReader.cpp
+index 1813476..18c95ac 100644
+--- a/NOLF2/Shared/ButeListReader.cpp
++++ b/NOLF2/Shared/ButeListReader.cpp
+@@ -28,7 +28,7 @@ char CButeListReader::ms_aAttName[100];
+ CButeListReader::CButeListReader()
+ {
+ 	m_cItems	= 0;
+-	m_szItems	= '\0';
++	m_szItems	= NULL;
+ }
+ 
+ // ----------------------------------------------------------------------- //
+diff --git a/NOLF2/Shared/DamageTypes.cpp b/NOLF2/Shared/DamageTypes.cpp
+index af67c1e..85f69d1 100644
+--- a/NOLF2/Shared/DamageTypes.cpp
++++ b/NOLF2/Shared/DamageTypes.cpp
+@@ -372,4 +372,13 @@ DamageFlags GetDamageFlagsWithHurtAnim( )
+ 	}
+ 
+ 	return damageFlags;
+-}
+\ No newline at end of file
++}
++DamageType ReadDamageType(CButeMgr& bute, const char* tag, const char* key, DamageType fallback)
++{
++    if(bute.GetType(tag,key)==CButeMgr::IntType) {
++        int value=bute.GetInt(tag,key);
++        return value>=0 && value<kNumDamageTypes ? (DamageType)value : fallback;
++    }
++    const char* name=bute.GetString(tag,key,"");
++    return name[0] ? StringToDamageType(name) : fallback;
++}
+diff --git a/NOLF2/Shared/DamageTypes.h b/NOLF2/Shared/DamageTypes.h
+index a50bcf2..9373f5a 100644
+--- a/NOLF2/Shared/DamageTypes.h
++++ b/NOLF2/Shared/DamageTypes.h
+@@ -208,6 +208,8 @@ const char* DamageTypeToString(DamageType eType);
+ // ----------------------------------------------------------------------- //
+ 
+ DamageType StringToDamageType(const char* pDTName);
++// Retail attributes store the same damage enum as integers.
++DamageType ReadDamageType(CButeMgr& bute, const char* tag, const char* key, DamageType fallback=DT_INVALID);
+ 
+ // ----------------------------------------------------------------------- //
+ //
+diff --git a/NOLF2/Shared/FastList.h b/NOLF2/Shared/FastList.h
+index a3160cf..59257e2 100644
+--- a/NOLF2/Shared/FastList.h
++++ b/NOLF2/Shared/FastList.h
+@@ -158,8 +158,8 @@
+ 	{
+ 		if (!m_pHead)
+ 		{		
+-			m_pHead = new CFastListNode;
+-			if (!m_pRoot) return false;
++			m_pHead = new CFastListNode<T>;
++			if (!m_pHead) return false;
+ 
+ 			m_pHead->m_Data = data;
+ 
+@@ -167,7 +167,7 @@
+ 		}
+ 		else
+ 		{
+-			CFastListNode *pNewNode = new CFastListNode;
++			CFastListNode<T> *pNewNode = new CFastListNode<T>;
+ 			if (!pNewNode) return false;
+ 			
+ 			m_pHead->m_pPrev  = pNewNode;
+diff --git a/NOLF2/Shared/GameButeMgr.cpp b/NOLF2/Shared/GameButeMgr.cpp
+index 1ad66f8..cafe45b 100644
+--- a/NOLF2/Shared/GameButeMgr.cpp
++++ b/NOLF2/Shared/GameButeMgr.cpp
+@@ -135,7 +135,7 @@ LTBOOL CGameButeMgr::Parse(const char* sButeFile)
+     if (dr != LT_OK || !pDStream)
+ 	{
+ 		char sError[512];
+-		sprintf(sError,"ERROR CGameButeMgr couldn't open file %s!",m_strAttributeFile);
++		sprintf(sError,"ERROR CGameButeMgr couldn't open file %s!",(const char*)m_strAttributeFile);
+ 		GBM_DisplayError(sError);
+ 
+ #ifdef _CLIENTBUILD
+diff --git a/NOLF2/Shared/ProfileUtils.h b/NOLF2/Shared/ProfileUtils.h
+index 51a4a38..2a07e2e 100644
+--- a/NOLF2/Shared/ProfileUtils.h
++++ b/NOLF2/Shared/ProfileUtils.h
+@@ -20,7 +20,11 @@ class CButeMgr;
+ 
+ #define DEFAULT_CAMPAIGN	".default"
+ #define DEFAULT_CAMPAIGN_FILE	"default_campaign.txt"
++#ifdef __LINUX
++#define PROFILE_DIR "Profiles/"
++#else
+ #define PROFILE_DIR "Profiles\\"
++#endif
+ #define PROFILE_EXT ".txt"
+ 
+ #define MAX_PROFILE_NAME	16
+diff --git a/NOLF2/Shared/SoundButeMgr.h b/NOLF2/Shared/SoundButeMgr.h
+index 197d107..bb57cd1 100644
+--- a/NOLF2/Shared/SoundButeMgr.h
++++ b/NOLF2/Shared/SoundButeMgr.h
+@@ -72,7 +72,7 @@ struct SoundFiles
+ 
+ struct SoundBute
+ {
+-	SoundBute::SoundBute()
++	SoundBute()
+ 		:	m_fInnerRad		( 0.0f ),
+ 			m_fOuterRad		( 0.0f ),
+ 			m_fPitch		( 0.0f ),
+diff --git a/NOLF2/Shared/TO2/TO2VersionMgr.cpp b/NOLF2/Shared/TO2/TO2VersionMgr.cpp
+index 0a94c88..41ac6ce 100644
+--- a/NOLF2/Shared/TO2/TO2VersionMgr.cpp
++++ b/NOLF2/Shared/TO2/TO2VersionMgr.cpp
+@@ -67,10 +67,10 @@ CVersionMgr* g_pVersionMgr = NULL;
+ #define MAKEBUILDGUID( _a, _b, _c, _d0, _d1, _d2, _d3, _d4, _d5, _d6, _d7 )										\
+ static const LTGUID s_BuildGuid =																				\
+ {																												\
+-	(_a) + GAMEGUID.guid.a, (_b) + GAMEGUID.guid.b, (_c) + GAMEGUID.guid.c,										\
++	(_a) + GAMEGUID.guid.a, static_cast<uint16>((_b) + GAMEGUID.guid.b), static_cast<uint16>((_c) + GAMEGUID.guid.c),										\
+ 	{																											\
+-		(_d0) + GAMEGUID.guid.d[0], (_d1) + GAMEGUID.guid.d[1], (_d2) + GAMEGUID.guid.d[2], (_d3) + GAMEGUID.guid.d[3],	\
+-		(_d4) + GAMEGUID.guid.d[4], (_d5) + GAMEGUID.guid.d[5], (_d6) + GAMEGUID.guid.d[6], (_d7) + GAMEGUID.guid.d[7]	\
++		static_cast<uint8>((_d0) + GAMEGUID.guid.d[0]), static_cast<uint8>((_d1) + GAMEGUID.guid.d[1]), static_cast<uint8>((_d2) + GAMEGUID.guid.d[2]), static_cast<uint8>((_d3) + GAMEGUID.guid.d[3]),	\
++		static_cast<uint8>((_d4) + GAMEGUID.guid.d[4]), static_cast<uint8>((_d5) + GAMEGUID.guid.d[5]), static_cast<uint8>((_d6) + GAMEGUID.guid.d[6]), static_cast<uint8>((_d7) + GAMEGUID.guid.d[7])	\
+ 	}																										\
+ };																											\
+ 
+diff --git a/NOLF2/Shared/WeaponMgr.cpp b/NOLF2/Shared/WeaponMgr.cpp
+index d3b11d3..2f3fb52 100644
+--- a/NOLF2/Shared/WeaponMgr.cpp
++++ b/NOLF2/Shared/WeaponMgr.cpp
+@@ -2269,19 +2269,13 @@ void AMMO::InitMembers( CButeMgr &buteMgr, char *aTagName )
+ 	nSpawnedAmount        = buteMgr.GetInt( aTagName, WMGR_AMMO_SPAWNEDAMOUNT, nSpawnedAmount );
+ 	nSelectionAmount      = buteMgr.GetInt( aTagName, WMGR_AMMO_SELECTIONAMOUNT, nSelectionAmount );
+ 	nInstDamage           = buteMgr.GetInt( aTagName, WMGR_AMMO_INSTDAMAGE, nInstDamage );
+-	pszValue = buteMgr.GetString( aTagName, WMGR_AMMO_INSTDAMAGETYPE, "" );
+-	if( pszValue[0] )
+-		eInstDamageType       = StringToDamageType( pszValue );
++	eInstDamageType = ReadDamageType(buteMgr,aTagName,WMGR_AMMO_INSTDAMAGETYPE,eInstDamageType);
+ 	nAreaDamage           = buteMgr.GetInt( aTagName, WMGR_AMMO_AREADAMAGE, nAreaDamage );
+-	pszValue = buteMgr.GetString( aTagName, WMGR_AMMO_AREADAMAGETYPE, "" );
+-	if( pszValue[0] )
+-		eAreaDamageType       = StringToDamageType( pszValue );
++	eAreaDamageType = ReadDamageType(buteMgr,aTagName,WMGR_AMMO_AREADAMAGETYPE,eAreaDamageType);
+ 	nAreaDamageRadius     = buteMgr.GetInt( aTagName, WMGR_AMMO_AREADAMAGERADIUS, nAreaDamageRadius );
+ 	fFireRecoilMult       = (LTFLOAT) buteMgr.GetDouble( aTagName, WMGR_AMMO_FIRERECOILMULT, fFireRecoilMult );
+ 	fProgDamage           = (LTFLOAT) buteMgr.GetDouble( aTagName, WMGR_AMMO_PROGDAMAGE, fProgDamage );
+-	pszValue = buteMgr.GetString( aTagName, WMGR_AMMO_PROGDAMAGETYPE, "" );
+-	if( pszValue[0] )
+-		eProgDamageType       = StringToDamageType( pszValue );
++	eProgDamageType = ReadDamageType(buteMgr,aTagName,WMGR_AMMO_PROGDAMAGETYPE,eProgDamageType);
+ 	fProgDamageDuration   = (LTFLOAT) buteMgr.GetDouble( aTagName, WMGR_AMMO_PROGDAMAGEDUR, fProgDamageDuration );
+ 	fProgDamageRadius     = (LTFLOAT) buteMgr.GetDouble( aTagName, WMGR_AMMO_PROGDAMAGERADIUS, fProgDamageRadius );
+ 	fProgDamageLifetime   = (LTFLOAT) buteMgr.GetDouble( aTagName, WMGR_AMMO_PROGDAMAGELIFE, fProgDamageLifetime );
+@@ -2844,9 +2838,7 @@ void GEAR::InitMembers( CButeMgr &buteMgr, char *aTagName )
+ 
+ 	nNameId				= buteMgr.GetInt( aTagName, WMGR_GEAR_NAMEID, nNameId );
+ 	nDescriptionId		= buteMgr.GetInt( aTagName, WMGR_GEAR_DESCRIPTIONID, nDescriptionId );
+-	pszValue = buteMgr.GetString( aTagName, WMGR_GEAR_PROTECTTYPE, "" );
+-	if( pszValue[0] )
+-		eProtectionType       = StringToDamageType( pszValue );
++	eProtectionType = ReadDamageType(buteMgr,aTagName,WMGR_GEAR_PROTECTTYPE,eProtectionType);
+     bSelectable			= (LTBOOL) buteMgr.GetInt( aTagName, WMGR_GEAR_SELECTABLE, bSelectable );
+     bExclusive			= (LTBOOL) buteMgr.GetInt( aTagName, WMGR_GEAR_EXCLUSIVE, bExclusive );
+     fProtection			= (LTFLOAT) buteMgr.GetDouble( aTagName, WMGR_GEAR_PROTECTION, fProtection );
+diff --git a/NOLF2/Shared/linklist.h b/NOLF2/Shared/linklist.h
+index 5a3fd39..3de9600 100644
+--- a/NOLF2/Shared/linklist.h
++++ b/NOLF2/Shared/linklist.h
+@@ -294,7 +294,7 @@
+ 
+ 	template <class T> inline bool CLinkList<T>::InsertBefore(CLinkListNode<T> *pNode, T data)
+ 	{
+-		CLinkListNode *pNewNode = new CLinkListNode;
++		CLinkListNode<T> *pNewNode = new CLinkListNode<T>;
+ 		if (!pNewNode) return false;
+ 
+ 		pNewNode->m_pNext = pNode;
+diff --git a/libs/ButeMgr/butemgr.cpp b/libs/ButeMgr/butemgr.cpp
+index d4793e3..8063765 100644
+--- a/libs/ButeMgr/butemgr.cpp
++++ b/libs/ButeMgr/butemgr.cpp
+@@ -1885,6 +1885,8 @@ float CButeMgr::GetFloat(const char* szTagName, const char* szAttName, float def
+ 		{
+ 		case FloatType:
+ 			return (pItem->data.f);
++		case DoubleType:
++			return (float)pItem->data.d;
+ 		case IntType:
+ 			return (float)((pItem->data.i));
+ 		default:
+@@ -1939,6 +1941,8 @@ double CButeMgr::GetDouble(const char* szTagName, const char* szAttName, double
+ 		{
+ 		case DoubleType:
+ 			return (pItem->data.d);
++		case FloatType:
++			return (double)pItem->data.f;
+ 		case IntType:
+ 			return (double)((pItem->data.i));
+ 		default:
+diff --git a/libs/lith/baselistcounter.h b/libs/lith/baselistcounter.h
+index 816a19d..1120435 100644
+--- a/libs/lith/baselistcounter.h
++++ b/libs/lith/baselistcounter.h
+@@ -44,7 +44,7 @@ protected:
+ class CBaseListCounter : public CLTBaseList {
+ public:
+     // Constructors and destructors
+-    CBaseListCounter() { m_nCount = 0; CLTBaseList::CLTBaseList(); };
++    CBaseListCounter() : CLTBaseList(), m_nCount(0) {}
+     ~CBaseListCounter() { };
+ 
+     // member insert and delete functions
+diff --git a/libs/rezmgr/rezmgr.h b/libs/rezmgr/rezmgr.h
+index 8926775..31abdfe 100644
+--- a/libs/rezmgr/rezmgr.h
++++ b/libs/rezmgr/rezmgr.h
+@@ -97,7 +97,7 @@ public:
+ 
+ private:
+     // constructors and destructors
+-	CRezItm::CRezItm();
++	CRezItm();
+ 
+ 	// init and term
+     void InitRezItm(CRezDir* pParentDir, REZNAME sName, REZID nID, CRezTyp* pType, REZDESC sDesc,
+diff --git a/runtime/client/src/clientmgr.cpp b/runtime/client/src/clientmgr.cpp
+index d9acc4f..0ebc484 100644
+--- a/runtime/client/src/clientmgr.cpp
++++ b/runtime/client/src/clientmgr.cpp
+@@ -1108,9 +1108,6 @@ LTRESULT CClientMgr::PlaySound(PlaySoundInfo *pPlaySoundInfo, FileRef *pFile, fl
+ 
+ void CClientMgr::UpdateAllSounds()
+ {
+-#ifdef __LINUX
+-	return;
+-#endif
+ 	CountAdder cntAdd(&g_Ticks_Sound);
+ 
+     if (!GetClientILTSoundMgrImpl()->IsValid() || !GetClientILTSoundMgrImpl()->IsEnabled())
+diff --git a/runtime/kernel/net/src/sys/linux/linux_ltthreadevent.h b/runtime/kernel/net/src/sys/linux/linux_ltthreadevent.h
+index 1117705..3c0d366 100644
+--- a/runtime/kernel/net/src/sys/linux/linux_ltthreadevent.h
++++ b/runtime/kernel/net/src/sys/linux/linux_ltthreadevent.h
+@@ -16,7 +16,7 @@
+ #include "iltthreadevent.h"
+ #include <sys/time.h>
+ #include <pthread.h>
+-#include <asm/errno.h>
++#include <errno.h>
+ 
+ enum Linux_LTThreadEventType
+ {
+diff --git a/runtime/kernel/net/src/sys/win/udpdriver.h b/runtime/kernel/net/src/sys/win/udpdriver.h
+index cdb27a9..c90ae80 100644
+--- a/runtime/kernel/net/src/sys/win/udpdriver.h
++++ b/runtime/kernel/net/src/sys/win/udpdriver.h
+@@ -587,7 +587,7 @@ public:
+ 	virtual LTRESULT GetPingStatus(uint32 nPingID, uint32 *pStatus, uint32 *pLatency);
+ 	virtual LTRESULT RemovePing(uint32 nPingID);
+ 
+-	virtual LTRESULT CUDPDriver::OpenSocket( SOCKET* phSocket );
++	virtual LTRESULT OpenSocket( SOCKET* phSocket );
+ 
+ 	virtual void UpdateGUID(LTGUID &cGUID);
+ 	
+diff --git a/runtime/kernel/src/sys/linux/ltlibraryloader.cpp b/runtime/kernel/src/sys/linux/ltlibraryloader.cpp
+index e0cb75a..bcf637d 100644
+--- a/runtime/kernel/src/sys/linux/ltlibraryloader.cpp
++++ b/runtime/kernel/src/sys/linux/ltlibraryloader.cpp
+@@ -11,7 +11,7 @@
+ // *********************************************************************** //
+ 
+ #include <dlfcn.h>
+-#include <linux/stddef.h>
++#include <stddef.h>
+ #include <stdio.h>
+ #include "syslibraryloader.h"
+ 
+diff --git a/runtime/kernel/src/sys/linux/ltthread.cpp b/runtime/kernel/src/sys/linux/ltthread.cpp
+index d05df08..3ebfeca 100644
+--- a/runtime/kernel/src/sys/linux/ltthread.cpp
++++ b/runtime/kernel/src/sys/linux/ltthread.cpp
+@@ -22,7 +22,7 @@
+ #include "ithread.h"
+ #include "ltthread.h"
+ #include <pthread.h>
+-#include <linux/errno.h>
++#include <errno.h>
+ 
+ // ------------------------------------------------------------------------- //
+ // 
+diff --git a/runtime/kernel/src/sys/linux/ltthread.h b/runtime/kernel/src/sys/linux/ltthread.h
+index f5ceb9a..a627c81 100644
+--- a/runtime/kernel/src/sys/linux/ltthread.h
++++ b/runtime/kernel/src/sys/linux/ltthread.h
+@@ -143,7 +143,7 @@ CSysSerialVar::CSysSerialVar()
+ {
+ 	// allow a thread to call multiple times in a row
+ 	pthread_mutexattr_init(&m_MutexAttr);
+-	pthread_mutexattr_settype(&m_MutexAttr, PTHREAD_MUTEX_RECURSIVE_NP);
++	pthread_mutexattr_settype(&m_MutexAttr, PTHREAD_MUTEX_RECURSIVE);
+ 	pthread_mutex_init(&m_Mutex, &m_MutexAttr);
+ 
+ 	
+diff --git a/runtime/kernel/src/sys/linux/streamsim.cpp b/runtime/kernel/src/sys/linux/streamsim.cpp
+index ddb7ab4..1be0009 100644
+--- a/runtime/kernel/src/sys/linux/streamsim.cpp
++++ b/runtime/kernel/src/sys/linux/streamsim.cpp
+@@ -2,6 +2,7 @@
+ #include "dsys.h"
+ #include "streamsim.h"
+ #include "dynarray.h"
++#include <string>
+ 
+ 
+ 
+@@ -401,21 +402,16 @@ return LT_OK;      // DAN - temporary
+ 
+ ILTStream* streamsim_Open(const char *pFilename, const char *pAccess)
+ {
+-	/*
+-	FILE *fp;
+-	SSFile *pFile;
+-
+-	fp = fopen(pFilename, pAccess);
+-	if(!fp)
+-		return 0;
+-
+-	LT_MEM_TRACK_ALLOC(pFile = new SSFile,LT_MEM_TYPE_MISC);
+-	if(pFile)
+-		pFile->m_pFile = fp;
+-
+-	return pFile;
+-	*/
+-return NULL;      // DAN - temporary
++    if(!pFilename || !pAccess) return NULL;
++    std::string path(pFilename);
++    for(size_t i=0;i<path.size();++i) if(path[i]=='\\') path[i]='/';
++    FILE *fp=fopen(path.c_str(),pAccess);
++    if(!fp) return NULL;
++    SSFile *file=NULL;
++    LT_MEM_TRACK_ALLOC(file=new SSFile,LT_MEM_TYPE_MISC);
++    if(!file) { fclose(fp); return NULL; }
++    file->m_pFile=fp;
++    return file;
+ }
+ 
+ 
+@@ -429,40 +425,17 @@ ILTStream* streamsim_OpenMemStream(uint32 cacheSize)
+ 
+ ILTStream* streamsim_MemStreamFromFile(char *pFilename)
+ {
+-	/*
+-	FILE *fp;
+-	SSMemStream *pRet;
+-	long len, amtRead;
+-
+-	pRet = LTNULL;
+-	if(fp = fopen(pFilename, "rb"))
+-	{
+-		fseek(fp, 0, SEEK_END);
+-		len = ftell(fp);
+-		fseek(fp, 0, SEEK_SET);
+-
+-		LT_MEM_TRACK_ALLOC(pRet = new SSMemStream(256),LT_MEM_TYPE_MISC);
+-		if(pRet->m_Buffer.SetSize(len))
+-		{
+-			amtRead = fread(pRet->m_Buffer.GetArray(), 1, len, fp);
+-			if(amtRead != len)
+-			{
+-				delete pRet;
+-				pRet = LTNULL;
+-			}
+-		}
+-		else
+-		{
+-			delete pRet;
+-			pRet = LTNULL;
+-		}
+-
+-		fclose(fp);
+-	}
+-
+-	return pRet;
+-	*/
+-return NULL;      // DAN - temporary
++    ILTStream* file=streamsim_Open(pFilename,"rb");
++    if(!file) return NULL;
++    uint32 length=0;
++    if(file->GetLen(&length)!=LT_OK) { file->Release(); return NULL; }
++    SSMemStream* memory=new SSMemStream(256);
++    if(!memory->m_Buffer.SetSize(length) ||
++       file->Read(memory->m_Buffer.GetArray(),length)!=LT_OK) {
++        delete memory; memory=NULL;
++    }
++    file->Release();
++    return memory;
+ }
+ 
+ 
+diff --git a/runtime/shared/src/dtxmgr.cpp b/runtime/shared/src/dtxmgr.cpp
+index 8825502..36e9fe0 100644
+--- a/runtime/shared/src/dtxmgr.cpp
++++ b/runtime/shared/src/dtxmgr.cpp
+@@ -384,30 +384,21 @@ LTRESULT dtx_Create(ILTStream *pStream, TextureData **ppOut, uint32& nBaseWidth,
+ 	pRet->m_pSharedTexture = LTNULL;
+ 	memcpy(&pRet->m_Header, &hdr, sizeof(DtxHeader));
+ 
+-	// Read in mipmap data (and convert it to our DDFormat).
+-	bool bSkipImageData = false;
+-	uint32 y;
+-	uint32 size;
+-	TextureMipData *pMip = NULL;
+-	for (uint32 iMipmap=0; iMipmap < hdr.m_nMipmaps; iMipmap++) 
++	// Read dimensions from the file, then select the requested mip. The old
++	// non-D3D path allocated the reduced mip but read the full-size mip's
++	// leading bytes into it, producing striped textures whenever offset > 0.
++	uint32 fileWidth = hdr.m_BaseWidth;
++	uint32 fileHeight = hdr.m_BaseHeight;
++	for (uint32 iMipmap=0; iMipmap < hdr.m_nMipmaps; ++iMipmap)
+ 	{
+-		pMip = &pRet->m_Mips[iMipmap];
+-		if (hdr.GetBPPIdent() == BPP_32) 
+-		{
+-			for (y=0; y < pMip->m_Height; y++) 
+-			{
+-				// Read the line.
+-				dtx_ReadOrSkip(bSkipImageData, pStream,
+-					&pMip->m_Data[y*pMip->m_Pitch],
+-					pMip->m_Width * sizeof(uint32));
+-			} 
+-		}
+-		else 
+-		{
+-			size = CalcImageSize(hdr.GetBPPIdent(), pMip->m_Width, pMip->m_Height);
+-			dtx_ReadOrSkip(bSkipImageData, pStream, pMip->m_Data, size); 
+-		} 
++		uint32 size = CalcImageSize(hdr.GetBPPIdent(), fileWidth, fileHeight);
++		bool skip = iMipmap < nMipOffset;
++		uint8* data = skip ? NULL : pRet->m_Mips[iMipmap-nMipOffset].m_Data;
++		dtx_ReadOrSkip(skip, pStream, data, size);
++		fileWidth = fileWidth > 1 ? fileWidth / 2 : 1;
++		fileHeight = fileHeight > 1 ? fileHeight / 2 : 1;
+ 	}
++
+ #endif
+ 	
+ 	//don't bother loading in the sections
+diff --git a/runtime/shared/src/geomroutines.h b/runtime/shared/src/geomroutines.h
+index 48e5f97..77d4172 100644
+--- a/runtime/shared/src/geomroutines.h
++++ b/runtime/shared/src/geomroutines.h
+@@ -318,16 +318,17 @@ T* g_IntersectRay( T *pRoot, TVector3<F> &pt, TVector3<F> &dir, F &t, TVector3<F
+ //						Returns the node it's in if it's inside, or NODE_OUT if it's outside.
+ // ----------------------------------------------------------------------- //
+ 
++// The indexed CNode helper belongs to the tools BSP, not the runtime Node tree.
++#if !defined(__LINUX)
+ template<class M, class F>
+ int g_LocatePointInTree( M *pWorld, TVector3<F> &point, int iRoot )
+ {
+ 	F			dot;
+-	CNode		*pRoot;
+ 	int			side;
+ 	
+ 	while(1)
+ 	{
+-		pRoot = pWorld->GetNode( iRoot );
++		auto *pRoot = pWorld->GetNode( iRoot );
+ 		dot = pRoot->Normal().Dot(point) - pRoot->Dist();
+ 
+ 		side = (dot > 0.0f) ? FrontSide : BackSide;
+@@ -339,6 +340,8 @@ int g_LocatePointInTree( M *pWorld, TVector3<F> &point, int iRoot )
+ 	}
+ }
+ 
++#endif // !__LINUX
++
+ #undef NODE_IN
+ #undef NODE_OUT
+ 
+diff --git a/runtime/shared/src/pixelformat.h b/runtime/shared/src/pixelformat.h
+index b52b466..32856f4 100644
+--- a/runtime/shared/src/pixelformat.h
++++ b/runtime/shared/src/pixelformat.h
+@@ -1,5 +1,6 @@
+ #ifndef __PIXELFORMAT_H__
+ #define __PIXELFORMAT_H__
++#include <assert.h>
+ 
+ #ifndef __LTPVALUE_H__
+ #include "ltpvalue.h"
+@@ -52,12 +53,12 @@ class SafeArray {
+ public:
+ 
+ 	const T&  operator[](uint32 index) const {
+-        ASSERT(index < size);
++        assert(index < size);
+         return m_Array[index];
+     }
+ 
+     T&  operator[](uint32 index) {
+-        ASSERT(index < size);
++        assert(index < size);
+         return m_Array[index];
+     }
+ 
+diff --git a/runtime/shared/src/sys/win/dstreamopenqueuemgr.h b/runtime/shared/src/sys/win/dstreamopenqueuemgr.h
+index 4820bfc..d00064b 100644
+--- a/runtime/shared/src/sys/win/dstreamopenqueuemgr.h
++++ b/runtime/shared/src/sys/win/dstreamopenqueuemgr.h
+@@ -115,7 +115,7 @@ class CDStreamOpenQueueList : public CLTBaseList
+ {
+ public:
+     // version of all the base functions that set our number of items counter
+-    CDStreamOpenQueueList() { m_nNumItems = 0; CLTBaseList::CLTBaseList(); };
++    CDStreamOpenQueueList() : CLTBaseList(), m_nNumItems(0) {};
+     void Insert(CBaseListItem* pItem) { m_nNumItems++; CLTBaseList::Insert(pItem); };         
+     void InsertFirst(CBaseListItem* pItem) { m_nNumItems++; CLTBaseList::InsertFirst(pItem); };                               
+     void InsertLast(CBaseListItem* pItem) { m_nNumItems++; CLTBaseList::InsertLast(pItem); };
+diff --git a/runtime/sound/src/soundinstance.cpp b/runtime/sound/src/soundinstance.cpp
+index 75dc7db..a464d82 100644
+--- a/runtime/sound/src/soundinstance.cpp
++++ b/runtime/sound/src/soundinstance.cpp
+@@ -138,9 +138,9 @@ LTRESULT	CSoundInstance::Init( CSoundBuffer &soundBuffer, PlaySoundInfo &playSou
+ 	else
+ 	{ 
+  		m_hSound = ( HLTSOUND )playSoundInfo.m_hSound;
+-		g_pClientMgr->AddToObjectMap((uint16)playSoundInfo.m_hSound );
+-		g_pClientMgr->m_ObjectMap[( uint16 )playSoundInfo.m_hSound].m_nRecordType = RECORDTYPE_SOUND;
+-		g_pClientMgr->m_ObjectMap[( uint16 )playSoundInfo.m_hSound].m_pRecordData = this;
++		g_pClientMgr->AddToObjectMap((uint16)(uintptr_t)playSoundInfo.m_hSound );
++		g_pClientMgr->m_ObjectMap[(uint16)(uintptr_t)playSoundInfo.m_hSound].m_nRecordType = RECORDTYPE_SOUND;
++		g_pClientMgr->m_ObjectMap[(uint16)(uintptr_t)playSoundInfo.m_hSound].m_pRecordData = this;
+ 	}
+ 
+ 	// Set this so the game can use it...
+@@ -241,9 +241,9 @@ void CSoundInstance::Term( )
+ LTRESULT CSoundInstance::DisconnectFromServer( )
+ {
+ 	// If this is a server sound, then remove it from the id list...
+-	if(( uint16 )m_hSound != INVALID_OBJECTID && !( m_dwPlaySoundFlags & PLAYSOUND_CLIENT ))
++	if((uint16)(uintptr_t)m_hSound != INVALID_OBJECTID && !( m_dwPlaySoundFlags & PLAYSOUND_CLIENT ))
+ 	{
+-		g_pClientMgr->ClearObjectMapEntry((uint16)m_hSound);
++		g_pClientMgr->ClearObjectMapEntry((uint16)(uintptr_t)m_hSound);
+ 		m_hSound = ( HLTSOUND )INVALID_OBJECTID;
+ 	}
+ 
+diff --git a/runtime/sound/src/soundmgr.cpp b/runtime/sound/src/soundmgr.cpp
+index 54ab258..8db92af 100644
+--- a/runtime/sound/src/soundmgr.cpp
++++ b/runtime/sound/src/soundmgr.cpp
+@@ -1527,7 +1527,7 @@ LTRESULT CSoundMgr::Update()
+                 !(pSoundInstance->GetPlaySoundFlags() & PLAYSOUND_LOOP) && 
+                 pSoundInstance->GetHSoundDE() != (HLTSOUND)INVALID_OBJECTID)
+             {
+-                cNewSoundUpdatePacket.Writeuint16((uint16)pSoundInstance->GetHSoundDE());
++                cNewSoundUpdatePacket.Writeuint16((uint16)(uintptr_t)pSoundInstance->GetHSoundDE());
+             }
+         }
+     }
+diff --git a/sdk/inc/ltmodule.h b/sdk/inc/ltmodule.h
+index 2d6ea9c..41c7337 100644
+--- a/sdk/inc/ltmodule.h
++++ b/sdk/inc/ltmodule.h
+@@ -267,7 +267,7 @@ typedef struct {
+ #define SEARCH_MARKER_BASE "__search_marker"
+ #define SEARCH_MARKER_INTERFACE SEARCH_MARKER_BASE "_interface__"
+ #define SEARCH_MARKER_HOLDER SEARCH_MARKER_BASE "_holder__"
+-#define SEARCH_MARKER_INT 0xfaceface
++#define SEARCH_MARKER_INT static_cast<int32>(0xfacefaceu)
+ 
+ //
+ //
+diff --git a/sdk/inc/physics/coordinate_frame.h b/sdk/inc/physics/coordinate_frame.h
+index 690bb6c..c6cdd6f 100644
+--- a/sdk/inc/physics/coordinate_frame.h
++++ b/sdk/inc/physics/coordinate_frame.h
+@@ -976,7 +976,7 @@ public:
+ 	const LTVector3f TransformPointToLocal(  const LTVector3f& p ) const
+ 	{
+ 		//Translate to this frame's origin, then project onto this LTBasis
+-		return TransformVectorToLocal( p - m_O );
++		return this->TransformVectorToLocal( p - this->m_O );
+ 	}
+ 
+ 	/*!
+@@ -989,7 +989,7 @@ public:
+ 	const LTVector3f TransformPointToParent( const LTVector3f& p ) const
+ 	{
+ 		//transform the coordinate vector and Translate by this origin
+-		return TransformVectorToParent( p ) + m_O;
++		return this->TransformVectorToParent( p ) + this->m_O;
+ 	}
+ 
+ 	/*!
+@@ -1091,7 +1091,7 @@ public:
+ 	{
+ 		//rotate the position of the coordinate frame about the axis
+ 		const LTMatrix3f M = RotationMatrix( a, u );
+-		const LTMatrix3f v = M * (this->m_O - p0);
++		const LTVector3f v = M * (this->m_O - p0);
+ 
+ 		this->m_O = p0 + (const LTVector3f)v;//new position
+ 

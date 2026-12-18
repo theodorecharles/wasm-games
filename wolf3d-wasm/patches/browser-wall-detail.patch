@@ -1,0 +1,127 @@
+diff --git a/wl_draw.cpp b/wl_draw.cpp
+--- a/wl_draw.cpp
++++ b/wl_draw.cpp
+@@ -313,7 +313,11 @@
+ int postx;
+ int postwidth;
+
++#ifdef WOLF4SDL_WEB
++template<int pixels> static void WolfWebPaintPost(int postx, byte *postsource)
++#else
+ void ScalePost()
++#endif
+ {
+     int ywcount, yoffs, yw, yd, yendoffs;
+     byte col;
+@@ -352,7 +356,11 @@
+     yendoffs = yendoffs * vbufPitch + postx;
+     while(yoffs <= yendoffs)
+     {
++#ifdef WOLF4SDL_WEB
++        __builtin_memset(vbuf + yendoffs, col, pixels);
++#else
+         vbuf[yendoffs] = col;
++#endif
+         ywcount -= TEXTURESIZE/2;
+         if(ywcount <= 0)
+         {
+@@ -372,6 +380,84 @@
+         yendoffs -= vbufPitch;
+     }
+ }
++
++#ifdef WOLF4SDL_WEB
++// The JS thread can request a new detail level at any time. Only the game
++// thread consumes it, once per wall pass. All geometry and depth stay native.
++static int WolfWebRequestedSpan = 1;
++extern "C" EMSCRIPTEN_KEEPALIVE int WolfWasm_BrowserWallSpan(int pixels)
++{
++    if (pixels == 1 || pixels == 2 || pixels == 4)
++        __atomic_store_n(&WolfWebRequestedSpan, pixels, __ATOMIC_RELAXED);
++    return __atomic_load_n(&WolfWebRequestedSpan, __ATOMIC_RELAXED);
++}
++
++static int WolfWebSpanWidth = 1;
++struct WolfWebPostRun
++{
++    int first, count, side, plane, tile;
++    byte *page, *column;
++};
++static WolfWebPostRun WolfWebRun;
++
++static inline void WolfWebFlushPosts()
++{
++    const WolfWebPostRun &r = WolfWebRun;
++    switch (r.count)
++    {
++        case 1: WolfWebPaintPost<1>(r.first, r.column); break;
++        case 2: WolfWebPaintPost<2>(r.first, r.column); break;
++        case 3: WolfWebPaintPost<3>(r.first, r.column); break;
++        case 4: WolfWebPaintPost<4>(r.first, r.column); break;
++    }
++    WolfWebRun.count = 0;
++}
++
++void ScalePost()
++{
++    if (WolfWebSpanWidth == 1)
++    {
++        WolfWebPaintPost<1>(postx, postsource);
++        return;
++    }
++    // Keep door faces and jambs at full detail.
++    if (lastside == 2 || (lasttilehit & 0x40))
++    {
++        if (WolfWebRun.count) WolfWebFlushPosts();
++        WolfWebPaintPost<1>(postx, postsource);
++        return;
++    }
++    auto &r = WolfWebRun;
++    byte *page = postsource - lasttexture;
++    // The unshaded routine reads only wallheight >> 3. Each column must
++    // retain all its original projected rows. Leave wallheight untouched.
++    if (r.count && (r.first + r.count != postx ||
++        (wallheight[r.first] >> 3) != (wallheight[postx] >> 3) ||
++        r.side != lastside || r.plane != lastintercept ||
++        r.tile != lasttilehit || r.page != page))
++        WolfWebFlushPosts();
++    if (!r.count)
++        r = { postx, 0, lastside, lastintercept, lasttilehit, page, postsource };
++    if (++r.count == WolfWebSpanWidth) WolfWebFlushPosts();
++}
++
++static void WolfWebStartPosts()
++{
++#ifndef USE_SHADING
++    if (WolfWasmRuntimeState == 2 && !screenfaded && !pwallstate)
++    {
++        int width = __atomic_load_n(&WolfWebRequestedSpan, __ATOMIC_RELAXED);
++        if (width * 320u <= screenWidth) WolfWebSpanWidth = width;
++    }
++#endif
++}
++
++static void WolfWebFinishPosts()
++{
++    if (WolfWebRun.count) WolfWebFlushPosts();
++    WolfWebSpanWidth = 1;
++}
++#endif
+
+ void GlobalScalePost(byte *vidbuf, unsigned pitch)
+ {
+@@ -1551,8 +1637,14 @@
+
+     min_wallheight = viewheight;
+     lastside = -1;                  // the first pixel is on a new wall
++#ifdef WOLF4SDL_WEB
++    WolfWebStartPosts();
++#endif
+     AsmRefresh ();
+     ScalePost ();                   // no more optimization on last post
++#ifdef WOLF4SDL_WEB
++    WolfWebFinishPosts();
++#endif
+ }
+
+ void CalcViewVariables()

@@ -22,13 +22,19 @@ std::string normalize_path(std::string s) {
 }
 
 int rez_rank(const std::string &path) {
-  const std::string u = upper_copy(path);
-  if (u.find("U003") != std::string::npos) return 40;
+  const std::string u = upper_copy(path.substr(path.find_last_of("/\\") + 1));
   if (u.find("CRES") != std::string::npos) return 50;
+  if (u.find("U003") != std::string::npos) return 40;
   if (u.find("GOTY") != std::string::npos) return 30;
   if (u.find("NOLF2") != std::string::npos) return 20;
   if (u.find("NOLF") != std::string::npos) return 10;
   return 15;
+}
+
+std::string item_key(const std::string &path, uint32_t type) {
+  std::string key = path;
+  key.append(reinterpret_cast<const char *>(&type), sizeof(type));
+  return key;
 }
 
 bool read_at(FILE *fp, uint32_t pos, uint32_t size, std::vector<uint8_t> *out) {
@@ -46,6 +52,7 @@ uint32_t LithRez::type_from_str(const char *ext) {
   uint32_t nType = 0;
   auto *pType = reinterpret_cast<uint8_t *>(&nType);
   const int nStrLen = static_cast<int>(std::strlen(ext));
+  if (nStrLen > 4) return 0;
   if (nStrLen > 0) pType[nStrLen - 1] = static_cast<uint8_t>(ext[0]);
   if (nStrLen > 1) pType[nStrLen - 2] = static_cast<uint8_t>(ext[1]);
   if (nStrLen > 2) pType[nStrLen - 3] = static_cast<uint8_t>(ext[2]);
@@ -59,6 +66,7 @@ void LithRez::close() {
   }
   archives_.clear();
   items_.clear();
+  index_.clear();
 }
 
 void LithRez::walk_dir(FILE *fp, const std::string &prefix, uint32_t pos,
@@ -119,7 +127,7 @@ bool LithRez::open_archive(const char *path) {
   FILE *fp = fopen(path, "rb");
   if (!fp) return false;
   uint8_t hdr[200];
-  if (fread(hdr, 1, sizeof(hdr), fp) < 131) {
+  if (fread(hdr, 1, sizeof(hdr), fp) < 139) {
     fclose(fp);
     return false;
   }
@@ -140,11 +148,11 @@ bool LithRez::open_archive(const char *path) {
   std::vector<Item> found;
   walk_dir(fp, "/", root_pos, root_size, path, &found);
   for (auto &it : found) {
-    auto existing = std::find_if(items_.begin(), items_.end(), [&](const Item &e) {
-      return e.path == it.path && e.type == it.type;
-    });
-    if (existing != items_.end()) *existing = it;
-    else items_.push_back(it);
+    // Later archives override an existing entry without changing its order.
+    // Scanning every previously indexed path for every file stalled startup.
+    const auto existing = index_.emplace(item_key(it.path, it.type), items_.size());
+    if (existing.second) items_.push_back(std::move(it));
+    else items_[existing.first->second] = std::move(it);
   }
   archives_.push_back({path, fp});
   return true;
@@ -178,9 +186,12 @@ bool LithRez::open_dir(const char *dir) {
 const LithRez::Item *LithRez::find(const char *path, const char *type) const {
   if (!path) return nullptr;
   const std::string key = normalize_path(path);
-  const uint32_t t = type ? type_from_str(type) : 0;
+  if (type) {
+    auto index = index_.find(item_key(key, type_from_str(type)));
+    return index == index_.end() ? nullptr : &items_[index->second];
+  }
   for (const auto &it : items_) {
-    if (it.path == key && (!type || it.type == t)) return &it;
+    if (it.path == key) return &it;
   }
   return nullptr;
 }

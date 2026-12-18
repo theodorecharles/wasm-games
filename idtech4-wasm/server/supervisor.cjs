@@ -72,7 +72,12 @@ const server = http.createServer(async (request, response) => {
 });
 relay = attachManagedDatagramRelay(server, {port: gamePort, WebSocketServer,
   publicOrigin: process.env.D3_PUBLIC_ORIGIN,
-  authorize: request => managedMultiplayer && gate.authenticated(request), ensureDedicated: () => runtime.wake(),
+  authorize: request => managedMultiplayer && gate.authenticated(request),
+  // Only an explicit Play request starts a process. A late or stale socket
+  // cannot restart a match after the native roster has gone idle.
+  ensureDedicated() {
+    if (runtime.status().state !== 'running') throw new Error('Use Play to start the match.');
+  },
   onPeers: count => runtime.observePeers(count)});
 const staticServer = spawn(process.execPath, [path.join(frameworkRoot, 'server/static-server.js')], {
   env: {...process.env, WASM_GAME_VARIANT: process.env.WASM_GAME_VARIANT || 'doom3-mp', WASM_GAME_HTTP_PORT: String(staticPort),

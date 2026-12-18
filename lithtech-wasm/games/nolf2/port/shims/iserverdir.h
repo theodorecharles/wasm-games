@@ -6,6 +6,6 @@
 #endif
 #define SERVERDIR_API
 
-#include "../../vendor/lithtech/libs/ServerDir/IServerDir.h"
+#include "libs/ServerDir/IServerDir.h"
 
 #endif

@@ -1,0 +1,110 @@
+--- a/NOLF2/ClientShellDLL/ClientShellShared/InterfaceMgr.cpp
++++ b/NOLF2/ClientShellDLL/ClientShellShared/InterfaceMgr.cpp
+@@ -34,6 +34,7 @@
+ #include "WaveFn.h"
+ #ifdef __LINUX
+ #include "FXButeMgr.h"
++#include "MissionButeMgr.h"
+ #endif
+ 
+ CInterfaceMgr*  g_pInterfaceMgr = LTNULL;
+@@ -268,7 +269,7 @@
+     if (!w || !h) return;
+ 
+     // The splash contains publisher notices and is exclusive to GS_SPLASHSCREEN.
+-    // Preload has no FX group. Retain the neutral MainBack texture on that frame.
++    // The preload card uses this same MainBack layer without a loop FX.
+     HTEXTURE base = g_pInterfaceResMgr->GetTexture("Interface\\Menu\\Skins\\MainBack.dtx");
+     MenuSprite(base, 0.f, 0.f, (float)w, (float)h);
+     if (layers.models && camera && !s_TriedMenuModels) {
+@@ -304,6 +305,81 @@
+     MenuSprite(logo, .5f * (w * (1.f + fx.fDirROffset / dx) - width),
+                      .5f * (h * (1.f - fx.fDirUOffset / dy) - height), width, height);
+ }
++
++// Loading is synchronous on the browser main thread. This is the last
++// interface frame submitted before FinishStartGame, so describe the actual
++// destination without inventing an ETA or an advancing progress bar.
++static void BrowserPreloadLine(CUIFont* font, char* text, float x, float y,
++                               float width, float height, uint32 color)
++{
++    if (!font || !text || !*text || strlen(text) > 127 || strpbrk(text, "\r\n\t")) return;
++    CUIPolyString* line = g_pFontManager->CreatePolyString(font, text, x, y);
++    if (!line) return;
++    int size = (int)(height > 120.f ? 120.f : height + .5f);
++    while (size >= 10) {
++        line->SetCharScreenHeight((uint8)size);
++        if (line->GetWidth() <= width) {
++            line->SetColor(color);
++            line->Render();
++            break;
++        }
++        --size;
++    }
++    g_pFontManager->DestroyPolyString(line);
++}
++
++static void DrawBrowserPreload()
++{
++    if (!g_pDrawPrim || !g_pInterfaceResMgr || !g_pLayoutMgr || !g_pFontManager) return;
++    uint32 w = 0, h = 0;
++    g_pLTClient->GetSurfaceDims(g_pLTClient->GetScreenSurface(), &w, &h);
++    if (!w || !h) return;
++    const float sx = w / 640.f, sy = h / 480.f;
++    const float scale = sx < sy ? sx : sy;
++    const float left = 76.f * sx, width = w - 2 * left;
++    const uint32 ink = 0xff09003e, gold = 0xffffbe13;
++
++    // Reuse the interface wordmark in its original reference rectangle.
++    MenuSprite(g_pInterfaceResMgr->GetTexture("Interface\\Menu\\SprTex\\ASIHW.dtx"),
++               44.16f * sx, 19.18f * sy, 327.68f * sx, 160.14f * sy);
++    LT_POLYF4 panel = {};
++    g_pDrawPrim->SetTransformType(DRAWPRIM_TRANSFORM_SCREEN);
++    g_pDrawPrim->SetZBufferMode(DRAWPRIM_NOZ);
++    g_pDrawPrim->SetClipMode(DRAWPRIM_NOCLIP);
++    g_pDrawPrim->SetFillMode(DRAWPRIM_FILL);
++    g_pDrawPrim->SetAlphaTestMode(DRAWPRIM_NOALPHATEST);
++    g_pDrawPrim->SetAlphaBlendMode(DRAWPRIM_BLEND_MOD_SRCALPHA);
++    g_pDrawPrim->SetTexture(LTNULL);
++    g_pDrawPrim->SetRGBA(&panel, ink);
++    g_pDrawPrim->SetXYWH(&panel, 0.f, 174.f * sy, (float)w, 156.f * sy);
++    g_pDrawPrim->DrawPrim(&panel);
++
++    CUIFont* title = g_pInterfaceResMgr->GetFont(g_pLayoutMgr->GetScreenFontFace(SCREEN_ID_MAIN));
++    CUIFont* detail = g_pInterfaceResMgr->GetFont(g_pLayoutMgr->GetHelpFont());
++    if (!title) title = detail;
++    if (!detail) detail = title;
++    MISSION* mission = LTNULL;
++    int level = -1;
++    if (g_pMissionMgr && g_pMissionButeMgr && !g_pMissionMgr->IsCustomLevel()) {
++        mission = g_pMissionButeMgr->GetMission(g_pMissionMgr->GetNewMission());
++        level = g_pMissionMgr->GetNewLevel();
++    }
++    char status[] = "LOADING...";
++    BrowserPreloadLine(title, status, left, (mission ? 198.f : 238.f) * sy,
++                       width, 21.f * scale, gold);
++    if (!mission) return;
++    // LoadTempString uses a single shared string buffer. Draw each line
++    // before asking the client resource manager for another label.
++    if (mission->nNameId > 0)
++        BrowserPreloadLine(title, LoadTempString(mission->nNameId), left, 233.f * sy,
++                           width, 26.f * scale, argbWhite);
++    if (level >= 0 && level < mission->nNumLevels && level < MMGR_MAX_MISSION_LEVELS) {
++        const int id = mission->aLevels[level].nNameId;
++        if (id > 0 && id != mission->nNameId)
++            BrowserPreloadLine(detail, LoadTempString(id), left, 275.f * sy,
++                               width, 20.f * scale, argbWhite);
++    }
++}
+ #endif
+ 
+ const char* c_GameStateNames[] =
+@@ -1183,6 +1259,8 @@
+ 	DrawMenuLayers(GetScreenMgr(), m_hInterfaceCamera);
+ 	g_pLTClient->StartOptimized2D();
+ 	m_InterfaceResMgr.DrawScreen();
++	if (GetScreenMgr()->GetCurrentScreenID() == SCREEN_ID_PRELOAD)
++		DrawBrowserPreload();
+ 	/* Preload uses UpdateInterfaceSFX() to call FinishStartGame(). */
+ 	GetScreenMgr( )->UpdateInterfaceSFX();
+ 	g_pLTClient->EndOptimized2D();

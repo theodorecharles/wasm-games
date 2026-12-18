@@ -1,5 +1,5 @@
 diff --git a/server/runtime.cjs b/server/runtime.cjs
-index 179e56c..987d9cb 100644
+index 179e56c..baa21fe 100644
 --- a/server/runtime.cjs
 +++ b/server/runtime.cjs
 @@ -4,7 +4,9 @@ const fsp = require('node:fs/promises');
@@ -25,7 +25,7 @@ index 179e56c..987d9cb 100644
  
    async function stop(handle) {
      if (handle.stopping) return handle.stopping;
-@@ -56,24 +60,34 @@ function createManagedRuntime(options) {
+@@ -56,24 +60,44 @@ function createManagedRuntime(options) {
          await fsp.mkdir(path.dirname(target), {recursive: true});
          await fsp.symlink(data.filePath(policy), target);
        }
@@ -56,7 +56,17 @@ index 179e56c..987d9cb 100644
          log(`[doom3ded] ${String(chunk).trimEnd()}`);
        };
 -      child.stdout.on('data', capture);
-+      child.stdout.on('data', chunk => { capture(chunk); handle.bots.push(chunk); });
++      child.stdout.on('data', chunk => {
++        capture(chunk);
++        if (active !== handle || handle.stopping || !alive(handle)) return;
++        handle.bots.push(chunk);
++        // SABOT_FRAME counts admitted native players, including spectators.
++        // Ignore missing or partial samples. A transport peer can outlive a slot.
++        const sample = handle.bots.snapshot();
++        if (sample.fresh && sample.humans <= 8 && sample.humans !== lifecycle.status().humans) {
++          lifecycle.observeHumans(sample.humans);
++        }
++      });
        child.stderr.on('data', capture);
 +      const requestBotStatus = () => {
 +        if (!handle.stopping && child.stdin.writable && child.stdin.writableLength < 1024) child.stdin.write('sabot status\n');
@@ -64,7 +74,7 @@ index 179e56c..987d9cb 100644
        child.once('error', error => { handle.spawnError = error; });
        child.once('exit', (code, signal) => {
          log(`Doom 3 dedicated exited code=${code} signal=${signal || '-'}`);
-@@ -83,18 +97,26 @@ function createManagedRuntime(options) {
+@@ -83,18 +107,27 @@ function createManagedRuntime(options) {
        });
        const deadline = Date.now() + Math.max(1000, Number(env.D3_START_TIMEOUT_MS) || 45000);
        let lastError;
@@ -75,8 +85,8 @@ index 179e56c..987d9cb 100644
          try {
            roster = await queryStatus({port: options.port, timeoutMs: 500});
            if (roster.map !== map || roster.gameType.toLowerCase() !== 'deathmatch') throw new Error('Doom 3 started the wrong match.');
+-          lifecycle.observeHumans(browserPeers);
 +          if (!botReady(handle.bots.snapshot())) throw new Error('Waiting for the native bot population.');
-           lifecycle.observeHumans(browserPeers);
            let failures = 0;
            let polling = false;
            handle.pollTimer = setInterval(async () => {
@@ -85,20 +95,24 @@ index 179e56c..987d9cb 100644
 -            try { roster = await queryStatus({port: options.port}); failures = 0; }
 +            requestBotStatus();
 +            try {
-+              roster = await queryStatus({port: options.port});
++              const current = await queryStatus({port: options.port});
++              if (active !== handle || handle.stopping) return;
++              roster = current;
 +              if (!botReady(handle.bots.snapshot())) throw new Error('The expected native bot population is not reporting.');
 +              failures = 0;
 +            }
              catch (error) {
                log(`Doom 3 status: ${error.message}`);
                if (++failures >= 3 && !handle.stopping) void lifecycle.sleep('dedicated status unavailable').catch(error => log(error.message));
-@@ -121,9 +143,17 @@ function createManagedRuntime(options) {
+@@ -120,10 +153,18 @@ function createManagedRuntime(options) {
+   return Object.freeze({
      wake: () => lifecycle.wake(),
      sleep: reason => lifecycle.sleep(reason),
-     observePeers(count) { browserPeers = count; lifecycle.observeHumans(count); },
+-    observePeers(count) { browserPeers = count; lifecycle.observeHumans(count); },
 -    status: () => ({...lifecycle.status(), map, connect: '127.0.0.1:27666',
 -      protocol: roster?.protocol || null, players: roster?.players || [],
 -      browserPeers, bots: 0, botStatus: 'not-installed'}),
++    observePeers(count) { browserPeers = count; },
 +    status() {
 +      const state = lifecycle.status();
 +      const bots = active?.bots.snapshot();

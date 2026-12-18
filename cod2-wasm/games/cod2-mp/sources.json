@@ -8,7 +8,32 @@
       "repository": "https://github.com/theodorecharles/cod2-wasm.git",
       "commit": "f70e697476fceeb4f53de677e1c5d5fe12a00b36",
       "upstream": "https://github.com/opencod2/opencod2.git",
-      "patches": ["patches/browser-foundation.patch"]
+      "patches": [
+        "patches/browser-foundation.patch",
+        "patches/wasm-table-relocations.patch",
+        "patches/wasm-client-abi.patch",
+        "patches/wasm-browser-runtime.patch",
+        "patches/wasm-call-signatures.patch",
+        "patches/wasm-iwd-reads.patch",
+        "patches/wasm-memory-layout.patch",
+        "patches/wasm-worker-context.patch",
+        "patches/wasm-startup-stages.patch",
+        "patches/wasm-browser-profile.patch",
+        "patches/wasm-managed-client.patch",
+        "patches/wasm-renderer-abi.patch",
+        "patches/wasm-d3d-signatures.patch",
+        "patches/wasm-gl4es-device.patch",
+        "patches/wasm-browser-audio.patch",
+        "patches/wasm-rendertarget-abi.patch",
+        "patches/wasm-browser-shaders.patch",
+        "patches/wasm-voice-device.patch",
+        "patches/wasm-font-callbacks.patch",
+        "patches/wasm-cinematic-state.patch", "patches/wasm-roq-playback.patch", "patches/wasm-managed-menu.patch", "patches/wasm-managed-readiness.patch",
+        "patches/shared-slide-limit.patch",
+        "patches/shared-script-vm.patch",
+        "patches/wasm-campaign-menu.patch",
+        "patches/wasm-menu-return.patch"
+      ]
     }
   ]
 }

@@ -111,7 +111,7 @@ function attachManagedDatagramRelay(server, options) {
       for (const packet of peer.pending) send(packet);
       peer.pending = [];
       peer.bytes = 0;
-    }).catch(() => { if (!peer.closed) fail('Managed server wake failed'); });
+    }).catch(() => { if (!peer.closed) fail('Match unavailable. Use Play to retry.'); });
   });
 
   return Object.freeze({

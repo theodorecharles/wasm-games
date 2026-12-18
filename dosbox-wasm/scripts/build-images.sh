@@ -4,10 +4,12 @@ set -euo pipefail
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 framework_dir="${WASM_FRAMEWORK_DIR:-/home/ted/Development/wasm-game-framework}"
 required_version="0.9.6"
-required_commit="ebb1ebe35ad8224a9080279a6529414db42d3284"
+required_commit="5284c74a039f7854bc791a63dabfe19678a96c7a"
 running_container=''
+image_root=''
 
 cleanup() {
+  if [[ -n "$image_root" ]]; then rm -r -- "$image_root"; fi
   [[ -n "$running_container" ]] && docker stop -t 1 "$running_container" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -22,7 +24,7 @@ smoke_image() {
   done
   curl -fsS "http://127.0.0.1:$port/wasm-game-config.js" | grep -Fq "WASM_GAME_VARIANT = \"$variant\""
   curl -fsS "http://127.0.0.1:$port/wasm-game.json" | jq -e --arg variant "$variant" '
-    .controller.mode == "disabled" and
+    .controller.mode == "wasdMouse" and
     .persistence.root == "/persistent/dosbox/{variant}" and
     (if $variant == "suite" then .variants | length == 9 else .variants[$variant] != null end)
   ' >/dev/null
@@ -53,11 +55,17 @@ images=(
   'nfs1-wasm:dev nfs'
   'simcity2000-wasm:dev simcity2000'
 )
+# Prepare the image site once. Never write into the shared web build.
+image_root="$(mktemp -d -t dosbox-site.XXXXXXXX)"
+image_site="$image_root/site"
+cp -a "$repo_dir/web/dist" "$image_site"
+rm -- "$image_site/game-adapter.js"
 for specification in "${images[@]}"; do
   image="${specification%% *}"
   variant="${specification#* }"
+  node "$repo_dir/scripts/adapter-for-image.js" "$repo_dir/web/dist/game-adapter.js" "$variant" > "$image_site/game-adapter.js"
   WASM_GAME_FRAMEWORK_IMAGE="wasm-game-framework:$required_version" \
-    "$framework_dir/scripts/build-static-image.sh" "$repo_dir/web/dist" "$image" "$variant"
+    "$framework_dir/scripts/build-static-image.sh" "$image_site" "$image" "$variant"
   [[ "$(docker run --rm --entrypoint node "$image" -p "require('/opt/wasm-game-framework/package.json').version")" == "$required_version" ]]
   [[ "$(docker run --rm --entrypoint sh "$image" -c 'printf %s "$WASM_GAME_VARIANT"')" == "$variant" ]]
   docker run --rm --entrypoint sh "$image" -c \

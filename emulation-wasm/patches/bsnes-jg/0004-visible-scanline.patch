@@ -1,0 +1,256 @@
+--- a/src/ppu.cpp
++++ b/src/ppu.cpp
+@@ -140,6 +140,38 @@
+ // No CPU access can modify Mode 7 registers inside a pixel span. BG1
+ // and EXTBG share an origin. Horizontal mosaic remains per pixel.
+ static int mode7OriginX, mode7OriginY;
++// A disabled, inactive layer in Mode 7 has no fetches or output, but
++// its tile shifts and last mosaic sample remain observable after a mode
++// change. Consume whole tiles only between two CPU synchronization points.
++void PPU::Background::discardDots(unsigned count, bool first) {
++  output.above.priority = output.below.priority = 0;
++  const unsigned size = ppu.mosaic.size;
++  const unsigned next = first ? 1u : mosaic.hcounter;
++  if(next && next <= count) {
++    const unsigned after = size == 1 ? 0 : (count - next) % size;
++    const unsigned n = count - 1 - after;
++    const unsigned pos = pixelCounter + n;
++    auto& tile = tiles[(renderingIndex + (pos >> 3)) & 127];
++    const unsigned shift = (pos < 8 ? n : pos & 7) * 2;
++    unsigned color = 0;
++    for(unsigned i = 0; i < 4; ++i) color |= (tile.data[i] >> shift & 3) << (2*i);
++    mosaic.pixel.priority = tile.priority;
++    mosaic.pixel.palette = color ? tile.palette + color : 0;
++    mosaic.pixel.paletteGroup = tile.paletteGroup;
++    mosaic.hcounter = size - after;
++  } else {
++    mosaic.hcounter -= count;
++  }
++  while(count) {
++    auto& tile = tiles[renderingIndex];
++    const unsigned n = std::min(count, 8u - pixelCounter);
++    for(auto& data : tile.data) data >>= n * 2;
++    count -= n;
++    pixelCounter = (pixelCounter + n) & 7;
++    if(!pixelCounter) renderingIndex = (renderingIndex + 1) & 127;
++  }
++}
++
+ void PPU::pixels(unsigned begin, unsigned end) {
+   const bool mode7 = io.bgMode == 7;
+   if(mode7 && end > 56) {
+@@ -163,6 +195,31 @@
+
+     mode7OriginX = (a * bg1.clip(hoffset - hcenter) & ~63) + (b * bg1.clip(voffset - vcenter) & ~63) + (b * y & ~63) + (hcenter << 8);
+     mode7OriginY = (c * bg1.clip(hoffset - hcenter) & ~63) + (d * bg1.clip(voffset - vcenter) & ~63) + (d * y & ~63) + (vcenter << 8);
++  }
++  // Treat a single active background separately for long Mode 7 spans.
++  // Unpaired edges, EXTBG, vblank line zero and active secondary outputs
++  // use the ordinary path. This is never entered mid-pixel.
++  const unsigned start = std::max(begin, 56u);
++  if(mode7 && !io.extbg && !(start & 2) && end >= start + 32 && vcounter() && mosaic.size
++      && !(bg2.io.aboveEnable | bg2.io.belowEnable | bg3.io.aboveEnable | bg3.io.belowEnable
++           | bg4.io.aboveEnable | bg4.io.belowEnable)) {
++    for(; begin < start; begin += 2) {
++      if(!(begin & 7)) cycleObjectEvaluate();
++      tickPixel();
++    }
++    const unsigned count = (end - start) >> 2;
++    if(start == 56) cycleBackgroundBegin();
++    bg2.discardDots(count, start == 56);
++    bg3.discardDots(count, start == 56);
++    bg4.discardDots(count, start == 56);
++    for(; begin + 4 <= end; begin += 4) {
++      if(begin <= 1016 && !(begin & 7)) cycleObjectEvaluate();
++      bg1.output.above.priority = bg1.output.below.priority = 0;
++      tickPixel();
++      bg1.runMode7();
++      cycleRenderPixel();
++      tickPixel();
++    }
+   }
+   for(unsigned cycle = begin; cycle < end; cycle += 2) {
+     if(cycle <= 1016 && cycle % 8 == 0) cycleObjectEvaluate();
+@@ -1131,6 +1188,9 @@
+   return n & 0x2000 ? (n | ~1023) : (n & 1023);
+ }
+
++#if defined(__EMSCRIPTEN__)
++inline __attribute__((always_inline))
++#endif
+ void PPU::Background::runMode7() {
+ #if defined(__EMSCRIPTEN__)
+   const int a = (int16_t)ppu.io.m7a;
+@@ -1165,13 +1225,30 @@
+   }
+
+   if(ppu.io.hflipMode7) x = 255 - x;
+-#if !defined(__EMSCRIPTEN__)
++#if defined(__EMSCRIPTEN__)
++  // Invisible layers still consume a mosaic dot. No output or VRAM side
++  // effects remain after advancing that counter.
++  if(!(io.aboveEnable | io.belowEnable)) return;
++
++  // Keep the unsigned 8-bit fraction until address extraction. Bits 11..17
++  // select a tile, 8..10 select a texel. High bits include negative wrap.
++  const unsigned fx = originX + a * x;
++  const unsigned fy = originY + c * x;
++  const unsigned tileAddress = ((fy >> 4) & 0x3f80) | ((fx >> 11) & 0x7f);
++  const unsigned paletteAddress = ((fy >> 5) & 0x38) | ((fx >> 8) & 7);
++  // Only repeat modes 2 and 3 need edge treatment. Outside the map,
++  // mode 2 leaves the prior output untouched and mode 3 reads tile zero.
++  unsigned tile = 0;
++  if((ppu.io.repeatMode7 & ~1u) != 2 || (fx | fy) < (1024u << 8)) {
++    tile = ppu.vram[tileAddress] & 255;
++  } else if(ppu.io.repeatMode7 == 2) return;
++  uint8_t palette = ppu.vram[tile << 6 | paletteAddress] >> 8;
++#else
+   if(ppu.io.vflipMode7) y = 255 - y;
+
+   int originX = (a * clip(hoffset - hcenter) & ~63) + (b * clip(voffset - vcenter) & ~63) + (b * y & ~63) + (hcenter << 8);
+   int originY = (c * clip(hoffset - hcenter) & ~63) + (d * clip(voffset - vcenter) & ~63) + (d * y & ~63) + (vcenter << 8);
+
+-#endif
+   int pixelX = (originX + a * x) >> 8;
+   int pixelY = (originY + c * x) >> 8;
+   unsigned paletteAddress = ((pixelY & 0x07) << 3) | (pixelX & 0x07);
+@@ -1184,6 +1261,7 @@
+
+   uint8_t tile = ppu.io.repeatMode7 == 3 && outOfBounds ? 0 : ppu.vram[tileAddress] >> 0;
+   uint8_t palette = ppu.io.repeatMode7 == 2 && outOfBounds ? 0 : ppu.vram[tile << 6 | paletteAddress] >> 8;
++#endif
+
+   unsigned priority = 0;
+   if(id == ID::BG1) {
+@@ -1531,6 +1609,30 @@
+   io.rangeOver = 0;
+ }
+
++#if defined(__EMSCRIPTEN__)
++// The display bank of 34 tiles is immutable for this scanline. Decode
++// each eight-pixel span once, preserving the last opaque tile at each x.
++// Registers (including dynamic priority mapping) remain live at the dot.
++// This derived scratch belongs to the single PPU, never to a save state.
++static uint16_t objectRow[256];
++void PPU::Object::expandTiles() {
++  std::memset(objectRow, 0, sizeof objectRow);
++  for(const auto& tile : t.tile[!t.active]) {
++    if(!tile.valid) break;
++    if(!tile.data) continue;
++    const int left = signextend<int16_t,9>(tile.x);
++    for(int px = 0; px < 8; ++px) {
++      const unsigned x = left + px;
++      if(x >= 256) continue;
++      const unsigned bits = tile.data >> (tile.hflip ? px : 7 - px);
++      const unsigned color = (bits & 1) | (bits >> 7 & 2)
++                           | (bits >> 14 & 4) | (bits >> 21 & 8);
++      if(color) objectRow[x] = 0x8000 | (tile.priority << 8) | uint8_t(tile.palette + color);
++    }
++  }
++}
++#endif
++
+ void PPU::Object::scanline() {
+   latch.firstSprite = io.firstSprite;
+
+@@ -1540,6 +1642,9 @@
+   t.tileCount = 0;
+
+   t.active = !t.active;
++#if defined(__EMSCRIPTEN__)
++  expandTiles();
++#endif
+   auto oamItem = t.item[t.active];
+   auto oamTile = t.tile[t.active];
+
+@@ -1577,6 +1682,20 @@
+   output.above.priority = 0;
+   output.below.priority = 0;
+
++#if defined(__EMSCRIPTEN__)
++  const unsigned x = t.x++;
++  const uint16_t pixel = x < 256 ? objectRow[x] : 0;
++  if(!pixel) return;
++  const unsigned priority = io.priority[pixel >> 8 & 3];
++  if(io.aboveEnable) {
++    output.above.palette = uint8_t(pixel);
++    output.above.priority = priority;
++  }
++  if(io.belowEnable) {
++    output.below.palette = uint8_t(pixel);
++    output.below.priority = priority;
++  }
++#else
+   auto oamTile = t.tile[!t.active];
+   unsigned x = t.x++;
+
+@@ -1605,6 +1724,7 @@
+       }
+     }
+   }
++#endif
+ }
+
+ void PPU::Object::fetch() {
+@@ -2216,6 +2336,9 @@
+
+   s.integer(output.below.priority);
+   s.integer(output.below.palette);
++#if defined(__EMSCRIPTEN__)
++  if(s.mode() == serializer::Load) expandTiles();
++#endif
+ }
+
+ void PPU::Window::serialize(serializer& s) {
+--- a/src/ppu.hpp
++++ b/src/ppu.hpp
+@@ -274,6 +274,9 @@
+
+     inline int clip(int);
+     void runMode7();
++#if defined(__EMSCRIPTEN__)
++    void discardDots(unsigned count, bool first);
++#endif
+
+     void serialize(serializer&);
+
+@@ -361,6 +364,9 @@
+   };
+
+   struct Object {
++#if defined(__EMSCRIPTEN__)
++    void expandTiles();
++#endif
+     inline void addressReset();
+     inline void setFirstSprite();
+     void frame();
+--- a/src/cpu.cpp
++++ b/src/cpu.cpp
+@@ -262,6 +262,19 @@
+ }
+
+ uint8_t CPU::read(unsigned address) {
++#if defined(__EMSCRIPTEN__)
++  // Select the pre-read delay before DMA, which may itself access the bus.
++  const unsigned clocks = address & 0x408000
++    ? ((address & 0x800000) && io.fastROM ? 6 : 8)
++    : ((address + 0x6000) & 0x4000) ? 8
++    : ((address - 0x4000) & 0x7e00) ? 6 : 12;
++  status.clockCount = clocks;
++  if(status.dmaPending || status.hdmaPending) dmaEdge();
++  r.mar = address;
++  if(clocks == 8) step<4,1>();
++  else if(clocks == 6) step<2,1>();
++  else step<8,1>();
++#else
+   if(address & 0x408000) {
+     if(address & 0x800000 && io.fastROM) {
+       status.clockCount = 6;
+@@ -290,6 +303,7 @@
+     r.mar = address;
+     step<8,1>();
+   }
++#endif
+
+   status.irqLock = 0;
+   uint8_t data = bus.read(address, r.mdr);

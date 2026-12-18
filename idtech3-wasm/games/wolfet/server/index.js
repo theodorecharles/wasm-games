@@ -29,7 +29,8 @@ if (process.env.WASM_GAME_PASSWORD && !process.env.WASM_GAME_SESSION_SECRET) {
 }
 const { createPasswordGate } = require(path.join(FRAMEWORK_RUNTIME_ROOT, 'password-auth.js'));
 const { normalizeBasePath, publicPath, publicDocument } = require(path.join(FRAMEWORK_RUNTIME_ROOT, 'public-path.js'));
-const { createPwaManifest, createServiceWorkerSource } = require(path.join(FRAMEWORK_RUNTIME_ROOT, 'pwa.js'));
+const { createPwaManifest, createServiceWorkerSource, createSiteServiceWorkerSource } =
+  require(path.join(FRAMEWORK_RUNTIME_ROOT, 'pwa.js'));
 const BASE_PATH = normalizeBasePath(process.env.WASM_GAME_BASE_PATH);
 const FRAMEWORK_VERSION = require('../framework-lock.json').version;
 const GAME_CONFIG = require('../web/wasm-game.json');
@@ -58,6 +59,7 @@ const GAME_ASSET_DEFS = [
   { parent: '/legacy', name: 'etjs.pk3', hash: dedicated.ETJS_PAK_HASH }
 ];
 let RUNTIME_LIFECYCLE = null;
+let gameProxy = null;
 const PASSWORD_GATE = createPasswordGate();
 
 const MIME = {
@@ -118,7 +120,7 @@ function sendBody(req, res, body, type, extraHeaders) {
 
 function sendDocument(req, res) {
   sendBody(req, res, publicDocument(fs.readFileSync(FRAMEWORK_DOCUMENT, 'utf8'), BASE_PATH),
-    'text/html; charset=utf-8');
+    'text/html; charset=utf-8', { 'cache-control': 'no-cache' });
 }
 
 function assetFilePath(asset) {
@@ -204,7 +206,7 @@ function streamFile(res, filePath, options) {
   stream.pipe(res);
 }
 
-function serveStatic(req, res) {
+async function serveStatic(req, res) {
   const urlPath = requestPath(req);
 
   if (urlPath === '/data' || urlPath.startsWith('/data/') ||
@@ -238,7 +240,13 @@ function serveStatic(req, res) {
   }
 
   if (urlPath === '/service-worker.js' && (req.method === 'GET' || req.method === 'HEAD')) {
-    sendBody(req, res, createServiceWorkerSource({ version: FRAMEWORK_VERSION, basePath: BASE_PATH }),
+    // Keep the pinned 0.9.6 package usable while newer framework builds hash
+    // the exact public document, adapter, manifest and shell on each check.
+    const options = { version: FRAMEWORK_VERSION, basePath: BASE_PATH };
+    const worker = typeof createSiteServiceWorkerSource === 'function'
+      ? await createSiteServiceWorkerSource({ ...options, siteRoot: WEB_ROOT, shellRoot: FRAMEWORK_ROOT, variant: 'wolfet' })
+      : createServiceWorkerSource(options);
+    sendBody(req, res, worker,
       'text/javascript; charset=utf-8', { 'service-worker-allowed': BASE_PATH });
     return;
   }
@@ -368,7 +376,7 @@ function serveStatic(req, res) {
       res.end(JSON.stringify({ ok: false, error: 'dedicated server lifecycle is unavailable' }));
       return;
     }
-    RUNTIME_LIFECYCLE.wake('browser Play button').then((status) => {
+    RUNTIME_LIFECYCLE.wake('browser Play or Join').then((status) => {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       res.end(JSON.stringify(Object.assign({ ok: true }, status)));
     }).catch((err) => {
@@ -482,7 +490,9 @@ function serveStatic(req, res) {
     }
     const filePath = safeJoin(entry.root, rel);
     if (filePath && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
-      sendFile(req, res, filePath);
+      const publicShell = entry.root === FRAMEWORK_ROOT ||
+        (urlPath === '/game-adapter.js' && !PASSWORD_GATE.required);
+      sendFile(req, res, filePath, publicShell ? { 'cache-control': 'no-cache' } : undefined);
       return;
     }
   }
@@ -512,7 +522,7 @@ function startHttp(port) {
       const url = new URL(req.url, 'http://localhost');
       if (await PASSWORD_GATE.handle(req, res, url)) return;
       if (passwordProtectedPath(pathname) && !PASSWORD_GATE.require(req, res)) return;
-      serveStatic(req, res);
+      await serveStatic(req, res);
     } catch (error) {
       if (!res.headersSent) {
         res.writeHead(error.statusCode || 500, {
@@ -525,7 +535,7 @@ function startHttp(port) {
       }
     }
   });
-  attachWsProxy(server, {
+  gameProxy = attachWsProxy(server, {
     destHost: '127.0.0.1',
     destPort: DED_PORT,
     path: '/ws',
@@ -533,9 +543,7 @@ function startHttp(port) {
     banStore: BAN_STORE,
     clientAddress: (req) => connectionAddress(req, process.env.ETJS_TRUST_PROXY === '1'),
     authorizeUpgrade: (req) => PASSWORD_GATE.authenticated(req),
-    ensureDedicated: RUNTIME_LIFECYCLE
-      ? (reason) => RUNTIME_LIFECYCLE.wake(reason)
-      : null
+    canRelay: () => !RUNTIME_LIFECYCLE || RUNTIME_LIFECYCLE.status().state === 'running'
   });
   return new Promise((resolve) => {
     server.listen(typeof port === 'number' ? port : HTTP_PORT, '0.0.0.0', () => {
@@ -672,6 +680,7 @@ async function main() {
         return { map: st.map || startMap };
       },
       stop: async () => {
+        if (gameProxy) gameProxy.closeAll();
         stopSupervisor();
         dedicated.stopDedicated();
         await dedicated.waitForDedicatedStopped(15000);

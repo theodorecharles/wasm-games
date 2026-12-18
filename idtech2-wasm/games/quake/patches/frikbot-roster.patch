@@ -1,0 +1,18 @@
+--- a/host.c
++++ b/host.c
+@@ -22,4 +22,6 @@
+ #include "quakedef.h"
+ #include "r_local.h"
++#define IDTECH2_NETQUAKE
++#include "native-roster.h"
+ 
+ /*
+@@ -747,5 +749,8 @@
+ 	
+ 	if (sv.active)
++	{
+ 		Host_ServerFrame ();
++		ID2_ReportRoster ();
++	}
+ 
+ //-------------------

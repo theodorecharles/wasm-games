@@ -24,12 +24,25 @@ list(FILTER COD2_CLIENT_SOURCES EXCLUDE REGEX "/PC/zlib/(inflate|infblock|infcod
 list(FILTER COD2_CLIENT_SOURCES EXCLUDE REGEX "/(data|import_pointers|literals)\\.c$")
 list(FILTER COD2_CLIENT_SOURCES EXCLUDE REGEX "/stubs/cpp_trampoline\\.c$")
 
+list(FILTER COD2_CLIENT_SOURCES EXCLUDE REGEX "/stubs/zlib_alloc\\.c$")
+# Carbon events, Finder paths, Resource Manager and window construction
+# are unreachable in the SDL browser client.
+list(FILTER COD2_CLIENT_SOURCES EXCLUDE REGEX "/Mac/Tools/Mac(AppleEvents|Builder|Folders|Resources|Strings|Tools)\\.c$")
+# The reconstructed import of jpeg_memory_src is a data slot. Route the
+# actual decoder call to a source manager built against the bundled JPEG 6b.
+set_source_files_properties("${COD2_SRC}/PC/gfx_d3d/r_jpeg.c" PROPERTIES
+  COMPILE_DEFINITIONS "jpeg_memory_src=cod2_jpeg_memory_src")
+
 list(APPEND COD2_CLIENT_SOURCES
+  "${COD2_SRC}/unix/linux_input.c"
+  "${COD2_SRC}/unix/linux_net.c"
   "${COD2_SRC}/blobs/bss.c"
   "${COD2_ROOT}/build/native_gen/data32.c"
   "${COD2_ROOT}/build/native_gen/literals32.c"
-  "${COD2_ROOT}/build/native_gen/import_pointers_native.c"
+  "${CMAKE_CURRENT_LIST_DIR}/web_jpeg.c"
   "${CMAKE_CURRENT_LIST_DIR}/web_main.c"
+  "${CMAKE_CURRENT_LIST_DIR}/web_platform.c"
+  "${CMAKE_CURRENT_LIST_DIR}/web_audio.c"
   "${CMAKE_CURRENT_LIST_DIR}/web_gl_compat.c")
 
 add_library(cod2_client_objects OBJECT ${COD2_CLIENT_SOURCES})
@@ -42,6 +55,7 @@ target_compile_definitions(cod2_client_objects PRIVATE
   COD2_FEATURE_SPLITSCREEN=0
   SDL_DISABLE_IMMINTRIN_H=1)
 target_include_directories(cod2_client_objects PRIVATE
+  "${CMAKE_CURRENT_LIST_DIR}/../.."
   "${COD2_ROOT}"
   "${COD2_SRC}"
   "${COD2_SRC}/headers"
@@ -54,31 +68,75 @@ target_compile_options(cod2_client_objects PRIVATE
   -Wno-int-conversion -Wno-return-type -Wno-deprecated-non-prototype
   -Wno-duplicate-decl-specifier -Wno-ignored-attributes)
 
-# Keep the real link available as an explicit diagnostic target. It is not part
-# of ALL because the reconstruction's native generated data model currently
-# relies on function/data aliases which wasm-ld cannot represent. Compiling the
-# object graph remains useful evidence and prevents a checksum probe from being
-# mistaken for an engine build.
-add_executable(cod2_client EXCLUDE_FROM_ALL $<TARGET_OBJECTS:cod2_client_objects>)
-target_link_options(cod2_client PRIVATE
+# The native import table uses machine addresses for both globals and code.
+# In Wasm each address is a data offset or a function-table entry.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+find_program(COD2_NM NAMES emnm llvm-nm REQUIRED NO_CMAKE_FIND_ROOT_PATH)
+set(import_generator "${CMAKE_CURRENT_LIST_DIR}/../../scripts/wasm-imports.py")
+set(native_imports "${COD2_ROOT}/build/native_gen/import_pointers_native.c")
+set(object_list "${CMAKE_CURRENT_BINARY_DIR}/import-objects-$<CONFIG>.txt")
+set(wasm_imports "${CMAKE_CURRENT_BINARY_DIR}/import-pointers-$<CONFIG>.c")
+file(GENERATE OUTPUT "${object_list}" CONTENT "$<JOIN:$<TARGET_OBJECTS:cod2_client_objects>,\n>\n")
+add_custom_command(OUTPUT "${wasm_imports}"
+  COMMAND "${Python3_EXECUTABLE}" "${import_generator}" "${COD2_NM}"
+          "${object_list}" "${native_imports}" "${wasm_imports}"
+  DEPENDS cod2_client_objects $<TARGET_OBJECTS:cod2_client_objects> "${import_generator}" "${native_imports}"
+  VERBATIM)
+add_library(cod2_wasm_imports OBJECT "${wasm_imports}")
+target_include_directories(cod2_wasm_imports PRIVATE "${COD2_SRC}" "${COD2_SRC}/headers")
+
+# The diagnostic package and the development client are separate artifacts.
+# Desktop state, ARB programs and client arrays must share the same GL4ES
+# translator. Emscripten's legacy GL emulation cannot run ARB programs.
+set(COD2_GL4ES_LIBRARY "" CACHE FILEPATH "Pinned WebAssembly GL4ES static archive")
+set(client_objects $<TARGET_OBJECTS:cod2_client_objects> $<TARGET_OBJECTS:cod2_wasm_imports>)
+add_executable(cod2_client EXCLUDE_FROM_ALL ${client_objects})
+add_executable(cod2_client_probe EXCLUDE_FROM_ALL client_probe.c ${client_objects})
+target_include_directories(cod2_client_probe PRIVATE "${COD2_SRC}" "${COD2_SRC}/headers")
+if(COD2_GL4ES_LIBRARY)
+  target_link_libraries(cod2_client PRIVATE "${COD2_GL4ES_LIBRARY}")
+  target_link_libraries(cod2_client_probe PRIVATE "${COD2_GL4ES_LIBRARY}")
+endif()
+set(client_link_options
+  "-Wl,--fatal-warnings"
   "SHELL:-s USE_SDL=2"
   "SHELL:-s USE_ZLIB=1"
   "SHELL:-s USE_WEBGL2=1"
   "SHELL:-s MIN_WEBGL_VERSION=2"
   "SHELL:-s MAX_WEBGL_VERSION=2"
-  "SHELL:-s LEGACY_GL_EMULATION=1"
+  "SHELL:-s FULL_ES2=1"
+  # The largest unsigned-short world index can span 65536 interleaved
+  # vertices at 64 bytes each. ES2 allocates its ring buffers on demand.
+  "SHELL:-s GL_MAX_TEMP_BUFFER_SIZE=4194304"
   "SHELL:-s ALLOW_MEMORY_GROWTH=1"
   "SHELL:-s INITIAL_MEMORY=536870912"
   "SHELL:-s MAXIMUM_MEMORY=4294967296"
   "SHELL:-s EXIT_RUNTIME=0"
   "SHELL:-s ASSERTIONS=1"
-  "SHELL:-s ENVIRONMENT=web"
   "SHELL:-s STACK_SIZE=8388608")
+# The 28 retail archives total 3.69 GB. A worker can mount owner File
+# objects with framework.mountOwnerFiles under /main before calling main.
+target_link_options(cod2_client PRIVATE ${client_link_options}
+  -g2
+  "-sENVIRONMENT=web,worker" "-sMODULARIZE=1" "-sEXPORT_NAME=createCod2Client"
+  "-sEXPORTED_RUNTIME_METHODS=FS,callMain" -lworkerfs.js -lidbfs.js
+  "SHELL:--pre-js ${CMAKE_CURRENT_LIST_DIR}/web-platform.js")
+option(COD2_WASM_CHECK_HEAP "Trace invalid accesses in private browser diagnostics" OFF)
+if(COD2_WASM_CHECK_HEAP)
+  # Wasm permits unaligned accesses in ZIP and image metadata.
+  target_link_options(cod2_client PRIVATE "-sSAFE_HEAP=2")
+endif()
+set_property(TARGET cod2_client APPEND PROPERTY LINK_DEPENDS
+  "${CMAKE_CURRENT_LIST_DIR}/web-platform.js")
+target_link_options(cod2_client_probe PRIVATE ${client_link_options}
+  -O0 -g2 "-sENVIRONMENT=node" "-sMODULARIZE=1" "-sEXPORTED_RUNTIME_METHODS=FS,NODEFS" -lnodefs.js)
+set_target_properties(cod2_client_probe PROPERTIES
+  SUFFIX ".js" LINKER_LANGUAGE CXX RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/client")
 set_target_properties(cod2_client PROPERTIES
   OUTPUT_NAME "cod2"
   SUFFIX ".js"
   LINKER_LANGUAGE CXX
-  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/site")
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/client")
 
 add_executable(cod2_core_probe
   "${CMAKE_CURRENT_LIST_DIR}/core_probe.c"

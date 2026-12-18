@@ -13,6 +13,15 @@
     "licenseFilePresent": false,
     "use": "Local technical checkpoint only; no inherited browser target or WebAssembly artifact is used."
   },
+  "rendererDependency": {
+    "name": "GL4ES",
+    "sourceLock": "../idtech3-wasm/sources.lock.json",
+    "sourceKey": "rtcwGl4es",
+    "commit": "535c4b21a18a38fe96b7dbe97add39ae04cdb0ac",
+    "patch": "../idtech3-wasm/patches/gl4es/0001-Skip-parameters-for-unbound-WebGL-textures.patch",
+    "patchSha256": "d0c6dde41503c86fb832adca1e6083cebbb039702471a1f29e4b957891c6d1e8",
+    "use": "Private development client only. The public diagnostic package contains no GL4ES archive or client binary."
+  },
   "auditedAlternative": {
     "upstream": "https://github.com/xtnded/cod2.git",
     "commit": "8eccf06c80423f099fb01745529bee6bb43cc84a",

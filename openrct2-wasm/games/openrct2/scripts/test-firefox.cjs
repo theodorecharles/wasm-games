@@ -35,7 +35,7 @@ const recentConsole = [];
   await page.locator('#play').waitFor({ state: 'visible', timeout: 30000 });
   assert.equal(await page.locator('#play').isEnabled(), true, 'Play must be enabled for the provisioned volume.');
   assert.equal(await page.locator('#media-library').isVisible(), false, 'Ready media controls must be absent from the launch card.');
-  assert.equal(await page.locator('#controller-row').isVisible(), false, 'Controller UI must stay hidden for non-emulator projects.');
+  assert.equal(await page.locator('#controller-row').isVisible(), true, 'Controller selection must be available.');
   assert.equal(await page.title(), 'OpenRCT2');
   const manifest = await page.locator('link[rel="manifest"]').getAttribute('href');
   assert.match(manifest, /^\/app\.webmanifest(?:\?variant=openrct2)?$/);
@@ -133,7 +133,7 @@ const recentConsole = [];
 
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.locator('#play').waitFor({ state: 'visible', timeout: 30000 });
-  assert.equal(await page.locator('#controller-row').isVisible(), false, 'Controller UI must remain hidden after reload.');
+  assert.equal(await page.locator('#controller-row').isVisible(), true, 'Controller selection must survive reload.');
   await page.locator('#play').click();
   await page.waitForFunction(() => document.documentElement.dataset.openrct2State === 'menu', null, { timeout: runtimeTimeoutMs });
   await page.waitForFunction(() => Number(document.documentElement.dataset.openrct2ConfigBytes || 0) > 0, null, { timeout: 30000 });

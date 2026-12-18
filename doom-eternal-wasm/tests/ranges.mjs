@@ -138,3 +138,13 @@ test('reject incorrect, compressed, short and oversized ranges', async () => {
   }
   await assert.rejects(readRange('/part', big, 0, MAX_REPLY, new Uint8Array(4)), RangeError);
 });
+
+test('a backward read preserves its cached suffix when the cache is full', () => {
+  const {check, requests} = source(3 * PAGE);
+  check(0, PAGE, 2 * PAGE);
+  check(1, 0, 1);
+  check(0, 0, PAGE * 3);
+  assert.deepEqual(requests, [[0, PAGE, 3 * PAGE - 1], [1, 0, PAGE - 1], [0, 0, PAGE - 1]]);
+  check(1, 0, 1);
+  assert.equal(requests.length, 4);
+});

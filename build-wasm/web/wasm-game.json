@@ -47,8 +47,11 @@
       "syncBackbuffer": false,
       "graphics": true,
       "advanced": true,
-      "fps": false,
-      "dynamicQuality": false,
+      "fps": true,
+      "fpsTargets": [30, 60, 90, 120, 144],
+      "defaultFps": 60,
+      "dynamicQuality": true,
+      "defaultDynamicQuality": false,
       "profiles": [
         { "value": "classic", "label": "Classic — 800×600 software renderer" },
         { "value": "modernized", "label": "Modernized — 1280×720 OpenGL renderer" }
@@ -61,7 +64,7 @@
         "requestDurability": true
       },
       "controller": {
-        "mode": "disabled"
+        "mode": "wasdMouse"
       },
       "provisioningText": "Select the required files from a One Unit Whole Blood folder. Optional Cryptic Passage, movies, demos, and OGG tracks are accepted when selected together and cached in this browser.",
       "theme": {
@@ -102,8 +105,11 @@
       "syncBackbuffer": false,
       "graphics": true,
       "advanced": true,
-      "fps": false,
-      "dynamicQuality": false,
+      "fps": true,
+      "fpsTargets": [30, 60, 90, 120, 144],
+      "defaultFps": 60,
+      "dynamicQuality": true,
+      "defaultDynamicQuality": false,
       "profiles": [
         { "value": "classic", "label": "Classic — 800×600 software renderer" },
         { "value": "modernized", "label": "Modernized — 1280×720 OpenGL renderer" }
@@ -116,7 +122,7 @@
         "requestDurability": true
       },
       "controller": {
-        "mode": "disabled"
+        "mode": "wasdMouse"
       },
       "provisioningText": "Select DUKE3D.GRP from the 1.3d game folder. DUKE.RTS is optional. Matching files are cached in this browser after exact validation.",
       "theme": {

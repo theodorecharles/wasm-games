@@ -1,0 +1,28 @@
+diff --git a/Source/gs/GSHandler.cpp b/Source/gs/GSHandler.cpp
+--- a/Source/gs/GSHandler.cpp
++++ b/Source/gs/GSHandler.cpp
+@@ -256,7 +256,13 @@
+ 
+ void CGSHandler::SaveState(Framework::CZipArchiveWriter& archive)
+ {
++	// In a browser VM the main loop drains GS work while state requests
++	// run on the VM thread. Wait for pending writes before taking a snapshot.
++#ifdef __EMSCRIPTEN__
++	SendGSCall([&]() { SyncMemoryCache(); }, true, true);
++#else
+ 	SendGSCall([&]() { SyncMemoryCache(); }, true);
++#endif
+ 
+ 	archive.InsertFile(std::make_unique<CMemoryStateFile>(STATE_RAM, GetRam(), RAMSIZE));
+ 	archive.InsertFile(std::make_unique<CMemoryStateFile>(STATE_REGS, m_nReg, sizeof(uint64) * CGSHandler::REGISTER_MAX));
+@@ -285,6 +291,10 @@
+ 
+ void CGSHandler::LoadState(Framework::CZipArchiveReader& archive)
+ {
++#ifdef __EMSCRIPTEN__
++	// Finish drawing the previous frame before replacing GS RAM.
++	SendGSCall([]() {}, true, true);
++#endif
+ 	archive.BeginReadFile(STATE_RAM)->Read(GetRam(), RAMSIZE);
+ 	archive.BeginReadFile(STATE_REGS)->Read(m_nReg, sizeof(uint64) * CGSHandler::REGISTER_MAX);
+ 	archive.BeginReadFile(STATE_TRXCTX)->Read(&m_trxCtx, sizeof(TRXCONTEXT));

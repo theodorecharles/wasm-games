@@ -1,0 +1,67 @@
+--- a/src/sv_main.cpp
++++ b/src/sv_main.cpp
+@@ -52,6 +52,9 @@
+ #include <iterator>
+ #include <cmath>
+ #include <stdarg.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
+ #include <time.h>
+ 
+ #include "networkheaders.h"
+@@ -698,6 +701,35 @@
+ 	return newTics - previousTics;
+ }
+ 
++#if defined(SERVER_ONLY) && defined(__linux__)
++// Keep the supervisor informed of admitted slots, including spectators and
++// players re-authenticating after map changes. Never count pending joins.
++static void SERVER_ReportAdmission( void )
++{
++	static const char *fd = getenv( "IDTECH1_ADMISSION_FD" );
++	static const bool enabled = fd && strcmp( fd, "3" ) == 0;
++	static int lastHumans = -1, lastBots = -1;
++	if ( !enabled )
++		return;
++
++	int humans = 0, bots = 0;
++	for ( unsigned int i = 0; i < MAXPLAYERS; ++i )
++	{
++		if ( !playeringame[i] )
++			continue;
++		if ( players[i].bIsBot )
++			++bots;
++		else if ( g_aClients[i].State == CLS_SPAWNED || g_aClients[i].State == CLS_SPAWNED_BUT_NEEDS_AUTHENTICATION )
++			++humans;
++	}
++	if ( ( humans != lastHumans || bots != lastBots ) && dprintf( 3, "%d %d\n", humans, bots ) > 0 )
++	{
++		lastHumans = humans;
++		lastBots = bots;
++	}
++}
++#endif
++
+ //*****************************************************************************
+ //
+ void SERVER_Tick( void )
+@@ -902,6 +934,9 @@
+ 			SERVERCONSOLE_UpdateStatistics( );
+ 		}
+ 
++#if defined(SERVER_ONLY) && defined(__linux__)
++		SERVER_ReportAdmission();
++#endif
+ 		//DObject::EndFrame ();
+ 	}
+ /*
+@@ -4771,7 +4806,7 @@
+ 			else if ( maxDecimals <= 0 )
+ 				result.Format( "%f", value );
+ 			else
+-				result.Format( "%.*f", value );
++				result.Format( "%.*f", maxDecimals, value );
+ 
+ 			break;
+ 		}

@@ -114,3 +114,34 @@ test('PS2 bundle is structurally accepted but deployment cache remains separatel
   assert.equal(result.accepted, true);
   assert.equal(result.primary, 'game.iso');
 });
+
+test('CUE policy rejects mismatched track declarations and maps DOS spelling in a mounted copy', async () => {
+  const cue = line => bundleFile(new TextEncoder().encode(line), 'disc/game.cue');
+  const track = bundleFile(new Uint8Array(2352), 'disc/audio/TRACK.BIN');
+  const validate = text => validateConsoleMediaBundle(bundle([cue(text),track],'ps1'));
+  const accepted = await validate('FILE "Audio\\track.bin" BINARY\nTRACK 01 MODE2/2352\n');
+  assert.equal(accepted.accepted, true);
+  assert.equal(accepted.metadata.normalizeCue, true);
+  const file = 'FILE "audio/TRACK.BIN" BINARY\n';
+  for (const bad of ['AIFF','MOTOROLA','MP3','WAVE','UNKNOWN']) {
+    assert.match((await validate(file.replace('BINARY',bad)+'TRACK 01 MODE2/2352')).error, /BINARY/);
+  }
+  assert.match((await validate(file + 'TRACK 01 MODE1/2048')).error, /sector size/);
+  assert.match((await validate(file + 'TRACK 00 MODE2/2352')).error, /invalid TRACK/);
+  assert.match((await validate(file + 'TRACK 01 MODE9/2352')).error, /invalid TRACK/);
+  assert.match((await validate(file + 'TRACK 01 MODE2/2352\nFILE "extra.bin" BINARY')).error, /every FILE/);
+  assert.match((await validate(file + 'TRACK 01 MODE2/2352\nFILE "unknown.bin" UNKNOWN')).error, /BINARY/);
+  assert.equal((await validate(file + 'TRACK 01 MODE2/2352\nTRACK 02 AUDIO')).accepted, true);
+});
+
+test('PS2 upload policy agrees with native sector geometry before mount', async () => {
+  const iso = new Uint8Array(18 * 2048);
+  iso.set([1, 0x43, 0x44, 0x30, 0x30, 0x31, 1], 16 * 2048);
+  const validate = bytes => validateConsoleMediaBundle(bundle([bundleFile(bytes,'disc.iso')],'ps2'));
+  for (const size of [16*2048+7,17*2048-1,17*2048+1]) {
+    assert.match((await validate(iso.subarray(0, size))).error, /complete 2048-byte sectors/);
+  }
+  assert.equal((await validate(iso)).accepted, true);
+  iso[16*2048+6] = 0;
+  assert.match((await validate(iso)).error, /descriptor/);
+});

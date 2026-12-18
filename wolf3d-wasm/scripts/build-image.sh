@@ -2,6 +2,7 @@
 set -euo pipefail
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+dist_dir="${WOLF4SDL_DIST_DIR:-$repo_dir/.work/dist}"
 framework_dir="${WASM_FRAMEWORK_DIR:-/home/ted/Development/wasm-game-framework}"
 image="${1:-wolf3d-wasm:dev}"
 variant="${2:-wolf3d}"
@@ -17,6 +18,6 @@ if [[ -z "${WASM_GAME_FRAMEWORK_IMAGE:-}" ]]; then
     "$framework_dir/scripts/build-base-image.sh" "$WASM_GAME_FRAMEWORK_IMAGE"
     export WASM_GAME_FRAMEWORK_IMAGE
 fi
-"$framework_dir/scripts/build-static-image.sh" "$repo_dir/.work/dist" "$image" "$variant"
+"$framework_dir/scripts/build-static-image.sh" "$dist_dir" "$image" "$variant"
 node "$repo_dir/scripts/test-image-package.mjs" "$image" "$variant"
 "$repo_dir/scripts/test-http.sh" "$image" "$variant"

@@ -17,11 +17,12 @@
 cmake_minimum_required(VERSION 3.16)
 project(lithtech_portable C CXX)
 
-set(LT "${CMAKE_CURRENT_SOURCE_DIR}/../vendor/lithtech")
+set(LT "${CMAKE_CURRENT_SOURCE_DIR}/../vendor/lithtech" CACHE PATH "Pinned, patched LithTech source checkout")
 
 if(NOT EXISTS "${LT}/libs/zlib/zlib.h")
   message(FATAL_ERROR "vendor/lithtech not found at ${LT}")
 endif()
+include_directories("${LT}")
 
 set(CMAKE_C_STANDARD 90)
 set(CMAKE_C_STANDARD_REQUIRED OFF)
@@ -31,6 +32,12 @@ set(CMAKE_C_EXTENSIONS ON)
 set(CMAKE_CXX_STANDARD 98)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS ON)
+
+if(EMSCRIPTEN)
+  set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+  add_compile_options("-sUSE_SDL=2" "-sUSE_FREETYPE=1")
+  add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-Wno-address-of-temporary>")
+endif()
 
 add_compile_definitions(
   _LINUX
@@ -209,6 +216,7 @@ target_compile_options(RegMgr PRIVATE ${LT_CXX_FLAGS})
 # ButeMgr
 # ---------------------------------------------------------------------------
 add_library(ButeMgr STATIC
+  ${CMAKE_CURRENT_SOURCE_DIR}/compat/profile_ini.cpp
   ${LT}/libs/ButeMgr/arange.cpp
   ${LT}/libs/ButeMgr/avector.cpp
   ${LT}/libs/ButeMgr/butemgr.cpp
@@ -229,6 +237,7 @@ target_compile_options(ButeMgr PRIVATE ${LT_CXX_FLAGS})
 # nolf2_boot — official CRezMgr + retail splash.pcx via SDL
 # ---------------------------------------------------------------------------
 set(SDL2_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/sdl2")
+if(NOT EMSCRIPTEN)
 add_executable(nolf2_boot boot/nolf2_boot.cpp)
 target_include_directories(nolf2_boot PRIVATE
   ${LT_SHIMS}
@@ -254,6 +263,7 @@ set_target_properties(nolf2_boot PROPERTIES
   CXX_STANDARD_REQUIRED OFF
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../build-port"
 )
+endif()
 
 # ---------------------------------------------------------------------------
 # nolf2_object — NOLF2 ObjectDLL (ObjectShared + TO2 + Shared) as a static lib
@@ -323,6 +333,11 @@ foreach(_line IN LISTS _nolf2_obj_lines)
   endif()
 endforeach()
 list(APPEND NOLF2_OBJECT_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/iserverdir_titan_stub.cpp")
+if(EMSCRIPTEN)
+  # Each dynamically loaded game module owns its interface registry. The bind
+  # manager merges it through SetMasterDatabase after dlopen, as on native builds.
+  list(APPEND NOLF2_OBJECT_SOURCES "${LT}/sdk/inc/ltmodule.cpp")
+endif()
 
 add_library(nolf2_object STATIC ${NOLF2_OBJECT_SOURCES})
 set_target_properties(nolf2_object PROPERTIES OUTPUT_NAME nolf2_object)
@@ -515,6 +530,9 @@ endforeach()
 list(APPEND NOLF2_CSHELL_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/iserverdir_titan_stub.cpp")
 
 add_library(nolf2_cshell STATIC ${NOLF2_CSHELL_SOURCES})
+if(EMSCRIPTEN)
+  target_sources(nolf2_cshell PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/engine/browser_state.cpp")
+endif()
 set_target_properties(nolf2_cshell PROPERTIES OUTPUT_NAME nolf2_cshell)
 target_include_directories(nolf2_cshell PRIVATE
   ${NOLF2_CSHELL_SHIMS}
@@ -583,3 +601,17 @@ if(TARGET nolf2_engine)
   )
 endif()
 
+# Keep the original ObjectDLL boundary: its Shared/ globals and functions are
+# distinct from the ClientShell copies linked into the host.
+if(EMSCRIPTEN)
+  add_executable(nolf2_server_module engine/server_module.cpp)
+  target_link_libraries(nolf2_server_module PRIVATE
+    -Wl,--whole-archive nolf2_object -Wl,--no-whole-archive)
+  target_link_options(nolf2_server_module PRIVATE
+    "-sSIDE_MODULE=1" "-Wl,--Bsymbolic"
+    "--profiling-funcs" "--emit-symbol-map")
+  set_target_properties(nolf2_server_module PROPERTIES
+    OUTPUT_NAME object PREFIX "lib" SUFFIX ".so"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/dist")
+  add_dependencies(nolf2_engine nolf2_server_module)
+endif()

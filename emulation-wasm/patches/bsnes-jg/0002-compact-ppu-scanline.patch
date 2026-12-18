@@ -1,0 +1,229 @@
+diff --git a/src/ppu.cpp b/src/ppu.cpp
+--- a/src/ppu.cpp
++++ b/src/ppu.cpp
+@@ -30,6 +30,11 @@
+ namespace SuperFamicom {
+ 
+ PPU ppu;
++#if defined(__EMSCRIPTEN__)
++// Only live while the sole PPU fiber is suspended in step(). Synchronized
++// snapshots are taken at the top of a scanline and never include this span.
++unsigned PPU::remaining;
++#endif
+ 
+ static const unsigned vramIncrementSizes[4] = {1, 32, 128, 128};
+ 
+@@ -68,6 +73,14 @@
+     return;
+   }
+ 
++#if defined(__EMSCRIPTEN__)
++  // Keep the PPU hot path compact. The unrolled 540-iteration native
++  // version inlines 540 distinct Asyncify suspension points per line.
++  do {
++    advancePixels();
++    synchronizeCPU();
++  } while(hcounter() < 1080);
++#else
+   #define cycles02(index) cycle<index>()
+   #define cycles04(index) cycles02(index); cycles02(index +  2)
+   #define cycles08(index) cycles04(index); cycles04(index +  4)
+@@ -100,11 +113,85 @@
+   cycles32(1024);
+   cycles16(1056);
+   cycles08(1072);
++#endif
+   //H = 1080
+   obj.fetch();
+   //H = 1352 (max)
+   step(hperiod() - hcounter());
+ }
++
++#if defined(__EMSCRIPTEN__)
++void PPU::advancePixels() {
++  const unsigned begin = hcounter();
++  const unsigned count = clock < 0 ? (unsigned)(-clock + 1) & ~1u : 2;
++  const unsigned end = std::min(1080u, begin + count);
++  pixels(begin, end);
++  clock += end - begin;
++}
++
++void PPU::advanceBlank() {
++  const unsigned count = clock < 0 ? (unsigned)(-clock + 1) & ~1u : 2;
++  const unsigned clocks = std::min(remaining, count);
++  remaining -= clocks;
++  tick(clocks);
++  clock += clocks;
++}
++
++// No CPU access can modify Mode 7 registers inside a pixel span. BG1
++// and EXTBG share an origin. Horizontal mosaic remains per pixel.
++static int mode7OriginX, mode7OriginY;
++void PPU::pixels(unsigned begin, unsigned end) {
++  const bool mode7 = io.bgMode == 7;
++  if(mode7 && end > 56) {
++    int a = (int16_t)ppu.io.m7a;
++    int b = (int16_t)ppu.io.m7b;
++    int c = (int16_t)ppu.io.m7c;
++    int d = (int16_t)ppu.io.m7d;
++
++    /* Note: These 4 variables were originally cast to nall::Integer<13> before
++       assignment to ints.
++    */
++    int hcenter = signextend<int16_t,13>(ppu.io.m7x);
++    int vcenter = signextend<int16_t,13>(ppu.io.m7y);
++    int hoffset = signextend<int16_t,13>(ppu.io.hoffsetMode7);
++    int voffset = signextend<int16_t,13>(ppu.io.voffsetMode7);
++
++    unsigned y = ppu.vcounter();
++    if(ppu.bg1.mosaic.enable) y -= ppu.mosaic.voffset();  //BG2 vertical mosaic uses BG1 mosaic enable
++
++    if(ppu.io.vflipMode7) y = 255 - y;
++
++    mode7OriginX = (a * bg1.clip(hoffset - hcenter) & ~63) + (b * bg1.clip(voffset - vcenter) & ~63) + (b * y & ~63) + (hcenter << 8);
++    mode7OriginY = (c * bg1.clip(hoffset - hcenter) & ~63) + (d * bg1.clip(voffset - vcenter) & ~63) + (d * y & ~63) + (vcenter << 8);
++  }
++  for(unsigned cycle = begin; cycle < end; cycle += 2) {
++    if(cycle <= 1016 && cycle % 8 == 0) cycleObjectEvaluate();
++    if(!mode7 && cycle <= 1054 && cycle % 4 == 0) {
++      switch(cycle / 4 & 7) {
++      case 0: cycleBackgroundFetch<0>(); break;
++      case 1: cycleBackgroundFetch<1>(); break;
++      case 2: cycleBackgroundFetch<2>(); break;
++      case 3: cycleBackgroundFetch<3>(); break;
++      case 4: cycleBackgroundFetch<4>(); break;
++      case 5: cycleBackgroundFetch<5>(); break;
++      case 6: cycleBackgroundFetch<6>(); break;
++      case 7: cycleBackgroundFetch<7>(); break;
++      }
++    }
++    if(cycle == 56) cycleBackgroundBegin();
++    if(cycle >= 56) {
++      if(cycle % 4 == 0) {
++        cycleBackgroundBelow();
++      } else {
++        cycleBackgroundAbove();
++        cycleRenderPixel();
++      }
++    }
++    // Visible cycles end at 1080, before any scanline wraps (>= 1360).
++    tickPixel();
++  }
++}
++#endif
+ 
+ bool PPU::overscan() const {
+   return display.overscan;
+@@ -1045,6 +1132,13 @@
+ }
+ 
+ void PPU::Background::runMode7() {
++#if defined(__EMSCRIPTEN__)
++  const int a = (int16_t)ppu.io.m7a;
++  const int c = (int16_t)ppu.io.m7c;
++  const int originX = mode7OriginX;
++  const int originY = mode7OriginY;
++  unsigned x = mosaic.hoffset;
++#else
+   int a = (int16_t)ppu.io.m7a;
+   int b = (int16_t)ppu.io.m7b;
+   int c = (int16_t)ppu.io.m7c;
+@@ -1062,6 +1156,7 @@
+   unsigned y = ppu.vcounter();
+   if(ppu.bg1.mosaic.enable) y -= ppu.mosaic.voffset();  //BG2 vertical mosaic uses BG1 mosaic enable
+ 
++#endif
+   if(!mosaic.enable) {
+     mosaic.hoffset += 1;
+   } else if(--mosaic.hcounter == 0) {
+@@ -1070,11 +1165,13 @@
+   }
+ 
+   if(ppu.io.hflipMode7) x = 255 - x;
++#if !defined(__EMSCRIPTEN__)
+   if(ppu.io.vflipMode7) y = 255 - y;
+ 
+   int originX = (a * clip(hoffset - hcenter) & ~63) + (b * clip(voffset - vcenter) & ~63) + (b * y & ~63) + (hcenter << 8);
+   int originY = (c * clip(hoffset - hcenter) & ~63) + (d * clip(voffset - vcenter) & ~63) + (d * y & ~63) + (vcenter << 8);
+ 
++#endif
+   int pixelX = (originX + a * x) >> 8;
+   int pixelY = (originY + c * x) >> 8;
+   unsigned paletteAddress = ((pixelY & 0x07) << 3) | (pixelX & 0x07);
+@@ -2320,12 +2417,20 @@
+ }
+ 
+ void PPU::step(unsigned clocks) {
++#if defined(__EMSCRIPTEN__)
++  remaining = clocks;
++  while(remaining) {
++    advanceBlank();
++    synchronizeCPU();
++  }
++#else
+   clocks >>= 1;
+   while(clocks--) {
+     tick(2);
+     clock += 2;
+     synchronizeCPU();
+   }
++#endif
+ }
+ 
+ [[noreturn]] static void Enter() {
+@@ -2344,6 +2449,9 @@
+ }
+ 
+ void PPU::power(bool reset) {
++#if defined(__EMSCRIPTEN__)
++  remaining = 0;
++#endif
+   create(Enter, system.cpuFrequency());
+   PPUcounter::reset();
+ 
+diff --git a/src/ppu.hpp b/src/ppu.hpp
+--- a/src/ppu.hpp
++++ b/src/ppu.hpp
+@@ -46,6 +46,9 @@
+ 
+ struct PPUcounter {
+   alwaysinline void tick();
++#if defined(__EMSCRIPTEN__)
++  inline void tickPixel() { time.hcounter += 2; }
++#endif
+   alwaysinline void tick(unsigned);
+ 
+   inline bool interlace() const;
+@@ -98,6 +101,12 @@
+   void power(bool);
+ 
+   alwaysinline void main();
++#if defined(__EMSCRIPTEN__)
++  static unsigned remaining;
++  void advancePixels();
++  void advanceBlank();
++  __attribute__((noinline)) void pixels(unsigned begin, unsigned end);
++#endif
+   void cycleObjectEvaluate();
+   template<unsigned Cycle> void cycleBackgroundFetch();
+   void cycleBackgroundBegin();
+diff --git a/src/cpu.cpp b/src/cpu.cpp
+--- a/src/cpu.cpp
++++ b/src/cpu.cpp
+@@ -1090,6 +1090,16 @@
+ }
+ 
+ void CPU::synchronizePPU() {
++#if defined(__EMSCRIPTEN__)
++  // If the PPU yielded inside a pure span, finish that span on the CPU
++  // stack. Resume its fiber at span boundaries (sprite fetches, scanlines)
++  // or during save-state synchronization, which needs the exact thread.
++  if(ppu.clock >= 0) return;
++  if(!scheduler.synchronizing()) {
++    if(ppu.remaining) ppu.advanceBlank();
++    else if(ppu.hcounter() && ppu.hcounter() < 1080 && ppu.vcounter() <= 240) ppu.advancePixels();
++  }
++#endif
+   if(ppu.clock < 0) scheduler.resume(ppu.thread);
+ }
+ 

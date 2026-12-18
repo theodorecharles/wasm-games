@@ -1,6 +1,8 @@
 const freeze = value => Object.freeze(value);
 
 const keyboardDpad = freeze({
+  ShiftLeft: 'select',
+  ShiftRight: 'select',
   ArrowUp: 'dpad.up',
   ArrowDown: 'dpad.down',
   ArrowLeft: 'dpad.left',
@@ -53,7 +55,7 @@ const profiles = {
       'dpad.left': 'nes.left',
       'dpad.right': 'nes.right'
     },
-    keyboard: { ...keyboardDpad, KeyJ: 'nes.b', KeyK: 'nes.a', ShiftRight: 'nes.select', Enter: 'nes.start' }
+    keyboard: { ...keyboardDpad, KeyJ: 'nes.b', KeyK: 'nes.a', Enter: 'nes.start' }
   },
   snes: {
     mode: 'custom',
@@ -76,14 +78,15 @@ const profiles = {
     keyboard: {
       ...keyboardDpad,
       KeyJ: 'snes.b', KeyK: 'snes.a', KeyU: 'snes.y', KeyI: 'snes.x',
-      KeyQ: 'snes.l', KeyE: 'snes.r', ShiftRight: 'snes.select', Enter: 'snes.start'
+      KeyQ: 'snes.l', KeyE: 'snes.r', Enter: 'snes.start'
     }
   },
   ps1: {
     mode: 'custom',
     virtualDevice: 'dualshock',
-    gamepad: standardPad,
+    gamepad: freeze({ ...standardPad, buttons: freeze({ ...standardPad.buttons, 16: 'analog' }) }),
     actions: {
+      'analog': 'ps1.analog',
       'face.south': 'ps1.cross', 'face.east': 'ps1.circle',
       'face.west': 'ps1.square', 'face.north': 'ps1.triangle',
       'shoulder.left': 'ps1.l1', 'shoulder.right': 'ps1.r1',
@@ -97,9 +100,9 @@ const profiles = {
     },
     keyboard: {
       ...keyboardDpad,
-      KeyJ: 'ps1.square', KeyK: 'ps1.cross', KeyL: 'ps1.circle', KeyI: 'ps1.triangle',
+      KeyJ: 'ps1.square', KeyU: 'ps1.square', KeyK: 'ps1.cross', KeyL: 'ps1.circle', KeyI: 'ps1.triangle',
       KeyQ: 'ps1.l1', KeyE: 'ps1.r1', Digit1: 'ps1.l2', Digit3: 'ps1.r2',
-      ShiftRight: 'ps1.select', Enter: 'ps1.start'
+      Enter: 'ps1.start', KeyM: 'ps1.analog', KeyZ: 'ps1.l3', KeyX: 'ps1.r3'
     }
   },
   ps2: {

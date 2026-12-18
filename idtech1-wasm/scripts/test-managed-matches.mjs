@@ -23,6 +23,7 @@ try {
     '-v', `${process.env.IDTECH1_DATA_DIR || '/home/ted/wasm-game-data/crispy'}:/data:ro`,
     ...(!legacy && !process.env.IDTECH1_TEST_FROM_IMAGE ?
       ['-v', `${repo}/server/supervisor.js:/opt/idtech1-server/supervisor.js:ro`,
+        '-v', `${repo}/server/admission.js:/opt/idtech1-server/admission.js:ro`,
         '-v', `${repo}/server/classic-match.js:/opt/idtech1-server/classic-match.js:ro`,
         ...(process.env.IDTECH1_NATIVE_BOT_DIR ? ['-v', `${process.env.IDTECH1_NATIVE_BOT_DIR}:/opt/classic-bots:ro`] : [])] : []),
     '-e', 'IDLE_TIMEOUT=2s', '-e', 'IDTECH1_LAUNCH_LEASE_MS=1000', image]);
@@ -60,14 +61,15 @@ try {
       value.body.wsPath === first.body.wsPath), 'concurrent same-match launches must reuse one server');
     socket = new WebSocket(origin.replace(/^http/, 'ws') + first.body.wsPath);
     await new Promise((resolve, reject) => { socket.addEventListener('open', resolve, { once: true }); socket.addEventListener('error', reject, { once: true }); });
-    await waitFor(value => value.humans === 1);
+    const unadmitted = await waitFor(value => value.peers === 1);
+    assert.equal(unadmitted.humans, 0, 'an idle WebSocket must not count as a native player');
     const busy = await wake('heretic');
-    assert.equal(busy.status, 409, 'a launch must not evict another connected player');
+    assert.equal(busy.status, 409, 'opening a socket must not clear the launch reservation');
     assert.equal((await status()).variant, 'doom');
-    socket.close(); socket = null;
-    await waitFor(value => value.humans === 0);
+    await delay(1050);
     const switched = await wake('heretic');
     assert.equal(switched.status, 200);
+    socket.close(); socket = null;
     assert.equal(switched.body.variant, 'heretic');
     assert.notEqual(switched.body.wsPath, first.body.wsPath);
     const stale = new WebSocket(origin.replace(/^http/, 'ws') + first.body.wsPath);
@@ -78,7 +80,7 @@ try {
     const invalid = await wake('not-a-game');
     assert.equal(invalid.status, 409);
     assert.equal((await status()).variant, 'heretic');
-    results.push({ reservationConflict: reserved.status, concurrentSameMatch: true, connectedConflict: busy.status,
+    results.push({ reservationConflict: reserved.status, concurrentSameMatch: true, unadmitted, relayConflict: busy.status,
       idleVariantSwitch: switched.body, staleRelayRejected: true, invalidVariantRejected: true });
     await waitFor(value => value.state === 'sleeping');
     const classic = await wake('doom2', 'classic');
@@ -86,9 +88,11 @@ try {
     await waitFor(value => value.state === 'sleeping');
     const modern = await wake('doom2');
     assert.equal(modern.body.mode, 'modernized');
+    await waitFor(value => value.state === 'sleeping');
     results.push({ classicThenModern: true });
     for (const game of games) {
-      if ((await status()).humans > 0) await waitFor(value => value.humans === 0);
+      // A terminated client can keep its native slot until the 40-second timeout.
+      if ((await status()).humans > 0) await waitFor(value => value.humans === 0, 50000);
       // No waiting for the five-minute production idle timeout between titles.
       const { stdout, stderr } = await exec(process.execPath, [path.join(repo, 'scripts/test-zandronum-runtime.mjs'), game,
         ...['--audio', '--expect-silent', '--suspended'].filter(flag => process.argv.includes(flag)),
@@ -98,7 +102,7 @@ try {
       results.push(JSON.parse(stdout));
       console.error(`PASS ${game} native multiplayer${stderr ? '\n' + stderr : ''}`);
     }
-    await waitFor(value => value.state === 'sleeping');
+    await waitFor(value => value.state === 'sleeping', 50000);
     results.push({ idleShutdown: true });
   }
   console.log(JSON.stringify({ passed: true, negativeControl: legacy || expectMenuBug || expectSilent, image,

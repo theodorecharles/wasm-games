@@ -1,0 +1,473 @@
+--- a/src/common/header/common.h
++++ b/src/common/header/common.h
+@@ -849,8 +849,9 @@
+ char *Sys_GetHomeDir(void);
+-#ifdef YQ2_WEB
+-void Q2Web_SetHomeDir(const char *path);
+-void Q2Web_PersistenceChanged(qboolean immediate);
+-#endif
+-void Sys_Remove(const char *path);
+-int Sys_Rename(const char *from, const char *to);
++#ifdef YQ2_WEB
++void Q2Web_SetHomeDir(const char *path);
++void Q2Web_PersistenceChanged(qboolean immediate);
++void Q2Web_QuickloadComplete(void);
++#endif
++void Sys_Remove(const char *path);
++int Sys_Rename(const char *from, const char *to);
+ void Sys_RemoveDir(const char *path);
+--- a/src/backends/web/main.c
++++ b/src/backends/web/main.c
+@@ -181,14 +181,32 @@
+ {
+-	if (!q2web_started || !q2web_graphics_lost)
+-	{
+-		return;
+-	}
+-	/* VID_CheckChanges rebuilds GLES resources before the next draw. */
+-	Cmd_ExecuteString("vid_restart");
+-	Q2Web_EnsureMenu();
+-	q2web_graphics_lost = false;
+-	emscripten_resume_main_loop();
+-}
+-
+-EMSCRIPTEN_KEEPALIVE int
++	if (!q2web_started || !q2web_graphics_lost)
++	{
++		return;
++	}
++	/* VID_CheckChanges rebuilds GLES resources before the next draw. */
++	Cmd_ExecuteString("vid_restart");
++	Q2Web_EnsureMenu();
++	q2web_graphics_lost = false;
++	emscripten_resume_main_loop();
++}
++
++// The shared managed client never opts in. Defer capture until the native
++// menu stack, pause cvar and key destination have all been updated.
++EM_JS(int, Q2Web_NotifyMenuQuickload, (), {
++	if (typeof Module.quake2MenuQuickload !== 'function') return 0;
++	queueMicrotask(Module.quake2MenuQuickload);
++	return 1;
++});
++
++void
++Q2Web_QuickloadComplete(void)
++{
++	if (q2web_started && !q2web_graphics_lost && cls.key_dest == key_menu &&
++			Q2Web_NotifyMenuQuickload())
++	{
++		M_ForceMenuOff();
++	}
++}
++
++EMSCRIPTEN_KEEPALIVE int
+ Q2Web_RuntimeState(void)
+--- a/src/server/sv_save.c
++++ b/src/server/sv_save.c
+@@ -1,34 +1,40 @@
+ /*
+- * Copyright (C) 1997-2001 Id Software, Inc.
+- *
+- * This program is free software; you can redistribute it and/or modify
+- * it under the terms of the GNU General Public License as published by
+- * the Free Software Foundation; either version 2 of the License, or (at
+- * your option) any later version.
+- *
+- * This program is distributed in the hope that it will be useful, but
+- * WITHOUT ANY WARRANTY; without even the implied warranty of
+- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+- *
+- * See the GNU General Public License for more details.
+- *
+- * You should have received a copy of the GNU General Public License
+- * along with this program; if not, write to the Free Software
+- * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA
+- * 02111-1307, USA.
+- *
+- * =======================================================================
+- *
+- * Serverside savegame code.
+- *
+- * =======================================================================
+- */
+-
+-#include "header/server.h"
+-
+-void CM_ReadPortalState(fileHandle_t f);
+-
+-/*
+- * Delete save/<XXX>/
+- */
++ * Copyright (C) 1997-2001 Id Software, Inc.
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or (at
++ * your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful, but
++ * WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
++ *
++ * See the GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA
++ * 02111-1307, USA.
++ *
++ * =======================================================================
++ *
++ * Serverside savegame code.
++ *
++ * =======================================================================
++ */
++
++#include "header/server.h"
++
++void CM_ReadPortalState(fileHandle_t f);
++
++#ifdef YQ2_WEB
++/* The server and level readers can each return before invoking the game.
++   Resume a menu-bound quickload only after both reads actually completed. */
++static qboolean web_read_game, web_read_level;
++#endif
++
++/*
++ * Delete save/<XXX>/
++ */
+ void
+@@ -221,38 +227,41 @@
+ {
+-	char name[MAX_OSPATH];
+-	char workdir[MAX_OSPATH];
+-	fileHandle_t f;
+-
+-	Com_DPrintf("SV_ReadLevelFile()\n");
+-
+-	Com_sprintf(name, sizeof(name), "save/current/%s.sv2", sv.name);
+-	FS_FOpenFile(name, &f, true);
+-
+-	if (!f)
+-	{
+-		Com_Printf("Failed to open %s\n", name);
+-		return;
+-	}
+-
+-	SV_ReadConfigStrings(f);
+-	CM_ReadPortalState(f);
+-	FS_FCloseFile(f);
+-
+-	Com_sprintf(name, sizeof(name), "%s/save/current", FS_Gamedir());
+-	Sys_GetWorkDir(workdir, sizeof(workdir));
+-
+-	if (!Sys_SetWorkDir(name))
+-	{
+-		Com_Printf("Couldn't change to %s\n", name);
+-		Sys_SetWorkDir(workdir);
+-		return;
+-	}
+-
+-	Com_sprintf(name, sizeof(name), "%s.sav", sv.name);
+-	ge->ReadLevel(name);
+-
+-	Sys_SetWorkDir(workdir);
+-}
+-
+-void
++	char name[MAX_OSPATH];
++	char workdir[MAX_OSPATH];
++	fileHandle_t f;
++
++	Com_DPrintf("SV_ReadLevelFile()\n");
++
++	Com_sprintf(name, sizeof(name), "save/current/%s.sv2", sv.name);
++	FS_FOpenFile(name, &f, true);
++
++	if (!f)
++	{
++		Com_Printf("Failed to open %s\n", name);
++		return;
++	}
++
++	SV_ReadConfigStrings(f);
++	CM_ReadPortalState(f);
++	FS_FCloseFile(f);
++
++	Com_sprintf(name, sizeof(name), "%s/save/current", FS_Gamedir());
++	Sys_GetWorkDir(workdir, sizeof(workdir));
++
++	if (!Sys_SetWorkDir(name))
++	{
++		Com_Printf("Couldn't change to %s\n", name);
++		Sys_SetWorkDir(workdir);
++		return;
++	}
++
++	Com_sprintf(name, sizeof(name), "%s.sav", sv.name);
++	ge->ReadLevel(name);
++
++	Sys_SetWorkDir(workdir);
++#ifdef YQ2_WEB
++	web_read_level = true;
++#endif
++}
++
++void
+ SV_WriteServerFile(qboolean autosave)
+@@ -353,65 +362,68 @@
+ {
+-	fileHandle_t f;
+-	char name[MAX_OSPATH], string[128];
+-	char workdir[MAX_OSPATH];
+-	char comment[32];
+-	char mapcmd[MAX_SAVE_TOKEN_CHARS];
+-
+-	Com_DPrintf("SV_ReadServerFile()\n");
+-
+-	Com_sprintf(name, sizeof(name), "save/current/server.ssv");
+-	FS_FOpenFile(name, &f, true);
+-
+-	if (!f)
+-	{
+-		Com_Printf("Couldn't read %s\n", name);
+-		return;
+-	}
+-
+-	/* read the comment field */
+-	FS_Read(comment, sizeof(comment), f);
+-
+-	/* read the mapcmd */
+-	FS_Read(mapcmd, sizeof(mapcmd), f);
+-
+-	/* read all CVAR_LATCH cvars
+-	   these will be things like
+-	   coop, skill, deathmatch, etc */
+-	while (1)
+-	{
+-		char cvarname[LATCH_CVAR_SAVELENGTH] = {0};
+-		if (!FS_FRead(cvarname, 1, sizeof(cvarname), f))
+-		{
+-			break;
+-		}
+-
+-		FS_Read(string, sizeof(string), f);
+-		Com_DPrintf("Set %s = %s\n", cvarname, string);
+-		Cvar_ForceSet(cvarname, string);
+-	}
+-
+-	FS_FCloseFile(f);
+-
+-	/* start a new game fresh with new cvars */
+-	SV_InitGame();
+-
+-	strcpy(svs.mapcmd, mapcmd);
+-
+-	/* read game state */
+-	Com_sprintf(name, sizeof(name), "%s/save/current", FS_Gamedir());
+-	Sys_GetWorkDir(workdir, sizeof(workdir));
+-
+-	if (!Sys_SetWorkDir(name))
+-	{
+-		Com_Printf("Couldn't change to %s\n", name);
+-		Sys_SetWorkDir(workdir);
+-		return;
+-	}
+-
+-	ge->ReadGame("game.ssv");
+-
+-	Sys_SetWorkDir(workdir);
+-}
+-
+-void
++	fileHandle_t f;
++	char name[MAX_OSPATH], string[128];
++	char workdir[MAX_OSPATH];
++	char comment[32];
++	char mapcmd[MAX_SAVE_TOKEN_CHARS];
++
++	Com_DPrintf("SV_ReadServerFile()\n");
++
++	Com_sprintf(name, sizeof(name), "save/current/server.ssv");
++	FS_FOpenFile(name, &f, true);
++
++	if (!f)
++	{
++		Com_Printf("Couldn't read %s\n", name);
++		return;
++	}
++
++	/* read the comment field */
++	FS_Read(comment, sizeof(comment), f);
++
++	/* read the mapcmd */
++	FS_Read(mapcmd, sizeof(mapcmd), f);
++
++	/* read all CVAR_LATCH cvars
++	   these will be things like
++	   coop, skill, deathmatch, etc */
++	while (1)
++	{
++		char cvarname[LATCH_CVAR_SAVELENGTH] = {0};
++		if (!FS_FRead(cvarname, 1, sizeof(cvarname), f))
++		{
++			break;
++		}
++
++		FS_Read(string, sizeof(string), f);
++		Com_DPrintf("Set %s = %s\n", cvarname, string);
++		Cvar_ForceSet(cvarname, string);
++	}
++
++	FS_FCloseFile(f);
++
++	/* start a new game fresh with new cvars */
++	SV_InitGame();
++
++	strcpy(svs.mapcmd, mapcmd);
++
++	/* read game state */
++	Com_sprintf(name, sizeof(name), "%s/save/current", FS_Gamedir());
++	Sys_GetWorkDir(workdir, sizeof(workdir));
++
++	if (!Sys_SetWorkDir(name))
++	{
++		Com_Printf("Couldn't change to %s\n", name);
++		Sys_SetWorkDir(workdir);
++		return;
++	}
++
++	ge->ReadGame("game.ssv");
++
++	Sys_SetWorkDir(workdir);
++#ifdef YQ2_WEB
++	web_read_game = true;
++#endif
++}
++
++void
+ SV_Loadgame_f(void)
+@@ -418,57 +430,67 @@
+ {
+-	char name[MAX_OSPATH];
+-	FILE *f;
+-	char *dir;
+-	qboolean isautosave;
+-
+-	if (Cmd_Argc() != 2)
+-	{
+-		Com_Printf("USAGE: loadgame <directory>\n");
+-		return;
+-	}
+-
+-	Com_Printf("Loading game...\n");
+-
+-	dir = Cmd_Argv(1);
+-
+-	if (strstr(dir, "..") || strstr(dir, "/") || strstr(dir, "\\"))
+-	{
+-		Com_Printf("Bad savedir.\n");
+-	}
+-
+-	/* make sure the server.ssv file exists */
+-	Com_sprintf(name, sizeof(name), "%s/save/%s/server.ssv",
+-				FS_Gamedir(), Cmd_Argv(1));
+-	f = Q_fopen(name, "rb");
+-
+-	if (!f)
+-	{
+-		Com_Printf("No such savegame: %s\n", name);
+-		return;
+-	}
+-
+-	Com_Printf("Savegame: %s\n", Cmd_Argv(1));
+-
+-	if (strcmp(Cmd_Argv(1), "save0") == 0 ||
+-		strcmp(Cmd_Argv(1), "current") == 0)
+-	{
+-		isautosave = true;
+-	}
+-	else
+-	{
+-		isautosave = false;
+-	}
+-
+-	fclose(f);
+-
+-	SV_CopySaveGame(Cmd_Argv(1), "current");
+-
+-	SV_ReadServerFile();
+-
+-	/* go to the map */
+-	sv.state = ss_dead; /* don't save current level when changing */
+-	SV_Map(false, svs.mapcmd, true, isautosave);
+-}
+-
+-void
++	char name[MAX_OSPATH];
++	FILE *f;
++	char *dir;
++	qboolean isautosave;
++
++	if (Cmd_Argc() != 2)
++	{
++		Com_Printf("USAGE: loadgame <directory>\n");
++		return;
++	}
++
++	Com_Printf("Loading game...\n");
++
++	dir = Cmd_Argv(1);
++
++	if (strstr(dir, "..") || strstr(dir, "/") || strstr(dir, "\\"))
++	{
++		Com_Printf("Bad savedir.\n");
++	}
++
++	/* make sure the server.ssv file exists */
++	Com_sprintf(name, sizeof(name), "%s/save/%s/server.ssv",
++				FS_Gamedir(), Cmd_Argv(1));
++	f = Q_fopen(name, "rb");
++
++	if (!f)
++	{
++		Com_Printf("No such savegame: %s\n", name);
++		return;
++	}
++
++	Com_Printf("Savegame: %s\n", Cmd_Argv(1));
++
++	if (strcmp(Cmd_Argv(1), "save0") == 0 ||
++		strcmp(Cmd_Argv(1), "current") == 0)
++	{
++		isautosave = true;
++	}
++	else
++	{
++		isautosave = false;
++	}
++
++	fclose(f);
++
++#ifdef YQ2_WEB
++	qboolean quick = strcmp(dir, "quick") == 0;
++	web_read_game = web_read_level = false;
++#endif
++	SV_CopySaveGame(Cmd_Argv(1), "current");
++
++	SV_ReadServerFile();
++
++	/* go to the map */
++	sv.state = ss_dead; /* don't save current level when changing */
++	SV_Map(false, svs.mapcmd, true, isautosave);
++#ifdef YQ2_WEB
++	if (quick && web_read_game && web_read_level && sv.loadgame && sv.state == ss_game)
++	{
++		Q2Web_QuickloadComplete();
++	}
++#endif
++}
++
++void
+ SV_Savegame_f(void)
